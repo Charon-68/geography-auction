@@ -1,0 +1,93 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-obsidian: #090C11;
+  --color-slate-surface: #11161F;
+  --color-slate-elevated: #171D28;
+  --color-ivory: #F5F2EB;
+  --color-pewter: #98A2B3;
+  --color-champagne: #D4AF37;
+  --color-champagne-bright: #E5C55C;
+  --color-jade: #3BA682;
+  --color-crimson: #C9534F;
+}
+
+@layer base {
+  html {
+    background-color: #090C11;
+    color: #F5F2EB;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    overflow-x: hidden;
+    background-color: #090C11;
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  /* Custom refined scrollbars for dark theme */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #090C11;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(245, 242, 235, 0.14);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(212, 175, 55, 0.35);
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hairline-border {
+  border: 1px solid rgba(245, 242, 235, 0.09);
+}
+
+.hairline-b {
+  border-bottom: 1px solid rgba(245, 242, 235, 0.09);
+}
+
+.hairline-t {
+  border-top: 1px solid rgba(245, 242, 235, 0.09);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

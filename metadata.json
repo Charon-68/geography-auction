@@ -1,0 +1,6 @@
+{
+  "name": "City Capital",
+  "description": "A sleek IPL-style local multiplayer world city auction game where players bid to build the highest-scoring portfolio of global cities across 10 hidden factors.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
