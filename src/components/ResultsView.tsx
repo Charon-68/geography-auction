@@ -35,12 +35,21 @@ interface ResultsViewProps {
   onPlayAgain: () => void;
   onRematchShuffled: () => void;
   onEditSetup: () => void;
+  onlineMode?: boolean;
+  isHost?: boolean;
 }
 
 type ExplorerTab = 'cities' | 'factors' | 'unsold';
 type CitySortKey = 'total' | 'price' | 'valueGap' | 'lotNumber';
 
-export function ResultsView({ state, onPlayAgain, onRematchShuffled, onEditSetup }: ResultsViewProps) {
+export function ResultsView({
+  state,
+  onPlayAgain,
+  onRematchShuffled,
+  onEditSetup,
+  onlineMode = false,
+  isHost = true,
+}: ResultsViewProps) {
   const isCountries = state.mode === 'countries';
   const primaryVariant = isCountries ? 'ocean' : 'forest';
   const accentHex = isCountries ? '#1E4D6B' : '#B84A35';
@@ -196,18 +205,24 @@ export function ResultsView({ state, onPlayAgain, onRematchShuffled, onEditSetup
         </motion.div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <AtlasButton variant="paper" size="md" onClick={onEditSetup}>
-            <Settings2 className="h-4 w-4" />
-            <span>Edit Setup</span>
-          </AtlasButton>
-          <AtlasButton variant="mustard" size="md" onClick={onRematchShuffled}>
-            <Shuffle className="h-4 w-4" />
-            <span>Shuffle Rematch</span>
-          </AtlasButton>
-          <AtlasButton variant={primaryVariant} size="md" onClick={onPlayAgain}>
-            <RotateCcw className="h-4 w-4" />
-            <span>Play Again</span>
-          </AtlasButton>
+          {!onlineMode || isHost ? (
+            <>
+              <AtlasButton variant="paper" size="md" onClick={onEditSetup}>
+                <Settings2 className="h-4 w-4" />
+                <span>{onlineMode ? 'Back to Lobby' : 'Edit Setup'}</span>
+              </AtlasButton>
+              <AtlasButton variant="mustard" size="md" onClick={onRematchShuffled}>
+                <Shuffle className="h-4 w-4" />
+                <span>Shuffle Rematch</span>
+              </AtlasButton>
+              <AtlasButton variant={primaryVariant} size="md" onClick={onPlayAgain}>
+                <RotateCcw className="h-4 w-4" />
+                <span>Play Again</span>
+              </AtlasButton>
+            </>
+          ) : (
+            <span className="text-sm font-semibold text-[#434B3E]">Waiting for host…</span>
+          )}
         </div>
       </div>
 

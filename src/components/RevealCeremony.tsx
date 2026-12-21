@@ -9,6 +9,8 @@ import { WorldAtlasMap } from './WorldAtlasMap';
 import { AtlasButton } from './AtlasControls';
 import { audio } from '../utils/sound';
 
+import type { RevealSyncState } from '../types/multiplayer';
+
 interface RevealCeremonyProps {
   mode: GameMode;
   players: Player[];
@@ -16,6 +18,13 @@ interface RevealCeremonyProps {
   revealedCityIds: string[];
   onRevealCityIds: (ids: string[]) => void;
   onFinishToResults: () => void;
+  onlineMode?: boolean;
+  isHost?: boolean;
+  revealSync?: RevealSyncState | null;
+  onSyncStep?: () => void;
+  onSyncToggleAuto?: () => void;
+  onSyncSetPace?: (pace: 'normal' | 'fast') => void;
+  onSyncAll?: () => void;
 }
 
 /** Smoothly counts a numeric display value up with ascending ratchet ticks for suspenseful score unsealing. */
@@ -66,16 +75,34 @@ export function RevealCeremony({
   revealedCityIds,
   onRevealCityIds,
   onFinishToResults,
+  onlineMode = false,
+  isHost = true,
+  revealSync = null,
+  onSyncStep,
+  onSyncToggleAuto,
+  onSyncSetPace,
+  onSyncAll,
 }: RevealCeremonyProps) {
   const isCountries = mode === 'countries';
   const primaryVariant = isCountries ? 'ocean' : 'forest';
   const accentHex = isCountries ? '#1E4D6B' : '#B84A35';
 
-  const [autoPlay, setAutoPlay] = useState(false);
-  const [paceMode, setPaceMode] = useState<'normal' | 'fast'>('normal');
-  const [activeRevealId, setActiveRevealId] = useState<string | null>(null);
-  const [beat, setBeat] = useState<'idle' | 'counting' | 'verdict'>('idle');
+  const [localAutoPlay, setLocalAutoPlay] = useState(false);
+  const [localPaceMode, setLocalPaceMode] = useState<'normal' | 'fast'>('normal');
+  const [localActiveRevealId, setLocalActiveRevealId] = useState<string | null>(null);
+  const [localBeat, setLocalBeat] = useState<'idle' | 'counting' | 'verdict'>('idle');
   const [rankDeltas, setRankDeltas] = useState<Record<string, number>>({});
+
+  const autoPlay = onlineMode ? Boolean(revealSync?.autoPlay) : localAutoPlay;
+  const paceMode = onlineMode ? (revealSync?.paceMode ?? 'normal') : localPaceMode;
+  const activeRevealId = onlineMode ? (revealSync?.activeRevealId ?? null) : localActiveRevealId;
+  const beat = onlineMode ? (revealSync?.beat ?? 'idle') : localBeat;
+
+  const setAutoPlay = setLocalAutoPlay;
+  const setPaceMode = setLocalPaceMode;
+  const setActiveRevealId = setLocalActiveRevealId;
+  const setBeat = setLocalBeat;
+  const canControlReveal = !onlineMode || isHost;
 
   const timersRef = useRef<number[]>([]);
   const runTokenRef = useRef(0);
@@ -155,8 +182,14 @@ export function RevealCeremony({
             isoCode: ac.city.isoCode,
             total: ac.city.total,
             price: ac.price,
-            fairValue: val?.fairValue ?? 0,
-            valueGap: val?.valueGap ?? 0,
+            fairValue:
+              onlineMode && revealSync?.revealedFairValues?.[ac.city.id] !== undefined
+                ? revealSync.revealedFairValues[ac.city.id]
+                : (val?.fairValue ?? 0),
+            valueGap:
+              onlineMode && revealSync?.revealedValueGaps?.[ac.city.id] !== undefined
+                ? revealSync.revealedValueGaps[ac.city.id]
+                : (val?.valueGap ?? 0),
             isFree: ac.isFreeAutoAward,
             slotIndex: slot,
           });
@@ -164,7 +197,7 @@ export function RevealCeremony({
       }
     }
     return seq;
-  }, [players, citiesPerPlayer, valuationById]);
+  }, [players, citiesPerPlayer, valuationById, onlineMode, revealSync?.revealedFairValues, revealSync?.revealedValueGaps]);
 
   const revealedSet = useMemo(() => new Set(revealedCityIds), [revealedCityIds]);
   const unrevealed = useMemo(
@@ -381,19 +414,24 @@ export function RevealCeremony({
   // Keyboard flow: Space / Enter smoothly reveals next pick or opens final standings
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!canControlReveal) return;
       if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
         if (allRevealed && !activeRevealId) {
           onFinishToResults();
         } else if (nextToReveal) {
-          revealItem(nextToReveal, autoPlayRef.current);
+          if (onlineMode) {
+            onSyncStep?.();
+          } else {
+            revealItem(nextToReveal, autoPlayRef.current);
+          }
         }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allRevealed, activeRevealId, nextToReveal?.cityId, revealSequence]);
+  }, [allRevealed, activeRevealId, nextToReveal?.cityId, revealSequence, canControlReveal, onlineMode]);
 
   const maxLiveScore = Math.max(...fixedPlayerData.map((r) => r.revealedScore), 1);
   // Single source of truth: flag tile, world map, portfolio highlight, and button always match displayItem
@@ -439,14 +477,25 @@ export function RevealCeremony({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {!allRevealed || activeRevealItem ? (
+          {!canControlReveal ? (
+            <span className="text-sm font-semibold text-[#434B3E]">
+              {activeRevealItem
+                ? `${activeRevealItem.cityName} · ${animatedScore}`
+                : allRevealed
+                  ? 'Waiting for host…'
+                  : autoPlay
+                    ? 'Auto-revealing…'
+                    : 'Host controls reveal'}
+            </span>
+          ) : !allRevealed || activeRevealItem ? (
             <>
               <div className="inline-flex rounded-lg border border-[#CBBBA0] bg-[#E8DCC2]/70 p-0.5 text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => {
                     audio.playClick();
-                    setPaceMode('normal');
+                    if (onlineMode) onSyncSetPace?.('normal');
+                    else setPaceMode('normal');
                   }}
                   className={`rounded-md px-2.5 py-1 transition-colors ${
                     paceMode === 'normal'
@@ -460,7 +509,8 @@ export function RevealCeremony({
                   type="button"
                   onClick={() => {
                     audio.playClick();
-                    setPaceMode('fast');
+                    if (onlineMode) onSyncSetPace?.('fast');
+                    else setPaceMode('fast');
                   }}
                   className={`rounded-md px-2.5 py-1 transition-colors ${
                     paceMode === 'fast'
@@ -472,7 +522,11 @@ export function RevealCeremony({
                 </button>
               </div>
 
-              <AtlasButton variant="paper" size="md" onClick={toggleAutoPlay}>
+              <AtlasButton
+                variant="paper"
+                size="md"
+                onClick={onlineMode ? () => onSyncToggleAuto?.() : toggleAutoPlay}
+              >
                 {autoPlay ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                 <span>{autoPlay ? 'Pause' : 'Auto'}</span>
               </AtlasButton>
@@ -486,7 +540,9 @@ export function RevealCeremony({
                   variant={primaryVariant}
                   size="md"
                   onClick={() => {
-                    if (nextToReveal) {
+                    if (onlineMode) {
+                      onSyncStep?.();
+                    } else if (nextToReveal) {
                       revealItem(nextToReveal, autoPlayRef.current);
                     }
                   }}
@@ -499,7 +555,11 @@ export function RevealCeremony({
                   </span>
                 </AtlasButton>
               </motion.div>
-              <AtlasButton variant="ghost" size="sm" onClick={revealAll}>
+              <AtlasButton
+                variant="ghost"
+                size="sm"
+                onClick={onlineMode ? () => onSyncAll?.() : revealAll}
+              >
                 <FastForward className="h-3.5 w-3.5" />
                 <span>All</span>
               </AtlasButton>
@@ -666,8 +726,14 @@ export function RevealCeremony({
                   const isFocusedSlot =
                     displayItem?.cityId === ac.city.id && (!allRevealed || Boolean(activeRevealItem));
                   const val = valuationById.get(ac.city.id);
-                  const fairValue = val?.fairValue ?? 0;
-                  const gap = val?.valueGap ?? 0;
+                  const fairValue =
+                    onlineMode && revealSync?.revealedFairValues?.[ac.city.id] !== undefined
+                      ? revealSync.revealedFairValues[ac.city.id]
+                      : (val?.fairValue ?? 0);
+                  const gap =
+                    onlineMode && revealSync?.revealedValueGaps?.[ac.city.id] !== undefined
+                      ? revealSync.revealedValueGaps[ac.city.id]
+                      : (val?.valueGap ?? 0);
 
                   return (
                     <motion.div

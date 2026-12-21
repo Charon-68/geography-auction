@@ -10,6 +10,8 @@ import { AtlasButton, BrassGavelIcon, CompassRoseIcon } from './AtlasControls';
 import { fetchLocationPhoto } from '../utils/locationPhoto';
 import { audio } from '../utils/sound';
 
+import type { AutoAwardSyncState } from '../types/multiplayer';
+
 interface AuctionStageProps {
   state: AuctionGameState;
   onPlaceBid: (amount: number) => void;
@@ -19,6 +21,12 @@ interface AuctionStageProps {
   onNextLot: () => void;
   onConfirmAutoAward: () => void;
   onStartRevealCeremony: () => void;
+  onlineMode?: boolean;
+  myPlayerId?: string | null;
+  isHost?: boolean;
+  connectedByPlayerId?: Record<string, boolean>;
+  autoAwardSync?: AutoAwardSyncState | null;
+  onRevealAutoPickSlot?: (slotIdx: number) => void;
 }
 
 function ordinal(n: number): string {
@@ -67,7 +75,19 @@ export function AuctionStage({
   onNextLot,
   onConfirmAutoAward,
   onStartRevealCeremony,
+  onlineMode = false,
+  myPlayerId = null,
+  isHost = true,
+  connectedByPlayerId,
+  autoAwardSync = null,
+  onRevealAutoPickSlot,
 }: AuctionStageProps) {
+  const isMyTurn = !onlineMode || (Boolean(myPlayerId) && state.activePlayerId === myPlayerId);
+  const canSkipBanner = !onlineMode || isHost;
+  const canControlAutoAward =
+    !onlineMode ||
+    isHost ||
+    (Boolean(myPlayerId) && state.autoAwardQueue?.playerId === myPlayerId);
   const isCountries = state.mode === 'countries';
   const primaryVariant = isCountries ? 'ocean' : 'forest';
   const minRequired = getMinRequiredBid(state.currentBid);
@@ -118,13 +138,15 @@ export function AuctionStage({
   useEffect(() => {
     if (state.phase === 'BIDDING' && state.activePlayerId) {
       if (prevTurnRef.current && prevTurnRef.current !== state.activePlayerId) {
-        audio.playTurnChime();
+        if (!onlineMode || state.activePlayerId === myPlayerId) {
+          audio.playTurnChime();
+        }
       }
       prevTurnRef.current = state.activePlayerId;
     } else if (state.phase !== 'BIDDING') {
       prevTurnRef.current = null;
     }
-  }, [state.phase, state.activePlayerId]);
+  }, [state.phase, state.activePlayerId, onlineMode, myPlayerId]);
 
   // Heartbeat hold + micro-shake when the SOLD stamp lands
   useEffect(() => {
@@ -164,6 +186,11 @@ export function AuctionStage({
   }, [onConfirmAutoAward]);
 
   const finishAutoAwardNow = () => {
+    if (onlineMode) {
+      if (!canControlAutoAward) return;
+      onConfirmAutoAwardRef.current();
+      return;
+    }
     if (autoConfirmedRef.current) return;
     autoConfirmedRef.current = true;
     clearAutoTimers();
@@ -172,6 +199,12 @@ export function AuctionStage({
   };
 
   const revealAutoPickSlot = (slotIdx: number, onSpeechDone?: () => void) => {
+    if (onlineMode) {
+      if (canControlAutoAward) {
+        onRevealAutoPickSlot?.(slotIdx);
+      }
+      return;
+    }
     if (!state.autoAwardQueue) {
       onSpeechDone?.();
       return;
@@ -212,6 +245,7 @@ export function AuctionStage({
 
   // Suspenseful decelerating roulette spin + hold beat + speech-synced sequential reveal for AUTO_AWARD
   useEffect(() => {
+    if (onlineMode) return;
     clearAutoTimers();
     if (state.phase !== 'AUTO_AWARD' || !state.autoAwardQueue) {
       revealedIdsRef.current = new Set();
@@ -308,17 +342,36 @@ export function AuctionStage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.phase, state.autoAwardQueue?.playerId, state.autoAwardQueue?.cities.length]);
 
-  // Short unveiling beat unlocks bidding
+  // Short unveiling beat unlocks bidding (local mode only; server drives online mode)
   useEffect(() => {
+    if (onlineMode) return;
     if (state.phase !== 'REVEALING') return;
     const timer = window.setTimeout(() => {
       onRevealComplete();
     }, 780);
     return () => window.clearTimeout(timer);
-  }, [state.phase, state.currentCity?.id, onRevealComplete]);
+  }, [onlineMode, state.phase, state.currentCity?.id, onRevealComplete]);
+
+  const effectiveAutoRevealedIds = onlineMode
+    ? (autoAwardSync?.revealedIds ?? [])
+    : autoRevealedIds;
+  const effectiveRouletteIdx = onlineMode
+    ? (autoAwardSync?.rouletteIdx ?? null)
+    : rouletteIdx;
+  const effectiveRouletteHolding = onlineMode
+    ? Boolean(autoAwardSync?.rouletteHolding)
+    : rouletteHolding;
+  const effectiveRouletteLabel = onlineMode
+    ? (autoAwardSync?.rouletteLabel ?? '')
+    : rouletteLabel;
+  const effectiveLatestAutoCity = onlineMode
+    ? (state.autoAwardQueue?.cities.find((c) => c.id === autoAwardSync?.latestCityId) ?? null)
+    : latestAutoCity;
 
   const autoFinished = state.autoAwardQueue
-    ? autoRevealedIds.length >= state.autoAwardQueue.cities.length
+    ? onlineMode
+      ? Boolean(autoAwardSync?.finished)
+      : effectiveAutoRevealedIds.length >= state.autoAwardQueue.cities.length
     : true;
 
   // Hot-seat laptop keyboard shortcuts
@@ -331,14 +384,14 @@ export function AuctionStage({
         target?.isContentEditable;
 
       if (state.phase === 'SOLD_BANNER' || state.phase === 'UNSOLD_BANNER') {
-        if (e.key === 'Enter' || e.key === ' ') {
+        if (canSkipBanner && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
           onNextLot();
         }
         return;
       }
 
-      if (state.phase === 'AUTO_AWARD' && state.autoAwardQueue && autoFinished) {
+      if (state.phase === 'AUTO_AWARD' && state.autoAwardQueue && autoFinished && canControlAutoAward) {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           finishAutoAwardNow();
@@ -346,7 +399,7 @@ export function AuctionStage({
         return;
       }
 
-      if (state.phase !== 'BIDDING' || !activePlayer) return;
+      if (state.phase !== 'BIDDING' || !activePlayer || !isMyTurn) return;
 
       if (isTyping) {
         if (e.key === 'Enter') {
@@ -406,6 +459,9 @@ export function AuctionStage({
     onUndo,
     onNextLot,
     onConfirmAutoAward,
+    isMyTurn,
+    canSkipBanner,
+    canControlAutoAward,
   ]);
 
   const parsedBid = Number(bidInput);
@@ -520,12 +576,12 @@ export function AuctionStage({
               className="font-display-soft mt-2 font-bold text-[#1F2922] leading-tight"
               style={{ fontSize: 'clamp(2rem, 3.8vw, 3rem)' }}
             >
-              {latestAutoCity
+              {effectiveLatestAutoCity
                 ? `Your ${ordinal(
                     autoBaseOwned +
-                      state.autoAwardQueue.cities.findIndex((c) => c.id === latestAutoCity.id) +
+                      state.autoAwardQueue.cities.findIndex((c) => c.id === effectiveLatestAutoCity.id) +
                       1
-                  )} pick is ${latestAutoCity.name}!`
+                  )} pick is ${effectiveLatestAutoCity.name}!`
                 : 'Revealing remaining slots…'}
             </h2>
           </div>
@@ -541,8 +597,8 @@ export function AuctionStage({
             }`}
           >
             {state.autoAwardQueue.cities.map((city, idx) => {
-              const isFlipped = autoRevealedIds.includes(city.id);
-              const isSpinning = rouletteIdx === idx && !isFlipped;
+              const isFlipped = effectiveAutoRevealedIds.includes(city.id);
+              const isSpinning = effectiveRouletteIdx === idx && !isFlipped;
               const slotNum = autoBaseOwned + idx + 1;
 
               return (
@@ -584,28 +640,29 @@ export function AuctionStage({
                         type="button"
                         onClick={() => revealAutoPickSlot(idx)}
                         animate={
-                          isSpinning && rouletteHolding
+                          isSpinning && effectiveRouletteHolding
                             ? { scale: [1, 1.045, 1.02], rotate: [-1.5, 1.5, -1, 1, 0] }
                             : isSpinning
                               ? { scale: 1.02, rotate: 0 }
                               : { scale: 1, rotate: 0 }
                         }
                         transition={{ duration: 0.35 }}
-                        whileHover={{ y: -3, scale: 1.015 }}
-                        whileTap={{ scale: 0.98 }}
+                        whileHover={canControlAutoAward ? { y: -3, scale: 1.015 } : undefined}
+                        whileTap={canControlAutoAward ? { scale: 0.98 } : undefined}
+                        disabled={!canControlAutoAward}
                         className={`atlas-postcard-frame flex aspect-[16/10] w-full flex-col items-center justify-center rounded-md p-6 text-center transition-colors ${
                           isSpinning
-                            ? rouletteHolding
+                            ? effectiveRouletteHolding
                               ? 'bg-[#FFEBA8] border-2 border-[#B84A35] shadow-[4px_5px_0_rgba(184,74,53,0.3)]'
                               : 'bg-[#FFF5D6] border-2 border-[#B84A35]'
                             : 'atlas-crosshatch bg-[#EDE2CA] hover:bg-[#F5EBD6]'
-                        }`}
+                        } ${!canControlAutoAward ? 'cursor-default' : ''}`}
                       >
                         <CompassRoseIcon
                           size={44}
                           className={`text-[#1E4D6B] transition-transform duration-300 ${
                             isSpinning
-                              ? rouletteHolding
+                              ? effectiveRouletteHolding
                                 ? 'rotate-90 scale-125'
                                 : 'rotate-45 scale-110'
                               : 'opacity-70'
@@ -615,7 +672,13 @@ export function AuctionStage({
                           {ordinal(slotNum)} Pick
                         </div>
                         <div className="font-display-soft mt-1 text-2xl font-bold text-[#1F2922] truncate max-w-full">
-                          {isSpinning ? (rouletteHolding ? 'Opening…' : rouletteLabel) : 'Tap to reveal'}
+                          {isSpinning
+                            ? effectiveRouletteHolding
+                              ? 'Opening…'
+                              : effectiveRouletteLabel
+                            : canControlAutoAward
+                              ? 'Tap to reveal'
+                              : 'Sealed'}
                         </div>
                       </motion.button>
                     )}
@@ -626,16 +689,22 @@ export function AuctionStage({
           </div>
 
           <div className="mt-9 flex justify-center">
-            <AtlasButton
-              variant={primaryVariant}
-              size="lg"
-              disabled={!autoFinished}
-              onClick={finishAutoAwardNow}
-              className="min-w-[240px] text-base"
-            >
-              <span>{autoFinished ? 'Opening Reveal…' : 'Flipping…'}</span>
-              <ArrowRight className="h-4 w-4" />
-            </AtlasButton>
+            {canControlAutoAward ? (
+              <AtlasButton
+                variant={primaryVariant}
+                size="lg"
+                disabled={!autoFinished}
+                onClick={finishAutoAwardNow}
+                className="min-w-[240px] text-base"
+              >
+                <span>{autoFinished ? 'Opening Reveal…' : 'Flipping…'}</span>
+                <ArrowRight className="h-4 w-4" />
+              </AtlasButton>
+            ) : (
+              <span className="text-sm font-semibold text-[#434B3E]">
+                {autoFinished ? 'Opening Reveal…' : 'Revealing free picks…'}
+              </span>
+            )}
           </div>
         </motion.section>
       ) : (
@@ -758,9 +827,11 @@ export function AuctionStage({
                 <p className="font-display-soft text-2xl font-bold text-[#1F2922]">
                   {openingPlayer?.name}
                 </p>
-                <AtlasButton variant="paper" size="sm" onClick={onRevealComplete} className="mt-5">
-                  Open Bidding
-                </AtlasButton>
+                {(!onlineMode || isHost || openingPlayer?.id === myPlayerId) && (
+                  <AtlasButton variant="paper" size="sm" onClick={onRevealComplete} className="mt-5">
+                    Open Bidding
+                  </AtlasButton>
+                )}
               </div>
             ) : state.phase === 'SOLD_BANNER' || state.phase === 'UNSOLD_BANNER' ? (
               <div className="flex h-full min-h-[280px] flex-col justify-between">
@@ -807,14 +878,16 @@ export function AuctionStage({
                   <span className="text-xs font-medium text-[#434B3E]">
                     {allCompleted ? 'Opening reveal…' : 'Next lot coming up…'}
                   </span>
-                  <AtlasButton
-                    variant="paper"
-                    size="sm"
-                    onClick={allCompleted ? onStartRevealCeremony : onNextLot}
-                  >
-                    <span>{allCompleted ? 'Reveal Now' : 'Skip'}</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </AtlasButton>
+                  {canSkipBanner && (
+                    <AtlasButton
+                      variant="paper"
+                      size="sm"
+                      onClick={allCompleted ? onStartRevealCeremony : onNextLot}
+                    >
+                      <span>{allCompleted ? 'Reveal Now' : 'Skip'}</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </AtlasButton>
+                  )}
                 </div>
               </div>
             ) : activePlayer ? (
@@ -968,58 +1041,89 @@ export function AuctionStage({
                   </div>
                 </div>
 
-                {/* Action Controls */}
-                <div className="mt-5 space-y-2.5">
-                  <div className="grid grid-cols-12 gap-2.5">
-                    <AtlasButton
-                      type="submit"
-                      variant={primaryVariant}
-                      size="lg"
-                      disabled={!canAffordMin || !bidValidation.valid}
-                      className="col-span-8 w-full text-base"
-                    >
-                      <BrassGavelIcon size={17} />
-                      <span>
-                        {state.currentBid === 0
-                          ? `Open $${Number.isFinite(parsedBid) ? parsedBid : minRequired}`
-                          : `Bid $${Number.isFinite(parsedBid) ? parsedBid : minRequired}`}
-                      </span>
-                    </AtlasButton>
-                    <AtlasButton
-                      type="button"
-                      variant="terracotta"
-                      size="lg"
-                      onClick={onPass}
-                      className="col-span-4 w-full px-3"
-                    >
-                      Pass
-                    </AtlasButton>
-                  </div>
+                {/* Action Controls (gated strictly to active player in Online mode) */}
+                {isMyTurn ? (
+                  <div className="mt-5 space-y-2.5">
+                    <div className="grid grid-cols-12 gap-2.5">
+                      <AtlasButton
+                        type="submit"
+                        variant={primaryVariant}
+                        size="lg"
+                        disabled={!canAffordMin || !bidValidation.valid}
+                        className="col-span-8 w-full text-base"
+                      >
+                        <BrassGavelIcon size={17} />
+                        <span>
+                          {state.currentBid === 0
+                            ? `Open $${Number.isFinite(parsedBid) ? parsedBid : minRequired}`
+                            : `Bid $${Number.isFinite(parsedBid) ? parsedBid : minRequired}`}
+                        </span>
+                      </AtlasButton>
+                      <AtlasButton
+                        type="button"
+                        variant="terracotta"
+                        size="lg"
+                        onClick={onPass}
+                        className="col-span-4 w-full px-3"
+                      >
+                        Pass
+                      </AtlasButton>
+                    </div>
 
-                  <div className="flex items-center justify-between pt-1 text-xs text-[#434B3E]">
-                    <span className="truncate pr-2 font-mono-tabular text-[11px] text-[#66614F]">
-                      {state.bidHistory.length > 0
-                        ? `${state.bidHistory[state.bidHistory.length - 1].playerName}: ${
-                            state.bidHistory[state.bidHistory.length - 1].type === 'bid'
-                              ? `$${state.bidHistory[state.bidHistory.length - 1].amount}`
-                              : 'pass'
-                          }`
-                        : 'B Bid · P Pass · 1–4 Jump'}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={state.lotUndoStack.length === 0}
-                      onClick={() => {
-                        audio.playClick();
-                        onUndo();
-                      }}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#1F2922] hover:text-[#B84A35] disabled:opacity-35 transition-colors whitespace-nowrap shrink-0"
-                    >
-                      <Undo2 className="h-3 w-3" />
-                      <span>Undo</span>
-                    </button>
+                    <div className="flex items-center justify-between pt-1 text-xs text-[#434B3E]">
+                      <span className="truncate pr-2 font-mono-tabular text-[11px] text-[#66614F]">
+                        {state.bidHistory.length > 0
+                          ? `${state.bidHistory[state.bidHistory.length - 1].playerName}: ${
+                              state.bidHistory[state.bidHistory.length - 1].type === 'bid'
+                                ? `$${state.bidHistory[state.bidHistory.length - 1].amount}`
+                                : 'pass'
+                            }`
+                          : 'B Bid · P Pass · 1–4 Jump'}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={state.lotUndoStack.length === 0 || (onlineMode && !isHost)}
+                        onClick={() => {
+                          audio.playClick();
+                          onUndo();
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#1F2922] hover:text-[#B84A35] disabled:opacity-35 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <Undo2 className="h-3 w-3" />
+                        <span>Undo</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="mt-5 rounded-xl border border-[#1F2922]/15 bg-[#FCF8EE]/80 px-4 py-3.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-[#1F2922] truncate">
+                        Waiting for {activePlayer.name}…
+                      </div>
+                      {state.bidHistory.length > 0 && (
+                        <div className="mt-0.5 font-mono-tabular text-[11px] text-[#66614F] truncate">
+                          Last: {state.bidHistory[state.bidHistory.length - 1].playerName}{' '}
+                          {state.bidHistory[state.bidHistory.length - 1].type === 'bid'
+                            ? `$${state.bidHistory[state.bidHistory.length - 1].amount}`
+                            : 'pass'}
+                        </div>
+                      )}
+                    </div>
+                    {onlineMode && isHost && state.lotUndoStack.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audio.playClick();
+                          onUndo();
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#1F2922] hover:text-[#B84A35] transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <Undo2 className="h-3 w-3" />
+                        <span>Undo</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </form>
             ) : null}
           </aside>
@@ -1078,7 +1182,7 @@ export function AuctionStage({
               >
                 <div className="flex items-start justify-between gap-2 pb-3 atlas-rule-b">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <span
                         className="h-3 w-3 rounded-sm border border-[#1F2922]/50 shrink-0"
                         style={{ backgroundColor: player.color }}
@@ -1087,6 +1191,19 @@ export function AuctionStage({
                       <span className="truncate font-semibold text-sm text-[#1F2922]">
                         {player.name}
                       </span>
+                      {onlineMode && player.id === myPlayerId && (
+                        <span className="font-mono-tabular text-[10px] font-bold text-[#66614F] shrink-0">
+                          You
+                        </span>
+                      )}
+                      {onlineMode && connectedByPlayerId && (
+                        <span
+                          className={`h-2 w-2 rounded-full shrink-0 ${
+                            connectedByPlayerId[player.id] ? 'bg-[#2E5A3E]' : 'bg-[#B84A35]'
+                          }`}
+                          title={connectedByPlayerId[player.id] ? 'Online' : 'Offline'}
+                        />
+                      )}
                     </div>
                     <p
                       className="mt-0.5 text-xs font-semibold"

@@ -13,6 +13,8 @@ interface TopBarProps {
   onOpenRules: () => void;
   onRequestRestart: () => void;
   lotProgressText?: string;
+  hideHeaderStart?: boolean;
+  restartLabel?: string;
   onStartFromHeader?: () => void;
   onScrollToSection?: (id: string) => void;
 }
@@ -27,6 +29,8 @@ export function TopBar({
   onOpenRules,
   onRequestRestart,
   lotProgressText,
+  hideHeaderStart = false,
+  restartLabel = 'New Game',
   onStartFromHeader,
   onScrollToSection,
 }: TopBarProps) {
@@ -39,7 +43,7 @@ export function TopBar({
         {/* Zone 1: Single-line brand mark */}
         <button
           type="button"
-          onClick={isSetup ? () => window.scrollTo({ top: 0, behavior: 'smooth' }) : onRequestRestart}
+          onClick={isSetup && !hideHeaderStart ? () => window.scrollTo({ top: 0, behavior: 'smooth' }) : onRequestRestart}
           className="inline-flex items-center gap-2.5 text-[#1F2922] transition-opacity hover:opacity-80 whitespace-nowrap shrink-0"
         >
           <MeridianMark size={28} accent={markAccent} />
@@ -47,7 +51,7 @@ export function TopBar({
         </button>
 
         {/* Zone 2: Clean single-line navigation links or live game progress */}
-        {isSetup ? (
+        {isSetup && !lotProgressText ? (
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#434B3E]">
             <button
               type="button"
@@ -104,13 +108,20 @@ export function TopBar({
           </AtlasButton>
 
           {isSetup ? (
-            <AtlasButton
-              variant={mode === 'countries' ? 'ocean' : 'forest'}
-              size="sm"
-              onClick={onStartFromHeader}
-            >
-              Start Auction
-            </AtlasButton>
+            !hideHeaderStart ? (
+              <AtlasButton
+                variant={mode === 'countries' ? 'ocean' : 'forest'}
+                size="sm"
+                onClick={onStartFromHeader}
+              >
+                Start Auction
+              </AtlasButton>
+            ) : (
+              <AtlasButton variant="ghost" size="sm" onClick={onOpenRules} className="hidden sm:inline-flex">
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>Rules</span>
+              </AtlasButton>
+            )
           ) : (
             <>
               <AtlasButton
@@ -124,7 +135,7 @@ export function TopBar({
               </AtlasButton>
               <AtlasButton variant="paper" size="sm" onClick={onRequestRestart}>
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">New Game</span>
+                <span className="hidden sm:inline">{restartLabel}</span>
               </AtlasButton>
             </>
           )}

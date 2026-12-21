@@ -9,8 +9,10 @@ import {
   PLAYER_COLORS,
 } from '../types/game';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
+import { OnlineEntryCard } from './OnlineLobby';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { audio } from '../utils/sound';
+import type { RoomSettings } from '../types/multiplayer';
 
 const DEFAULT_NAMES = ['Aarav', 'Maya', 'Julian', 'Sora', 'Elena', 'Marcus', 'Nadia', 'Leo'];
 const BUDGET_PRESETS = [500, 1000, 1500, 2000];
@@ -23,6 +25,14 @@ interface SetupViewProps {
   initialNames: string[];
   initialBudget: number;
   initialPicksPerPlayer: number;
+  playFormat: 'local' | 'online';
+  onPlayFormatChange: (format: 'local' | 'online') => void;
+  initialRoomCode?: string;
+  onlineBusy: boolean;
+  onlineError: string | null;
+  onClearOnlineError: () => void;
+  onCreateOnlineRoom: (playerName: string, settings: RoomSettings) => void;
+  onJoinOnlineRoom: (roomCode: string, playerName: string) => void;
   onStart: (
     names: string[],
     mode: GameMode,
@@ -37,6 +47,14 @@ export function SetupView({
   initialNames,
   initialBudget,
   initialPicksPerPlayer,
+  playFormat,
+  onPlayFormatChange,
+  initialRoomCode = '',
+  onlineBusy,
+  onlineError,
+  onClearOnlineError,
+  onCreateOnlineRoom,
+  onJoinOnlineRoom,
   onStart,
 }: SetupViewProps) {
   const [playerCount, setPlayerCount] = useState<number>(
@@ -141,11 +159,40 @@ export function SetupView({
             className="lg:col-span-5"
           >
             <div className="atlas-plate h-full rounded-xl p-6 sm:p-8 flex flex-col">
-              <form
-                onSubmit={handleSubmit}
-                id="setup-form"
-                className="flex h-full flex-col justify-between"
-              >
+              <div className="mb-5">
+                <AtlasSegmented<'local' | 'online'>
+                  value={playFormat}
+                  onChange={(next) => {
+                    onClearOnlineError();
+                    onPlayFormatChange(next);
+                  }}
+                  accent={isCountries ? 'ocean' : 'forest'}
+                  options={[
+                    { value: 'local', label: 'Pass & Play' },
+                    { value: 'online', label: 'Online Room' },
+                  ]}
+                />
+              </div>
+
+              {playFormat === 'online' ? (
+                <OnlineEntryCard
+                  mode={mode}
+                  defaultName={names[0] || ''}
+                  initialBudget={effectiveBudget}
+                  initialPicksPerPlayer={picksPerPlayer}
+                  initialRoomCode={initialRoomCode}
+                  busy={onlineBusy}
+                  error={onlineError}
+                  onClearError={onClearOnlineError}
+                  onCreateRoom={onCreateOnlineRoom}
+                  onJoinRoom={onJoinOnlineRoom}
+                />
+              ) : (
+                <form
+                  onSubmit={handleSubmit}
+                  id="setup-form"
+                  className="flex h-full flex-col justify-between"
+                >
                 <div>
                   <div className="flex items-baseline justify-between gap-4 pb-4 atlas-rule-b">
                     <h2 className="font-display-soft text-2xl font-bold text-[#1F2922]">Players</h2>
@@ -322,6 +369,7 @@ export function SetupView({
                   </AtlasButton>
                 </div>
               </form>
+              )}
             </div>
           </motion.div>
         </div>

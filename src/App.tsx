@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { TopBar } from './components/TopBar';
 import { SetupView } from './components/SetupView';
+import { OnlineLobbyView } from './components/OnlineLobby';
 import { AuctionStage } from './components/AuctionStage';
 import { RevealCeremony } from './components/RevealCeremony';
 import { ResultsView } from './components/ResultsView';
@@ -28,11 +29,26 @@ import {
 } from './engine/auction';
 import { audio } from './utils/sound';
 import { saveMatchRecord } from './utils/history';
+import { useMultiplayerRoom } from './hooks/useMultiplayerRoom';
 
 const INITIAL_NAMES = ['Aarav', 'Maya', 'Julian', 'Sora'];
 
+function readRoomCodeFromUrl(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('room') ?? '';
+    return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  } catch {
+    return '';
+  }
+}
+
 export default function App() {
+  const initialUrlRoom = useMemo(() => readRoomCodeFromUrl(), []);
   const [showSplash, setShowSplash] = useState(true);
+  const [playFormat, setPlayFormat] = useState<'local' | 'online'>(
+    initialUrlRoom ? 'online' : 'local'
+  );
   const [mode, setMode] = useState<GameMode>('cities');
   const [savedNames, setSavedNames] = useState<string[]>(INITIAL_NAMES);
   const [savedBudget, setSavedBudget] = useState<number>(STARTING_BUDGET);
@@ -41,6 +57,12 @@ export default function App() {
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
+
+  const mp = useMultiplayerRoom();
+  const inOnlineRoom = Boolean(mp.snapshot);
+  const inOnlineLobby = Boolean(mp.snapshot && mp.snapshot.status === 'LOBBY');
+  const inOnlineGame = Boolean(mp.snapshot && mp.snapshot.status === 'PLAYING' && mp.snapshot.gameState);
+  const onlineRecordedKeyRef = useRef<string | null>(null);
 
   const [state, setState] = useState<AuctionGameState>(() => ({
     ...createNewGameState(INITIAL_NAMES, 'cities', true, true, STARTING_BUDGET, CITIES_PER_PLAYER),
@@ -54,6 +76,47 @@ export default function App() {
   useEffect(() => {
     audio.setVoiceEnabled(voiceEnabled);
   }, [voiceEnabled]);
+
+  // Keep shareable URL clean once player leaves or enters a room
+  useEffect(() => {
+    if (mp.snapshot?.roomCode) {
+      const nextUrl = `${window.location.pathname}?room=${mp.snapshot.roomCode}`;
+      if (window.location.search !== `?room=${mp.snapshot.roomCode}`) {
+        window.history.replaceState(null, '', nextUrl);
+      }
+    }
+  }, [mp.snapshot?.roomCode]);
+
+  // Save finished online match once to local Past Champions ledger
+  useEffect(() => {
+    if (!inOnlineGame || !mp.snapshot?.gameState) {
+      onlineRecordedKeyRef.current = null;
+      return;
+    }
+    const gs = mp.snapshot.gameState;
+    if (gs.phase !== 'RESULTS') {
+      onlineRecordedKeyRef.current = null;
+      return;
+    }
+    const matchKey = `${mp.snapshot.roomCode}-${gs.lotNumber}-${gs.players.map((p) => p.name).join(',')}`;
+    if (onlineRecordedKeyRef.current === matchKey) return;
+    onlineRecordedKeyRef.current = matchKey;
+
+    const analytics = computeGameAnalytics(gs.players, gs.citiesPerPlayer, gs.startingBudget);
+    const champ = analytics.standings[0];
+    if (champ) {
+      saveMatchRecord({
+        id: `${Date.now()}-${gs.mode}-${champ.player.name}`,
+        playedAt: new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+        mode: gs.mode,
+        championName: champ.player.name,
+        championScore: champ.totalScore,
+        playerCount: gs.players.length,
+        mvpName: analytics.mvpCity?.city.name ?? '—',
+        mvpScore: analytics.mvpCity?.city.total ?? 0,
+      });
+    }
+  }, [inOnlineGame, mp.snapshot]);
 
   const closeLotAsSold = useCallback(
     (
@@ -465,6 +528,10 @@ export default function App() {
   }, [advanceAfterResolution]);
 
   useEffect(() => {
+    if (inOnlineRoom) {
+      audio.setAnnouncementEndHandler(null);
+      return;
+    }
     audio.setAnnouncementEndHandler(() => {
       setState((prev) => {
         if (prev.phase !== 'SOLD_BANNER' && prev.phase !== 'UNSOLD_BANNER') return prev;
@@ -482,7 +549,7 @@ export default function App() {
     return () => {
       audio.setAnnouncementEndHandler(null);
     };
-  }, [advanceAfterResolution]);
+  }, [advanceAfterResolution, inOnlineRoom]);
 
   const handleConfirmAutoAward = useCallback(() => {
     setState((prev) => {
@@ -561,6 +628,14 @@ export default function App() {
   }, []);
 
   const handleRequestRestart = () => {
+    if (inOnlineRoom) {
+      if (inOnlineLobby) {
+        mp.leaveRoom();
+        return;
+      }
+      setConfirmRestartOpen(true);
+      return;
+    }
     if (state.phase === 'SETUP' || state.phase === 'RESULTS') {
       setState({
         ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks),
@@ -574,6 +649,13 @@ export default function App() {
 
   const handleConfirmRestart = () => {
     setConfirmRestartOpen(false);
+    if (inOnlineRoom) {
+      mp.leaveRoom();
+      if (window.location.search.includes('room=')) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+      return;
+    }
     setState({
       ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks),
       phase: 'SETUP',
@@ -599,12 +681,31 @@ export default function App() {
     handleStartGame(names, state.mode, state.startingBudget, state.citiesPerPlayer);
   };
 
-  const activeMode = state.phase === 'SETUP' ? mode : state.mode;
+  const displayState = inOnlineGame && mp.snapshot?.gameState ? mp.snapshot.gameState : state;
+  const activeMode = inOnlineLobby && mp.snapshot
+    ? mp.snapshot.settings.mode
+    : displayState.phase === 'SETUP'
+      ? mode
+      : displayState.mode;
 
-  const lotProgressText =
-    state.phase === 'REVEAL_CEREMONY'
+  const connectedByPlayerId = useMemo(() => {
+    if (!mp.snapshot) return undefined;
+    const map: Record<string, boolean> = {};
+    mp.snapshot.members.forEach((m) => {
+      map[m.id] = m.connected;
+    });
+    return map;
+  }, [mp.snapshot]);
+
+  const lotProgressText = inOnlineRoom && mp.snapshot
+    ? displayState.phase === 'REVEAL_CEREMONY'
+      ? `Room ${mp.snapshot.roomCode} · Reveal Ceremony`
+      : displayState.phase === 'RESULTS'
+        ? `Room ${mp.snapshot.roomCode} · Final Results`
+        : `Room ${mp.snapshot.roomCode}`
+    : displayState.phase === 'REVEAL_CEREMONY'
       ? `${activeMode === 'countries' ? 'Countries' : 'Cities'} · Reveal Ceremony`
-      : state.phase === 'RESULTS'
+      : displayState.phase === 'RESULTS'
         ? `${activeMode === 'countries' ? 'Countries' : 'Cities'} · Final Results`
         : undefined;
 
@@ -618,7 +719,7 @@ export default function App() {
 
       <div className="relative z-10 flex min-h-screen flex-col">
         <TopBar
-          phase={state.phase}
+          phase={inOnlineLobby ? 'REVEALING' : displayState.phase}
           mode={activeMode}
           soundEnabled={soundEnabled}
           voiceEnabled={voiceEnabled}
@@ -627,64 +728,114 @@ export default function App() {
           onOpenRules={() => setRulesOpen(true)}
           onRequestRestart={handleRequestRestart}
           lotProgressText={lotProgressText}
+          hideHeaderStart={!inOnlineRoom && playFormat === 'online'}
+          restartLabel={inOnlineRoom ? 'Leave Room' : 'New Game'}
           onStartFromHeader={handleStartFromHeader}
           onScrollToSection={handleScrollToSection}
         />
 
         <main className="flex-1">
-          {state.phase === 'SETUP' && (
-            <SetupView
-              mode={mode}
-              onModeChange={setMode}
-              initialNames={savedNames}
-              initialBudget={savedBudget}
-              initialPicksPerPlayer={savedPicks}
-              onStart={handleStartGame}
+          {inOnlineLobby && mp.snapshot ? (
+            <OnlineLobbyView
+              snapshot={mp.snapshot}
+              playerId={mp.playerId}
+              isHost={mp.isHost}
+              connectionState={mp.connectionState}
+              error={mp.error}
+              onUpdateSettings={mp.updateSettings}
+              onKickMember={mp.kickMember}
+              onStartGame={mp.startGame}
+              onLeaveRoom={() => {
+                mp.leaveRoom();
+                if (window.location.search.includes('room=')) {
+                  window.history.replaceState(null, '', window.location.pathname);
+                }
+              }}
             />
-          )}
+          ) : (
+            <>
+              {displayState.phase === 'SETUP' && (
+                <SetupView
+                  mode={mode}
+                  onModeChange={setMode}
+                  initialNames={savedNames}
+                  initialBudget={savedBudget}
+                  initialPicksPerPlayer={savedPicks}
+                  playFormat={playFormat}
+                  onPlayFormatChange={setPlayFormat}
+                  initialRoomCode={initialUrlRoom}
+                  onlineBusy={mp.busy}
+                  onlineError={mp.error}
+                  onClearOnlineError={mp.clearError}
+                  onCreateOnlineRoom={mp.createRoom}
+                  onJoinOnlineRoom={mp.joinRoom}
+                  onStart={handleStartGame}
+                />
+              )}
 
-          {(state.phase === 'REVEALING' ||
-            state.phase === 'BIDDING' ||
-            state.phase === 'SOLD_BANNER' ||
-            state.phase === 'UNSOLD_BANNER' ||
-            state.phase === 'AUTO_AWARD') && (
-            <AuctionStage
-              state={state}
-              onPlaceBid={handlePlaceBid}
-              onPass={handlePass}
-              onUndo={handleUndo}
-              onRevealComplete={handleRevealComplete}
-              onNextLot={handleNextLot}
-              onConfirmAutoAward={handleConfirmAutoAward}
-              onStartRevealCeremony={handleStartRevealCeremony}
-            />
-          )}
+              {(displayState.phase === 'REVEALING' ||
+                displayState.phase === 'BIDDING' ||
+                displayState.phase === 'SOLD_BANNER' ||
+                displayState.phase === 'UNSOLD_BANNER' ||
+                displayState.phase === 'AUTO_AWARD') && (
+                <AuctionStage
+                  state={displayState}
+                  onlineMode={inOnlineGame}
+                  myPlayerId={mp.playerId}
+                  isHost={mp.isHost}
+                  connectedByPlayerId={connectedByPlayerId}
+                  autoAwardSync={inOnlineGame ? mp.snapshot?.autoAwardSync : null}
+                  onPlaceBid={inOnlineGame ? mp.placeBid : handlePlaceBid}
+                  onPass={inOnlineGame ? mp.pass : handlePass}
+                  onUndo={inOnlineGame ? mp.undo : handleUndo}
+                  onRevealComplete={inOnlineGame ? mp.revealComplete : handleRevealComplete}
+                  onNextLot={inOnlineGame ? mp.nextLot : handleNextLot}
+                  onRevealAutoPickSlot={inOnlineGame ? mp.revealAutoPickSlot : undefined}
+                  onConfirmAutoAward={inOnlineGame ? mp.confirmAutoAward : handleConfirmAutoAward}
+                  onStartRevealCeremony={
+                    inOnlineGame ? mp.startRevealCeremony : handleStartRevealCeremony
+                  }
+                />
+              )}
 
-          {state.phase === 'REVEAL_CEREMONY' && (
-            <RevealCeremony
-              mode={state.mode}
-              players={state.players}
-              citiesPerPlayer={state.citiesPerPlayer}
-              revealedCityIds={state.revealedCityIds}
-              onRevealCityIds={handleRevealCityIds}
-              onFinishToResults={handleFinishToResults}
-            />
-          )}
+              {displayState.phase === 'REVEAL_CEREMONY' && (
+                <RevealCeremony
+                  mode={displayState.mode}
+                  players={displayState.players}
+                  citiesPerPlayer={displayState.citiesPerPlayer}
+                  revealedCityIds={displayState.revealedCityIds}
+                  onRevealCityIds={handleRevealCityIds}
+                  onFinishToResults={inOnlineGame ? mp.revealFinish : handleFinishToResults}
+                  onlineMode={inOnlineGame}
+                  isHost={mp.isHost}
+                  revealSync={inOnlineGame ? mp.snapshot?.revealSync : null}
+                  onSyncStep={mp.revealStep}
+                  onSyncToggleAuto={mp.revealToggleAuto}
+                  onSyncSetPace={mp.revealSetPace}
+                  onSyncAll={mp.revealAll}
+                />
+              )}
 
-          {state.phase === 'RESULTS' && (
-            <ResultsView
-              state={state}
-              onPlayAgain={handlePlayAgainSamePlayers}
-              onRematchShuffled={handleRematchShuffled}
-              onEditSetup={handleConfirmRestart}
-            />
+              {displayState.phase === 'RESULTS' && (
+                <ResultsView
+                  state={displayState}
+                  onlineMode={inOnlineGame}
+                  isHost={mp.isHost}
+                  onPlayAgain={inOnlineGame ? mp.playAgain : handlePlayAgainSamePlayers}
+                  onRematchShuffled={
+                    inOnlineGame ? mp.rematchShuffled : handleRematchShuffled
+                  }
+                  onEditSetup={inOnlineGame ? mp.backToLobby : handleConfirmRestart}
+                />
+              )}
+            </>
           )}
         </main>
       </div>
 
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
 
-      {/* Custom Restart Confirmation Modal */}
+      {/* Custom Restart / Leave Confirmation Modal */}
       <AnimatePresence>
         {confirmRestartOpen && (
           <motion.div
@@ -703,12 +854,14 @@ export default function App() {
               className="w-full max-w-md atlas-plate rounded-xl p-6"
             >
               <h3 className="font-display-soft text-2xl font-bold text-[#1F2922]">
-                Leave current auction?
+                {inOnlineRoom ? 'Leave online room?' : 'Leave current auction?'}
               </h3>
               <p className="mt-2 text-sm text-[#434B3E]">
-                Your current bids and claimed{' '}
-                {state.mode === 'countries' ? 'countries' : 'cities'} will be cleared and you will
-                return to the player ledger.
+                {inOnlineRoom
+                  ? 'You will exit the room and return to the start screen.'
+                  : `Your current bids and claimed ${
+                      displayState.mode === 'countries' ? 'countries' : 'cities'
+                    } will be cleared and you will return to the player ledger.`}
               </p>
               <div className="mt-6 flex items-center justify-end gap-3">
                 <AtlasButton
@@ -719,7 +872,7 @@ export default function App() {
                   Keep Playing
                 </AtlasButton>
                 <AtlasButton variant="terracotta" size="sm" onClick={handleConfirmRestart}>
-                  Start Fresh
+                  {inOnlineRoom ? 'Leave Room' : 'Start Fresh'}
                 </AtlasButton>
               </div>
             </motion.div>

@@ -1,0 +1,496 @@
+import { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  Crown,
+  Link2,
+  LogOut,
+  Minus,
+  Plus,
+  Users,
+  X,
+} from 'lucide-react';
+import type { GameMode } from '../types/game';
+import type { RoomSettings, RoomSnapshot } from '../types/multiplayer';
+import type { ConnectionState } from '../hooks/useMultiplayerRoom';
+import { AtlasButton, AtlasSegmented } from './AtlasControls';
+import { audio } from '../utils/sound';
+
+const BUDGET_PRESETS = [500, 1000, 1500, 2000];
+const MIN_PICKS = 2;
+const MAX_PICKS = 12;
+
+interface OnlineEntryCardProps {
+  mode: GameMode;
+  defaultName: string;
+  initialBudget: number;
+  initialPicksPerPlayer: number;
+  initialRoomCode?: string;
+  busy: boolean;
+  error: string | null;
+  onClearError: () => void;
+  onCreateRoom: (playerName: string, settings: RoomSettings) => void;
+  onJoinRoom: (roomCode: string, playerName: string) => void;
+}
+
+export function OnlineEntryCard({
+  mode,
+  defaultName,
+  initialBudget,
+  initialPicksPerPlayer,
+  initialRoomCode = '',
+  busy,
+  error,
+  onClearError,
+  onCreateRoom,
+  onJoinRoom,
+}: OnlineEntryCardProps) {
+  const [subTab, setSubTab] = useState<'create' | 'join'>(initialRoomCode ? 'join' : 'create');
+  const [playerName, setPlayerName] = useState(defaultName);
+  const [roomCode, setRoomCode] = useState(initialRoomCode.toUpperCase().slice(0, 4));
+  const isCountries = mode === 'countries';
+
+  useEffect(() => {
+    if (initialRoomCode) {
+      setRoomCode(initialRoomCode.toUpperCase().slice(0, 4));
+      setSubTab('join');
+    }
+  }, [initialRoomCode]);
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    onClearError();
+    const safeName = playerName.trim() || 'Host';
+    onCreateRoom(safeName, {
+      mode,
+      startingBudget: initialBudget,
+      citiesPerPlayer: initialPicksPerPlayer,
+    });
+  };
+
+  const handleJoin = (e: React.FormEvent) => {
+    e.preventDefault();
+    onClearError();
+    const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+    if (cleanCode.length !== 4) return;
+    const safeName = playerName.trim() || 'Player';
+    onJoinRoom(cleanCode, safeName);
+  };
+
+  return (
+    <div className="flex h-full flex-col justify-between">
+      <div>
+        <div className="flex items-baseline justify-between gap-4 pb-4 atlas-rule-b">
+          <h2 className="font-display-soft text-2xl font-bold text-[#1F2922]">Online Room</h2>
+          <span className="font-mono-tabular text-xs font-medium text-[#66614F]">2–8 players</span>
+        </div>
+
+        <div className="mt-5">
+          <AtlasSegmented<'create' | 'join'>
+            value={subTab}
+            onChange={(next) => {
+              onClearError();
+              setSubTab(next);
+            }}
+            accent={isCountries ? 'ocean' : 'forest'}
+            options={[
+              { value: 'create', label: 'Create' },
+              { value: 'join', label: 'Join Code' },
+            ]}
+          />
+        </div>
+
+        <form onSubmit={subTab === 'create' ? handleCreate : handleJoin} className="mt-6 space-y-5">
+          <div>
+            <label htmlFor="online-name" className="block text-xs font-semibold text-[#1F2922] mb-1.5">
+              Your name
+            </label>
+            <input
+              id="online-name"
+              type="text"
+              maxLength={22}
+              value={playerName}
+              onChange={(e) => setPlayerName(e.target.value)}
+              placeholder="Enter nickname"
+              className="h-12 w-full rounded-lg border-[1.5px] border-[#BFA988] bg-[#FCF8EE] px-3.5 text-sm font-semibold text-[#1F2922] placeholder-[#8F7F63] focus:border-[#1F2922] focus:outline-none transition-colors"
+            />
+          </div>
+
+          {subTab === 'join' && (
+            <div>
+              <label htmlFor="online-code" className="block text-xs font-semibold text-[#1F2922] mb-1.5">
+                Room code
+              </label>
+              <input
+                id="online-code"
+                type="text"
+                maxLength={4}
+                autoComplete="off"
+                autoCapitalize="characters"
+                value={roomCode}
+                onChange={(e) => {
+                  const cleaned = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+                  setRoomCode(cleaned);
+                  if (error) onClearError();
+                }}
+                placeholder="AB4K"
+                className="h-14 w-full rounded-lg border-[1.5px] border-[#1F2922] bg-[#FCF8EE] px-4 text-center font-mono-tabular text-2xl font-bold tracking-[0.35em] text-[#1F2922] placeholder-[#BFA988] focus:outline-none focus:ring-2 focus:ring-[#1F2922]/25"
+              />
+            </div>
+          )}
+
+          {error && (
+            <p className="rounded-lg border border-[#B84A35]/40 bg-[#B84A35]/10 px-3.5 py-2.5 text-xs font-semibold text-[#B84A35]">
+              {error}
+            </p>
+          )}
+
+          <div className="pt-2">
+            <AtlasButton
+              type="submit"
+              variant={isCountries ? 'ocean' : 'forest'}
+              size="lg"
+              disabled={busy || (subTab === 'join' && roomCode.length !== 4)}
+              className="w-full text-base"
+            >
+              <span>
+                {busy
+                  ? subTab === 'create'
+                    ? 'Creating…'
+                    : 'Joining…'
+                  : subTab === 'create'
+                    ? 'Create Room'
+                    : 'Join Room'}
+              </span>
+              <ArrowRight className="h-4 w-4" />
+            </AtlasButton>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+interface OnlineLobbyViewProps {
+  snapshot: RoomSnapshot;
+  playerId: string | null;
+  isHost: boolean;
+  connectionState: ConnectionState;
+  error: string | null;
+  onUpdateSettings: (settings: Partial<RoomSettings>) => void;
+  onKickMember: (targetPlayerId: string) => void;
+  onStartGame: () => void;
+  onLeaveRoom: () => void;
+}
+
+export function OnlineLobbyView({
+  snapshot,
+  playerId,
+  isHost,
+  connectionState,
+  error,
+  onUpdateSettings,
+  onKickMember,
+  onStartGame,
+  onLeaveRoom,
+}: OnlineLobbyViewProps) {
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const { settings, members, roomCode } = snapshot;
+  const isCountries = settings.mode === 'countries';
+  const unitLabel = isCountries ? 'countries' : 'cities';
+  const totalLots = members.length * settings.citiesPerPlayer;
+  const canStart = isHost && members.length >= 2;
+
+  const copyText = async (text: string, which: 'code' | 'link') => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    audio.playClick();
+    if (which === 'code') {
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 1800);
+    } else {
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 1800);
+    }
+  };
+
+  const shareUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}?room=${roomCode}`
+      : `?room=${roomCode}`;
+
+  return (
+    <div className="mx-auto max-w-[1160px] px-4 py-8 sm:px-6 lg:px-10 lg:py-12">
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+        className="grid grid-cols-1 gap-6 lg:grid-cols-12"
+      >
+        {/* Left: Room Code + Player Roster */}
+        <section className="lg:col-span-7 atlas-plate rounded-2xl p-6 sm:p-8 flex flex-col justify-between">
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-4 pb-5 atlas-rule-b">
+              <div>
+                <div className="text-xs font-semibold text-[#66614F]">Room Code</div>
+                <div className="mt-1 flex items-center gap-3">
+                  <span className="font-mono-tabular text-4xl sm:text-5xl font-bold tracking-[0.22em] text-[#1F2922]">
+                    {roomCode}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <AtlasButton
+                  variant="paper"
+                  size="sm"
+                  onClick={() => void copyText(roomCode, 'code')}
+                >
+                  {copiedCode ? <Check className="h-3.5 w-3.5 text-[#2E5A3E]" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedCode ? 'Copied' : 'Code'}</span>
+                </AtlasButton>
+                <AtlasButton
+                  variant={isCountries ? 'ocean' : 'forest'}
+                  size="sm"
+                  onClick={() => void copyText(shareUrl, 'link')}
+                >
+                  {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+                  <span>{copiedLink ? 'Link Copied' : 'Invite Link'}</span>
+                </AtlasButton>
+              </div>
+            </div>
+
+            {connectionState === 'reconnecting' && (
+              <div className="mt-4 rounded-lg border border-[#C6922C]/60 bg-[#FFF5D6] px-3.5 py-2 text-xs font-semibold text-[#8B5A2B]">
+                Reconnecting…
+              </div>
+            )}
+
+            <div className="mt-6 flex items-center justify-between">
+              <div className="inline-flex items-center gap-2 text-sm font-bold text-[#1F2922]">
+                <Users className="h-4 w-4 text-[#434B3E]" />
+                <span>Players ({members.length}/8)</span>
+              </div>
+              <span className="font-mono-tabular text-xs text-[#66614F]">
+                {totalLots} {unitLabel}
+              </span>
+            </div>
+
+            <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {members.map((m) => {
+                const isMe = m.id === playerId;
+                return (
+                  <div
+                    key={m.id}
+                    className={`flex items-center justify-between gap-3 rounded-xl border-[1.5px] px-4 py-3 transition-colors ${
+                      isMe
+                        ? 'border-[#1F2922] bg-[#FCF8EE] shadow-[2px_3px_0_rgba(31,41,34,0.12)]'
+                        : 'border-[#CBBBA0] bg-[#FAF4E6]'
+                    } ${!m.connected ? 'opacity-55' : ''}`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="h-3.5 w-3.5 rounded-sm border border-[#1F2922]/50 shrink-0"
+                        style={{ backgroundColor: m.color }}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate font-semibold text-sm text-[#1F2922]">
+                        {m.name}
+                      </span>
+                      {isMe && (
+                        <span className="font-mono-tabular text-[11px] font-semibold text-[#66614F] shrink-0">
+                          You
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {m.isHost && (
+                        <Crown
+                          className="h-4 w-4 text-[#C6922C]"
+                          aria-label="Host"
+                        />
+                      )}
+                      <span
+                        className={`h-2.5 w-2.5 rounded-full ${
+                          m.connected ? 'bg-[#2E5A3E]' : 'bg-[#B84A35]'
+                        }`}
+                        title={m.connected ? 'Online' : 'Offline'}
+                      />
+                      {isHost && !m.isHost && (
+                        <button
+                          type="button"
+                          onClick={() => onKickMember(m.id)}
+                          aria-label={`Remove ${m.name}`}
+                          className="rounded p-0.5 text-[#66614F] hover:bg-[#E8DCC2] hover:text-[#B84A35] transition-colors"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="mt-8 pt-5 atlas-rule-t flex items-center justify-between gap-3">
+            <AtlasButton variant="ghost" size="sm" onClick={onLeaveRoom}>
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Leave</span>
+            </AtlasButton>
+
+            {isHost ? (
+              <AtlasButton
+                variant={isCountries ? 'ocean' : 'forest'}
+                size="lg"
+                disabled={!canStart}
+                onClick={onStartGame}
+                className="min-w-[190px]"
+              >
+                <span>{members.length < 2 ? 'Need 2+ Players' : 'Start Auction'}</span>
+                <ArrowRight className="h-4 w-4" />
+              </AtlasButton>
+            ) : (
+              <span className="text-sm font-semibold text-[#434B3E]">
+                Waiting for host…
+              </span>
+            )}
+          </div>
+        </section>
+
+        {/* Right: Host Settings (Read-only for guests) */}
+        <aside className="lg:col-span-5 atlas-plate rounded-2xl p-6 sm:p-8 flex flex-col justify-between">
+          <div>
+            <div className="flex items-baseline justify-between gap-4 pb-4 atlas-rule-b">
+              <h2 className="font-display-soft text-2xl font-bold text-[#1F2922]">Settings</h2>
+              <span className="text-xs font-medium text-[#66614F]">
+                {isHost ? 'Host' : 'Locked'}
+              </span>
+            </div>
+
+            <div className="mt-6 space-y-6">
+              <div>
+                <div className="text-xs font-semibold text-[#1F2922] mb-2">Deck</div>
+                <AtlasSegmented<GameMode>
+                  value={settings.mode}
+                  onChange={(nextMode) => {
+                    if (!isHost) return;
+                    onUpdateSettings({ mode: nextMode });
+                  }}
+                  accent={isCountries ? 'ocean' : 'forest'}
+                  options={[
+                    { value: 'cities', label: 'Cities' },
+                    { value: 'countries', label: 'Countries' },
+                  ]}
+                />
+              </div>
+
+              <div>
+                <div className="text-xs font-semibold text-[#1F2922] mb-2">Buy-in each</div>
+                <div className="font-mono-tabular text-3xl font-bold text-[#1F2922]">
+                  ${settings.startingBudget.toLocaleString()}
+                </div>
+                {isHost && (
+                  <div className="mt-3 grid grid-cols-4 gap-1.5">
+                    {BUDGET_PRESETS.map((amt) => {
+                      const active = settings.startingBudget === amt;
+                      return (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => {
+                            audio.playClick();
+                            onUpdateSettings({ startingBudget: amt });
+                          }}
+                          className={`rounded-lg py-2 font-mono-tabular text-xs font-bold transition-colors ${
+                            active
+                              ? 'bg-[#1F2922] text-[#FAF4E6]'
+                              : 'bg-[#E8DCC2] text-[#434B3E] hover:bg-[#DECDA8]'
+                          }`}
+                        >
+                          ${amt >= 1000 ? `${amt / 1000}k` : amt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="text-xs font-semibold text-[#1F2922] mb-2">
+                  {isCountries ? 'Countries each' : 'Cities each'}
+                </div>
+                {isHost ? (
+                  <div className="flex items-center justify-between rounded-xl border-[1.5px] border-[#BFA988] bg-[#FCF8EE] p-1.5">
+                    <button
+                      type="button"
+                      disabled={settings.citiesPerPlayer <= MIN_PICKS}
+                      onClick={() => {
+                        audio.playClick();
+                        onUpdateSettings({
+                          citiesPerPlayer: Math.max(MIN_PICKS, settings.citiesPerPlayer - 1),
+                        });
+                      }}
+                      aria-label="Decrease picks per player"
+                      className="inline-flex h-10 w-11 items-center justify-center rounded-lg bg-[#E8DCC2] text-[#1F2922] hover:bg-[#DECDA8] disabled:opacity-35 transition-colors"
+                    >
+                      <Minus className="h-4 w-4" strokeWidth={2.5} />
+                    </button>
+                    <span className="font-mono-tabular text-2xl font-bold text-[#1F2922]">
+                      {settings.citiesPerPlayer}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={settings.citiesPerPlayer >= MAX_PICKS}
+                      onClick={() => {
+                        audio.playClick();
+                        onUpdateSettings({
+                          citiesPerPlayer: Math.min(MAX_PICKS, settings.citiesPerPlayer + 1),
+                        });
+                      }}
+                      aria-label="Increase picks per player"
+                      className="inline-flex h-10 w-11 items-center justify-center rounded-lg bg-[#E8DCC2] text-[#1F2922] hover:bg-[#DECDA8] disabled:opacity-35 transition-colors"
+                    >
+                      <Plus className="h-4 w-4" strokeWidth={2.5} />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="font-mono-tabular text-3xl font-bold text-[#1F2922]">
+                    {settings.citiesPerPlayer}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {error && (
+            <p className="mt-6 rounded-lg border border-[#B84A35]/40 bg-[#B84A35]/10 px-3.5 py-2.5 text-xs font-semibold text-[#B84A35]">
+              {error}
+            </p>
+          )}
+
+          <div className="mt-8 pt-4 atlas-rule-t flex items-center justify-between font-mono-tabular text-xs text-[#66614F]">
+            <span>Max score</span>
+            <span className="font-bold text-[#1F2922]">
+              {(settings.citiesPerPlayer * 500).toLocaleString()}
+            </span>
+          </div>
+        </aside>
+      </motion.div>
+    </div>
+  );
+}
