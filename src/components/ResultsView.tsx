@@ -19,7 +19,7 @@ import {
   YAxis,
   ZAxis,
 } from 'recharts';
-import { ChevronDown, ChevronUp, RotateCcw, Settings2, Trophy } from 'lucide-react';
+import { ChevronDown, ChevronUp, RotateCcw, Settings2, Shuffle, Trophy } from 'lucide-react';
 import type { AuctionGameState, CityValuation } from '../types/game';
 import { FACTORS } from '../types/game';
 import { computeGameAnalytics } from '../engine/auction';
@@ -28,17 +28,19 @@ import { LocationPostcard } from './LocationPostcard';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { audio } from '../utils/sound';
+import { clearMatchHistory, loadMatchHistory, type SavedMatchRecord } from '../utils/history';
 
 interface ResultsViewProps {
   state: AuctionGameState;
   onPlayAgain: () => void;
+  onRematchShuffled: () => void;
   onEditSetup: () => void;
 }
 
 type ExplorerTab = 'cities' | 'factors' | 'unsold';
 type CitySortKey = 'total' | 'price' | 'valueGap' | 'lotNumber';
 
-export function ResultsView({ state, onPlayAgain, onEditSetup }: ResultsViewProps) {
+export function ResultsView({ state, onPlayAgain, onRematchShuffled, onEditSetup }: ResultsViewProps) {
   const isCountries = state.mode === 'countries';
   const primaryVariant = isCountries ? 'ocean' : 'forest';
   const accentHex = isCountries ? '#1E4D6B' : '#B84A35';
@@ -55,6 +57,7 @@ export function ResultsView({ state, onPlayAgain, onEditSetup }: ResultsViewProp
   const [sortKey, setSortKey] = useState<CitySortKey>('total');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const [expandedCityId, setExpandedCityId] = useState<string | null>(null);
+  const [historyRecords, setHistoryRecords] = useState<SavedMatchRecord[]>(() => loadMatchHistory());
   const [radarPlayerIds, setRadarPlayerIds] = useState<string[]>(() =>
     analytics.standings.slice(0, Math.min(3, analytics.standings.length)).map((s) => s.player.id)
   );
@@ -189,10 +192,14 @@ export function ResultsView({ state, onPlayAgain, onEditSetup }: ResultsViewProp
           </div>
         </motion.div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <AtlasButton variant="paper" size="md" onClick={onEditSetup}>
             <Settings2 className="h-4 w-4" />
-            <span>Edit Players / Mode</span>
+            <span>Edit Setup</span>
+          </AtlasButton>
+          <AtlasButton variant="mustard" size="md" onClick={onRematchShuffled}>
+            <Shuffle className="h-4 w-4" />
+            <span>Shuffle Rematch</span>
           </AtlasButton>
           <AtlasButton variant={primaryVariant} size="md" onClick={onPlayAgain}>
             <RotateCcw className="h-4 w-4" />
@@ -850,6 +857,53 @@ export function ResultsView({ state, onPlayAgain, onEditSetup }: ResultsViewProp
           </div>
         )}
       </section>
+
+      {/* Past Champions Game-Night Ledger */}
+      {historyRecords.length > 0 && (
+        <section className="mt-10 pt-6 atlas-rule-t">
+          <div className="mb-3 flex items-center justify-between gap-4">
+            <h2 className="font-display-soft text-xl font-bold text-[#1F2922]">
+              Past Champions
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                audio.playClick();
+                clearMatchHistory();
+                setHistoryRecords([]);
+              }}
+              className="text-xs font-medium text-[#66614F] hover:text-[#B84A35] transition-colors"
+            >
+              Clear
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {historyRecords.slice(0, 8).map((rec) => (
+              <div
+                key={rec.id}
+                className="atlas-plate-soft rounded-xl px-4 py-3 text-xs flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-sm text-[#1F2922] truncate">
+                    {rec.championName}
+                  </div>
+                  <div className="text-[#66614F] truncate">
+                    {rec.playedAt} · {rec.mode === 'countries' ? 'Countries' : 'Cities'} · {rec.playerCount}p
+                  </div>
+                </div>
+                <div className="text-right font-mono-tabular shrink-0">
+                  <div className="font-bold text-sm text-[#1F2922]">
+                    {rec.championScore.toLocaleString()}
+                  </div>
+                  <div className="text-[10px] text-[#66614F] truncate max-w-[90px]">
+                    {rec.mvpName}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

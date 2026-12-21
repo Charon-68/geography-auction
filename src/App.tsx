@@ -10,7 +10,6 @@ import { LogoSplash } from './components/MeridianLogo';
 import { AtlasButton } from './components/AtlasControls';
 import {
   AuctionGameState,
-  CITIES_PER_PLAYER,
   GameMode,
   MIN_BID,
   MIN_INCREMENT,
@@ -18,6 +17,7 @@ import {
 } from './types/game';
 import {
   collectCitiesForAutoAward,
+  computeGameAnalytics,
   createNewGameState,
   drawNextCity,
   getEligiblePlayers,
@@ -25,6 +25,7 @@ import {
   getOpeningPlayerId,
 } from './engine/auction';
 import { audio } from './utils/sound';
+import { saveMatchRecord } from './utils/history';
 
 const INITIAL_NAMES = ['Aarav', 'Maya', 'Julian', 'Sora'];
 
@@ -136,13 +137,6 @@ export default function App() {
   const handleRevealComplete = useCallback(() => {
     setState((prev) => (prev.phase === 'REVEALING' ? { ...prev, phase: 'BIDDING' } : prev));
   }, []);
-
-  const handleForceHammerSold = useCallback(() => {
-    setState((prev) => {
-      if (prev.phase !== 'BIDDING' || !prev.highestBidderId) return prev;
-      return closeLotAsSold(prev, prev.highestBidderId, prev.currentBid, prev.bidHistory);
-    });
-  }, [closeLotAsSold]);
 
   const handlePlaceBid = useCallback(
     (amount: number) => {
@@ -521,7 +515,26 @@ export default function App() {
 
   const handleFinishToResults = useCallback(() => {
     audio.playVictory();
-    setState((prev) => ({ ...prev, phase: 'RESULTS' }));
+    setState((prev) => {
+      const analytics = computeGameAnalytics(prev.players, prev.citiesPerPlayer);
+      const champ = analytics.standings[0];
+      if (champ) {
+        saveMatchRecord({
+          id: `${Date.now()}-${prev.mode}-${champ.player.name}`,
+          playedAt: new Date().toLocaleDateString(undefined, {
+            month: 'short',
+            day: 'numeric',
+          }),
+          mode: prev.mode,
+          championName: champ.player.name,
+          championScore: champ.totalScore,
+          playerCount: prev.players.length,
+          mvpName: analytics.mvpCity?.city.name ?? '—',
+          mvpScore: analytics.mvpCity?.city.total ?? 0,
+        });
+      }
+      return { ...prev, phase: 'RESULTS' };
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -553,6 +566,15 @@ export default function App() {
     );
   };
 
+  const handleRematchShuffled = () => {
+    const names = state.players.map((p) => p.name);
+    for (let i = names.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [names[i], names[j]] = [names[j], names[i]];
+    }
+    handleStartGame(names, state.mode);
+  };
+
   const activeMode = state.phase === 'SETUP' ? mode : state.mode;
 
   const lotProgressText =
@@ -560,7 +582,7 @@ export default function App() {
       ? `${activeMode === 'countries' ? 'Countries' : 'Cities'} · Reveal Ceremony`
       : state.phase === 'RESULTS'
         ? `${activeMode === 'countries' ? 'Countries' : 'Cities'} · Final Results`
-        : `${activeMode === 'countries' ? 'Countries' : 'Cities'} · ${state.soldCount}/${state.totalTargetLots} Sold · Lot ${state.lotNumber} · ${CITIES_PER_PLAYER} each`;
+        : undefined;
 
   return (
     <div className="relative min-h-screen bg-[#F2E9D5] text-[#1F2922] flex flex-col">
@@ -608,7 +630,6 @@ export default function App() {
               onRevealComplete={handleRevealComplete}
               onNextLot={handleNextLot}
               onConfirmAutoAward={handleConfirmAutoAward}
-              onForceHammerSold={handleForceHammerSold}
               onStartRevealCeremony={handleStartRevealCeremony}
             />
           )}
@@ -628,6 +649,7 @@ export default function App() {
             <ResultsView
               state={state}
               onPlayAgain={handlePlayAgainSamePlayers}
+              onRematchShuffled={handleRematchShuffled}
               onEditSetup={handleConfirmRestart}
             />
           )}

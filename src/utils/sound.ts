@@ -28,7 +28,10 @@ class AuctionAudio {
     }
   }
 
-  private cancelSpeech(): void {
+  private speechToken = 0;
+
+  public cancelSpeech(): void {
+    this.speechToken += 1;
     try {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
@@ -39,31 +42,33 @@ class AuctionAudio {
   }
 
   public speak(phrase: string, rate = 1.08, pitch = 0.98, onEnd?: () => void): void {
-    const fallbackMs = Math.max(1500, Math.min(4200, phrase.length * 68));
-    if (!this.enabled || !this.voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      if (onEnd) {
-        window.setTimeout(onEnd, 1450);
-      }
-      return;
-    }
+    this.cancelSpeech();
+    const token = this.speechToken;
+    const fallbackMs = Math.max(1500, Math.min(4800, phrase.length * 75));
 
     let fired = false;
     const finish = () => {
-      if (fired) return;
+      if (fired || token !== this.speechToken) return;
       fired = true;
       onEnd?.();
     };
 
+    if (!this.enabled || !this.voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      if (onEnd) {
+        window.setTimeout(finish, Math.max(1450, Math.min(2600, phrase.length * 52)));
+      }
+      return;
+    }
+
     try {
-      window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(phrase);
       utter.rate = rate;
       utter.pitch = pitch;
-      utter.volume = 0.85;
+      utter.volume = 0.88;
       if (onEnd) {
-        utter.onend = () => window.setTimeout(finish, 320);
-        utter.onerror = () => window.setTimeout(finish, 320);
-        window.setTimeout(finish, fallbackMs + 600);
+        utter.onend = () => window.setTimeout(finish, 340);
+        utter.onerror = () => window.setTimeout(finish, 340);
+        window.setTimeout(finish, fallbackMs + 700);
       }
       window.speechSynthesis.speak(utter);
     } catch {
@@ -369,6 +374,136 @@ class AuctionAudio {
       osc.start(now + idx * 0.048);
       osc.stop(now + 0.72);
     });
+  }
+
+  /** Crisp compass-ratchet tick that ascends subtly during score count-up */
+  public playCountTick(progress = 0): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const freq = 420 + Math.min(1, Math.max(0, progress)) * 340;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + 0.025);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.026, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.036);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.04);
+  }
+
+  /** Three-tier score reveal drama: low muted thud, warm chord, or blockbuster brass fanfare */
+  public playTierReveal(score: number): void {
+    const ctx = this.getContext();
+    const tier: 'low' | 'mid' | 'high' = score >= 380 ? 'high' : score < 260 ? 'low' : 'mid';
+    this.vibrate(tier === 'high' ? [28, 22, 55] : tier === 'low' ? 18 : 14);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    if (tier === 'low') {
+      [205, 162].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, now + idx * 0.075);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.85, now + idx * 0.075 + 0.22);
+        gain.gain.setValueAtTime(0.0001, now + idx * 0.075);
+        gain.gain.exponentialRampToValueAtTime(0.055, now + idx * 0.075 + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.075 + 0.26);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.075);
+        osc.stop(now + idx * 0.075 + 0.28);
+      });
+      return;
+    }
+
+    const notes =
+      tier === 'high'
+        ? [293.66, 369.99, 440, 587.33, 739.99]
+        : [293.66, 369.99, 440];
+    notes.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = tier === 'high' ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, now + idx * (tier === 'high' ? 0.055 : 0.048));
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.055);
+      gain.gain.exponentialRampToValueAtTime(tier === 'high' ? 0.068 : 0.042, now + idx * 0.055 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + (tier === 'high' ? 0.95 : 0.65));
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.055);
+      osc.stop(now + (tier === 'high' ? 1.0 : 0.7));
+    });
+  }
+
+  /** Subtle verdict ping when steal or overpay stamp lands */
+  public playStampSlam(isSteal: boolean): void {
+    const ctx = this.getContext();
+    this.vibrate(isSteal ? [16, 18, 28] : 22);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = isSteal ? 'sine' : 'triangle';
+    if (isSteal) {
+      osc.frequency.setValueAtTime(523.25, now);
+      osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.11);
+    } else {
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(140, now + 0.14);
+    }
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.048, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  }
+
+  /** Soft double heartbeat beat before a close sold stamp slams down */
+  public playFinalHoldBeat(): void {
+    const ctx = this.getContext();
+    this.vibrate([22, 95, 32]);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [0, 0.14].forEach((offset, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(i === 0 ? 112 : 96, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(48, now + offset + 0.11);
+      gain.gain.setValueAtTime(0.0001, now + offset);
+      gain.gain.exponentialRampToValueAtTime(i === 0 ? 0.12 : 0.16, now + offset + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.16);
+    });
+  }
+
+  /** Gentle quiet brass tap when the active player turn changes */
+  public playTurnChime(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.018, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.13);
   }
 
   public playVictory(): void {

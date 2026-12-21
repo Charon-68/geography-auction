@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Undo2, AlertCircle } from 'lucide-react';
-import type { AuctionGameState, City, GoingCall, Player } from '../types/game';
+import type { AuctionGameState, City, Player } from '../types/game';
 import { getMinRequiredBid, validateBidAmount } from '../engine/auction';
 import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
@@ -18,7 +18,6 @@ interface AuctionStageProps {
   onRevealComplete: () => void;
   onNextLot: () => void;
   onConfirmAutoAward: () => void;
-  onForceHammerSold: () => void;
   onStartRevealCeremony: () => void;
 }
 
@@ -26,6 +25,37 @@ function ordinal(n: number): string {
   const s = ['th', 'st', 'nd', 'rd'];
   const v = n % 100;
   return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
+}
+
+/** Smoothly rolls currency values when a player's purse deducts or a bid escalates. */
+function RollingCurrency({ value }: { value: number }) {
+  const [display, setDisplay] = useState(value);
+  const prevRef = useRef(value);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const from = prevRef.current;
+    if (from === value) return;
+    prevRef.current = value;
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+
+    const start = performance.now();
+    const duration = 360;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplay(Math.round(from + (value - from) * eased));
+      if (t < 1) {
+        rafRef.current = requestAnimationFrame(tick);
+      }
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, [value]);
+
+  return <>${display}</>;
 }
 
 export function AuctionStage({
@@ -36,46 +66,40 @@ export function AuctionStage({
   onRevealComplete,
   onNextLot,
   onConfirmAutoAward,
-  onForceHammerSold,
   onStartRevealCeremony,
 }: AuctionStageProps) {
   const isCountries = state.mode === 'countries';
   const primaryVariant = isCountries ? 'ocean' : 'forest';
-  const accentHex = isCountries ? '#1E4D6B' : '#2E5A3E';
   const minRequired = getMinRequiredBid(state.currentBid);
   const [bidInput, setBidInput] = useState<string>(String(minRequired));
   const [inputError, setInputError] = useState<string | null>(null);
-  const [goingCall, setGoingCall] = useState<GoingCall>(null);
 
   // Interactive Auto-Pick Flip State
   const [autoRevealedIds, setAutoRevealedIds] = useState<string[]>([]);
   const [rouletteIdx, setRouletteIdx] = useState<number | null>(null);
+  const [rouletteHolding, setRouletteHolding] = useState(false);
   const [rouletteLabel, setRouletteLabel] = useState<string>('');
   const [latestAutoCity, setLatestAutoCity] = useState<City | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
-  const hammerTimersRef = useRef<number[]>([]);
   const autoTimersRef = useRef<number[]>([]);
+  const autoRunTokenRef = useRef(0);
+  const revealedIdsRef = useRef<Set<string>>(new Set());
 
   const activePlayer: Player | undefined = state.players.find((p) => p.id === state.activePlayerId);
   const highestBidder: Player | undefined = state.players.find((p) => p.id === state.highestBidderId);
   const openingPlayer: Player | undefined = state.players.find((p) => p.id === state.openingPlayerId);
 
-  const clearHammerTimers = () => {
-    hammerTimersRef.current.forEach((id) => window.clearTimeout(id));
-    hammerTimersRef.current = [];
-    setGoingCall(null);
-  };
-
   const clearAutoTimers = () => {
+    autoRunTokenRef.current += 1;
     autoTimersRef.current.forEach((id) => window.clearTimeout(id));
     autoTimersRef.current = [];
   };
 
   useEffect(() => {
     return () => {
-      clearHammerTimers();
       clearAutoTimers();
+      audio.cancelSpeech();
     };
   }, []);
 
@@ -87,9 +111,34 @@ export function AuctionStage({
     });
   }, [state.deck, isCountries]);
 
-  // Cancel live countdown whenever a new bid lands or lot changes
+  const prevTurnRef = useRef<string | null>(null);
+  const [soldShake, setSoldShake] = useState(false);
+
+  // Subtle turn-change chime when focus passes to a different player
   useEffect(() => {
-    clearHammerTimers();
+    if (state.phase === 'BIDDING' && state.activePlayerId) {
+      if (prevTurnRef.current && prevTurnRef.current !== state.activePlayerId) {
+        audio.playTurnChime();
+      }
+      prevTurnRef.current = state.activePlayerId;
+    } else if (state.phase !== 'BIDDING') {
+      prevTurnRef.current = null;
+    }
+  }, [state.phase, state.activePlayerId]);
+
+  // Heartbeat hold + micro-shake when the SOLD stamp lands
+  useEffect(() => {
+    if (state.phase !== 'SOLD_BANNER') {
+      setSoldShake(false);
+      return;
+    }
+    audio.playFinalHoldBeat();
+    const t = window.setTimeout(() => setSoldShake(true), 120);
+    return () => window.clearTimeout(t);
+  }, [state.phase, state.lastSold?.lotNumber]);
+
+  // Reset bid input whenever a new bid lands or lot changes
+  useEffect(() => {
     const nextMin = getMinRequiredBid(state.currentBid);
     setBidInput(String(nextMin));
     setInputError(null);
@@ -107,68 +156,107 @@ export function AuctionStage({
     return pool.length > 0 ? pool : ['Mystery', 'Atlas', 'Hidden', 'Secret'];
   }, [state.deck, state.reserveDeck]);
 
-  const revealAutoPickSlot = (slotIdx: number) => {
-    if (!state.autoAwardQueue) return;
+  const revealAutoPickSlot = (slotIdx: number, onSpeechDone?: () => void) => {
+    if (!state.autoAwardQueue) {
+      onSpeechDone?.();
+      return;
+    }
     const city = state.autoAwardQueue.cities[slotIdx];
-    if (!city) return;
-    setAutoRevealedIds((prev) => {
-      if (prev.includes(city.id)) return prev;
-      const pickNum = autoBaseOwned + slotIdx + 1;
-      audio.playAutoPickTick(pickNum);
-      audio.speak(`Your ${ordinal(pickNum)} pick is ${city.name}!`, 1.06, 1.02);
-      setLatestAutoCity(city);
-      setRouletteIdx(null);
-      return [...prev, city.id];
-    });
+    if (!city || revealedIdsRef.current.has(city.id)) {
+      onSpeechDone?.();
+      return;
+    }
+    revealedIdsRef.current.add(city.id);
+    const pickNum = autoBaseOwned + slotIdx + 1;
+    audio.playAutoPickTick(pickNum);
+    audio.speak(
+      `Your ${ordinal(pickNum)} pick is... ${city.name}!`,
+      1.0,
+      1.02,
+      onSpeechDone
+    );
+    setLatestAutoCity(city);
+    setRouletteIdx(null);
+    setRouletteHolding(false);
+    setAutoRevealedIds((prev) => (prev.includes(city.id) ? prev : [...prev, city.id]));
   };
 
-  // Suspenseful roulette spin + staggered reveal for AUTO_AWARD
+  // Suspenseful decelerating roulette spin + hold beat + speech-synced sequential reveal for AUTO_AWARD
   useEffect(() => {
     clearAutoTimers();
     if (state.phase !== 'AUTO_AWARD' || !state.autoAwardQueue) {
+      revealedIdsRef.current = new Set();
       setAutoRevealedIds([]);
       setRouletteIdx(null);
+      setRouletteHolding(false);
       setLatestAutoCity(null);
       return;
     }
 
     const cities = state.autoAwardQueue.cities;
+    const token = autoRunTokenRef.current;
+    revealedIdsRef.current = new Set();
     setAutoRevealedIds([]);
     setLatestAutoCity(null);
     setRouletteIdx(null);
+    setRouletteHolding(false);
 
-    const timers: number[] = [];
-    let cursorMs = 550;
+    const schedule = (fn: () => void, ms: number) => {
+      const id = window.setTimeout(() => {
+        if (autoRunTokenRef.current !== token) return;
+        fn();
+      }, ms);
+      autoTimersRef.current.push(id);
+    };
 
-    cities.forEach((city, idx) => {
-      // Quick suspenseful roulette ticks on this mystery slot
-      const ticks = 5;
-      for (let t = 0; t < ticks; t++) {
-        const tickAt = cursorMs + t * 115;
-        timers.push(
-          window.setTimeout(() => {
-            setAutoRevealedIds((curr) => {
-              if (curr.includes(city.id)) return curr;
-              setRouletteIdx(idx);
-              setRouletteLabel(autoTeaserNames[(idx * 3 + t) % autoTeaserNames.length] || '...');
-              audio.playRouletteTick();
-              return curr;
-            });
-          }, tickAt)
-        );
+    const tickDelays = [95, 105, 120, 140, 165, 200, 245, 300, 370, 460];
+
+    const runSlot = (idx: number) => {
+      if (autoRunTokenRef.current !== token) return;
+      if (idx >= cities.length) return;
+      const city = cities[idx];
+      if (!city || revealedIdsRef.current.has(city.id)) {
+        runSlot(idx + 1);
+        return;
       }
 
-      const revealAt = cursorMs + ticks * 115 + 180;
-      timers.push(
-        window.setTimeout(() => {
-          revealAutoPickSlot(idx);
-        }, revealAt)
-      );
+      let elapsed = 0;
+      tickDelays.forEach((stepDelay, t) => {
+        schedule(() => {
+          if (revealedIdsRef.current.has(city.id)) return;
+          setRouletteIdx(idx);
+          setRouletteHolding(false);
+          setRouletteLabel(autoTeaserNames[(idx * 5 + t) % autoTeaserNames.length] || '...');
+          audio.playRouletteTick();
+        }, elapsed);
+        elapsed += stepDelay;
+      });
 
-      cursorMs = revealAt + 1150;
-    });
+      // Dramatic "hold" beat before the envelope breaks open
+      schedule(() => {
+        if (revealedIdsRef.current.has(city.id)) return;
+        setRouletteIdx(idx);
+        setRouletteHolding(true);
+        setRouletteLabel('…');
+        audio.playGoingTap(1);
+      }, elapsed + 60);
 
-    autoTimersRef.current = timers;
+      // Flip open and wait until auctioneer finishes reciting + lingering breath
+      schedule(() => {
+        if (revealedIdsRef.current.has(city.id)) {
+          runSlot(idx + 1);
+          return;
+        }
+        revealAutoPickSlot(idx, () => {
+          if (autoRunTokenRef.current !== token) return;
+          schedule(() => runSlot(idx + 1), 950);
+        });
+      }, elapsed + 780);
+    };
+
+    // Initial suspenseful pause before the first card begins to spin
+    schedule(() => runSlot(0), 1250);
+
     return () => clearAutoTimers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.phase, state.autoAwardQueue?.playerId, state.autoAwardQueue?.cities.length]);
@@ -181,33 +269,6 @@ export function AuctionStage({
     }, 780);
     return () => window.clearTimeout(timer);
   }, [state.phase, state.currentCity?.id, onRevealComplete]);
-
-  // Authentic "1 — Going once! 2 — Going twice! 3 — SOLD!" countdown
-  const triggerGoingCountdown = () => {
-    if (state.phase !== 'BIDDING' || !highestBidder || goingCall !== null) return;
-    clearHammerTimers();
-    setGoingCall('going-once');
-    audio.playGoingTap(1);
-    audio.speak(`Going once! ${state.currentBid} dollars!`, 1.12, 1.02);
-
-    const t1 = window.setTimeout(() => {
-      setGoingCall('going-twice');
-      audio.playGoingTap(2);
-      audio.speak('Going twice!', 1.14, 1.06);
-    }, 950);
-
-    const t2 = window.setTimeout(() => {
-      setGoingCall('going-three');
-      audio.playGoingTap(3);
-    }, 1900);
-
-    const t3 = window.setTimeout(() => {
-      clearHammerTimers();
-      onForceHammerSold();
-    }, 2350);
-
-    hammerTimersRef.current = [t1, t2, t3];
-  };
 
   const autoFinished = state.autoAwardQueue
     ? autoRevealedIds.length >= state.autoAwardQueue.cities.length
@@ -246,7 +307,6 @@ export function AuctionStage({
           const parsed = Number(bidInput);
           const check = validateBidAmount(activePlayer, parsed, state.currentBid);
           if (check.valid) {
-            clearHammerTimers();
             onPlaceBid(parsed);
           } else {
             setInputError(check.reason ?? 'Invalid bid');
@@ -258,18 +318,15 @@ export function AuctionStage({
       const key = e.key.toLowerCase();
       if (key === 'p') {
         e.preventDefault();
-        clearHammerTimers();
         onPass();
       } else if (key === 'z' && state.lotUndoStack.length > 0) {
         e.preventDefault();
-        clearHammerTimers();
         onUndo();
       } else if (key === 'b' || key === 'enter') {
         e.preventDefault();
         const parsed = Number(bidInput);
         const check = validateBidAmount(activePlayer, parsed, state.currentBid);
         if (check.valid) {
-          clearHammerTimers();
           onPlaceBid(parsed);
         } else {
           setInputError(check.reason ?? 'Invalid bid');
@@ -339,14 +396,13 @@ export function AuctionStage({
       setInputError(check.reason ?? 'Invalid bid');
       return;
     }
-    clearHammerTimers();
+    clearAutoTimers();
     setInputError(null);
     onPlaceBid(parsedBid);
   };
 
   const allCompleted = state.players.every((p) => p.cities.length >= state.citiesPerPlayer);
   const passedSet = new Set(state.passedPlayerIds);
-  const progressPct = Math.min(100, (state.soldCount / Math.max(state.totalTargetLots, 1)) * 100);
 
   const focalLot =
     state.phase === 'SOLD_BANNER' && state.lastSold
@@ -355,17 +411,29 @@ export function AuctionStage({
         ? state.lastUnsold
         : state.currentCity;
 
-  // Dynamic bidder-tinted background style for the right bidding panel
+  const bidCountOnLot = state.bidHistory.filter((b) => b.type === 'bid').length;
+  const isHighStakesBid = Boolean(
+    state.phase === 'BIDDING' &&
+      activePlayer &&
+      state.currentBid > 0 &&
+      state.currentBid >= activePlayer.balance * 0.4
+  );
+  const isBiddingWar = state.phase === 'BIDDING' && (bidCountOnLot >= 4 || isHighStakesBid);
+
+  // Dynamic bidder-tinted background style for the right bidding panel (+ subtle heat shift during bid wars)
   const bidderPanelStyle =
     state.phase === 'BIDDING' && activePlayer
       ? {
-          backgroundColor: `color-mix(in srgb, ${activePlayer.color} 15%, #FAF4E6)`,
-          borderColor: activePlayer.color,
+          backgroundColor: `color-mix(in srgb, ${activePlayer.color} ${
+            isBiddingWar ? 20 : 15
+          }%, #FAF4E6)`,
+          borderColor: isBiddingWar ? '#B84A35' : activePlayer.color,
         }
       : state.phase === 'SOLD_BANNER' && state.lastSold
         ? {
             backgroundColor: `color-mix(in srgb, ${
-              state.players.find((p) => p.id === state.lastSold?.playerId)?.color ?? accentHex
+              state.players.find((p) => p.id === state.lastSold?.playerId)?.color ??
+              (isCountries ? '#1E4D6B' : '#2E5A3E')
             } 14%, #FAF4E6)`,
             borderColor:
               state.players.find((p) => p.id === state.lastSold?.playerId)?.color ?? '#383226',
@@ -374,38 +442,6 @@ export function AuctionStage({
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
-      {/* Progress Strip */}
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-[#434B3E]">
-        <div className="flex items-center gap-2.5 font-mono-tabular">
-          <span className="font-semibold text-[#1F2922]">
-            {state.soldCount} / {state.totalTargetLots} {isCountries ? 'countries' : 'cities'}
-          </span>
-          <span aria-hidden="true" className="text-[#A69577]">·</span>
-          <span>Lot {state.lotNumber}</span>
-          {state.isReplacementLot && (
-            <>
-              <span aria-hidden="true" className="text-[#A69577]">·</span>
-              <span className="font-semibold text-[#B84A35]">Replacement</span>
-            </>
-          )}
-        </div>
-        {openingPlayer && state.phase !== 'AUTO_AWARD' && (
-          <div>
-            {state.previousWinnerId ? 'Opener: ' : 'First caller: '}
-            <strong className="text-[#1F2922]">{openingPlayer.name}</strong>
-          </div>
-        )}
-      </div>
-
-      <div className="mb-6 h-2 w-full overflow-hidden rounded-full border border-[#383226] bg-[#E5D7BA]">
-        <motion.div
-          className="h-full"
-          style={{ backgroundColor: accentHex }}
-          animate={{ width: `${progressPct}%` }}
-          transition={{ duration: 0.4, ease: 'easeOut' }}
-        />
-      </div>
-
       {/* FULL-WIDTH SUSPENSEFUL INTERACTIVE AUTO-PICK STAGE (no empty right column!) */}
       {state.phase === 'AUTO_AWARD' && state.autoAwardQueue ? (
         <motion.section
@@ -500,25 +536,39 @@ export function AuctionStage({
                         key={`sealed-${city.id}`}
                         type="button"
                         onClick={() => revealAutoPickSlot(idx)}
+                        animate={
+                          isSpinning && rouletteHolding
+                            ? { scale: [1, 1.045, 1.02], rotate: [-1.5, 1.5, -1, 1, 0] }
+                            : isSpinning
+                              ? { scale: 1.02, rotate: 0 }
+                              : { scale: 1, rotate: 0 }
+                        }
+                        transition={{ duration: 0.35 }}
                         whileHover={{ y: -3, scale: 1.015 }}
                         whileTap={{ scale: 0.98 }}
                         className={`atlas-postcard-frame flex aspect-[16/10] w-full flex-col items-center justify-center rounded-md p-6 text-center transition-colors ${
                           isSpinning
-                            ? 'bg-[#FFF5D6] border-2 border-[#B84A35]'
+                            ? rouletteHolding
+                              ? 'bg-[#FFEBA8] border-2 border-[#B84A35] shadow-[4px_5px_0_rgba(184,74,53,0.3)]'
+                              : 'bg-[#FFF5D6] border-2 border-[#B84A35]'
                             : 'atlas-crosshatch bg-[#EDE2CA] hover:bg-[#F5EBD6]'
                         }`}
                       >
                         <CompassRoseIcon
                           size={44}
                           className={`text-[#1E4D6B] transition-transform duration-300 ${
-                            isSpinning ? 'rotate-45 scale-110' : 'opacity-70'
+                            isSpinning
+                              ? rouletteHolding
+                                ? 'rotate-90 scale-125'
+                                : 'rotate-45 scale-110'
+                              : 'opacity-70'
                           }`}
                         />
                         <div className="mt-3 font-mono-tabular text-xs font-bold text-[#B84A35]">
                           {ordinal(slotNum)} Pick
                         </div>
                         <div className="font-display-soft mt-1 text-2xl font-bold text-[#1F2922] truncate max-w-full">
-                          {isSpinning ? rouletteLabel : 'Tap to reveal'}
+                          {isSpinning ? (rouletteHolding ? 'Opening…' : rouletteLabel) : 'Tap to reveal'}
                         </div>
                       </motion.button>
                     )}
@@ -560,7 +610,7 @@ export function AuctionStage({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
                   transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-                  className="flex-1 flex flex-col"
+                  className={`flex-1 flex flex-col ${soldShake ? 'atlas-stamp-shake' : ''}`}
                 >
                   <LocationPostcard
                     name={focalLot.name}
@@ -571,58 +621,14 @@ export function AuctionStage({
                     aspectClass="aspect-[16/10]"
                     showCaption={false}
                     overlayTitle
-                    overlayEyebrow={
-                      goingCall ? (
-                        <span className="inline-block rounded-md bg-[#B84A35] px-2.5 py-0.5 text-xs font-bold text-[#FAF4E6]">
-                          {goingCall === 'going-once'
-                            ? '1 — Going once!'
-                            : goingCall === 'going-twice'
-                              ? '2 — Going twice!'
-                              : '3 — Sold!'}
-                        </span>
-                      ) : (
-                        <span className="font-mono-tabular text-xs font-semibold text-[#E2B857]">
-                          Lot {state.lotNumber}
-                        </span>
-                      )
-                    }
                     className="h-full flex flex-col justify-center"
                   >
-                    {/* Live 1-2-3 Hammer Step Tokens overlaid in top-left */}
-                    {goingCall && (
-                      <div className="absolute left-3 top-3 flex items-center gap-1.5">
-                        {[
-                          { id: 'going-once', label: '1' },
-                          { id: 'going-twice', label: '2' },
-                          { id: 'going-three', label: '3' },
-                        ].map((step, i) => {
-                          const active =
-                            (step.id === 'going-once' && i === 0) ||
-                            (step.id === 'going-twice' &&
-                              (goingCall === 'going-twice' || goingCall === 'going-three')) ||
-                            (step.id === 'going-three' && goingCall === 'going-three');
-                          return (
-                            <span
-                              key={step.id}
-                              className={`flex h-9 w-9 items-center justify-center rounded-lg border-[1.5px] border-[#1F2922] font-mono-tabular text-sm font-bold transition-transform ${
-                                active
-                                  ? 'scale-105 bg-[#B84A35] text-[#FAF4E6] shadow-[2px_2px_0_#1F2922]'
-                                  : 'bg-[#FAF4E6]/85 text-[#434B3E]'
-                              }`}
-                            >
-                              {step.label}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
-
                     {/* Rubber Stamp for SOLD / UNSOLD */}
                     {state.phase === 'SOLD_BANNER' && state.lastSold && (
                       <motion.div
-                        initial={{ scale: 1.8, opacity: 0, rotate: -16 }}
+                        initial={{ scale: 2.05, opacity: 0, rotate: -18 }}
                         animate={{ scale: 1, opacity: 1, rotate: -7 }}
-                        transition={{ type: 'spring', stiffness: 360, damping: 18 }}
+                        transition={{ delay: 0.14, type: 'spring', stiffness: 400, damping: 18 }}
                         className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 atlas-stamp px-6 py-2.5 text-xl sm:text-2xl text-[#B84A35] shadow-md"
                       >
                         Sold · ${state.lastSold.price}
@@ -655,12 +661,15 @@ export function AuctionStage({
                       : 'Opening'}
                 </div>
                 <div className="font-mono-tabular text-3xl sm:text-4xl font-bold text-[#1F2922]">
-                  $
-                  {state.phase === 'SOLD_BANNER' && state.lastSold
-                    ? state.lastSold.price
-                    : state.currentBid > 0
-                      ? state.currentBid
-                      : 10}
+                  <RollingCurrency
+                    value={
+                      state.phase === 'SOLD_BANNER' && state.lastSold
+                        ? state.lastSold.price
+                        : state.currentBid > 0
+                          ? state.currentBid
+                          : 10
+                    }
+                  />
                 </div>
               </div>
 
@@ -767,13 +776,29 @@ export function AuctionStage({
                   {/* Active Bidder Header */}
                   <div className="flex items-start justify-between gap-4 pb-4 atlas-rule-b">
                     <div className="min-w-0">
-                      <div
-                        className="text-xs font-bold"
-                        style={{ color: activePlayer.color }}
-                      >
-                        On the clock
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="text-xs font-bold"
+                          style={{ color: isBiddingWar ? '#B84A35' : activePlayer.color }}
+                        >
+                          On the clock
+                        </span>
+                        {isBiddingWar && (
+                          <>
+                            <span aria-hidden="true" className="text-[#A69577]">·</span>
+                            <span className="text-xs font-bold text-[#B84A35]">
+                              {bidCountOnLot >= 4 ? `Bidding war · ${bidCountOnLot} bids` : 'High stakes'}
+                            </span>
+                          </>
+                        )}
                       </div>
-                      <div className="mt-1 flex items-center gap-2.5">
+                      <motion.div
+                        key={`turn-name-${activePlayer.id}`}
+                        initial={{ opacity: 0.65, x: -4 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ duration: 0.18 }}
+                        className="mt-1 flex items-center gap-2.5"
+                      >
                         <span
                           className="h-4 w-4 rounded-sm border-[1.5px] border-[#1F2922] shrink-0"
                           style={{ backgroundColor: activePlayer.color }}
@@ -782,11 +807,11 @@ export function AuctionStage({
                         <h3 className="font-display-soft text-2xl sm:text-3xl font-bold text-[#1F2922] truncate">
                           {activePlayer.name}
                         </h3>
-                      </div>
+                      </motion.div>
                     </div>
                     <div className="text-right shrink-0">
                       <div className="font-mono-tabular text-2xl font-bold text-[#1F2922]">
-                        ${activePlayer.balance}
+                        <RollingCurrency value={activePlayer.balance} />
                       </div>
                       <div className="text-[11px] font-mono-tabular font-semibold text-[#434B3E]">
                         {activePlayer.cities.length}/{state.citiesPerPlayer}
@@ -917,50 +942,28 @@ export function AuctionStage({
                       type="button"
                       variant="terracotta"
                       size="lg"
-                      onClick={() => {
-                        clearHammerTimers();
-                        onPass();
-                      }}
+                      onClick={onPass}
                       className="col-span-4 w-full px-3"
                     >
                       Pass
                     </AtlasButton>
                   </div>
 
-                  {highestBidder && (
-                    <AtlasButton
-                      type="button"
-                      variant="mustard"
-                      size="sm"
-                      disabled={goingCall !== null}
-                      onClick={triggerGoingCountdown}
-                      className="w-full"
-                    >
-                      <BrassGavelIcon size={14} />
-                      <span className="truncate">
-                        {goingCall
-                          ? '1, 2, 3…'
-                          : `Call “1, 2, 3 — Sold!” (${highestBidder.name})`}
-                      </span>
-                    </AtlasButton>
-                  )}
-
                   <div className="flex items-center justify-between pt-1 text-xs text-[#434B3E]">
-                    <span className="truncate pr-2">
+                    <span className="truncate pr-2 font-mono-tabular text-[11px] text-[#66614F]">
                       {state.bidHistory.length > 0
                         ? `${state.bidHistory[state.bidHistory.length - 1].playerName}: ${
                             state.bidHistory[state.bidHistory.length - 1].type === 'bid'
                               ? `$${state.bidHistory[state.bidHistory.length - 1].amount}`
                               : 'pass'
                           }`
-                        : ''}
+                        : 'B Bid · P Pass · 1–4 Jump'}
                     </span>
                     <button
                       type="button"
                       disabled={state.lotUndoStack.length === 0}
                       onClick={() => {
                         audio.playClick();
-                        clearHammerTimers();
                         onUndo();
                       }}
                       className="inline-flex items-center gap-1 text-xs font-semibold text-[#1F2922] hover:text-[#B84A35] disabled:opacity-35 transition-colors whitespace-nowrap shrink-0"
@@ -1053,7 +1056,7 @@ export function AuctionStage({
                   </div>
                   <div className="text-right shrink-0">
                     <div className="font-mono-tabular text-lg font-bold text-[#1F2922]">
-                      ${player.balance}
+                      <RollingCurrency value={player.balance} />
                     </div>
                     <div className="font-mono-tabular text-[11px] text-[#66614F]">
                       {player.cities.length}/{state.citiesPerPlayer}
