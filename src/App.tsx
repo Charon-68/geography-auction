@@ -6,10 +6,8 @@ import { AuctionStage } from './components/AuctionStage';
 import { RevealCeremony } from './components/RevealCeremony';
 import { ResultsView } from './components/ResultsView';
 import { RulesModal } from './components/RulesModal';
-import { SpaceGlobeScene } from './components/SpaceGlobeScene';
-import { StarCursorTracer } from './components/StarCursorTracer';
 import { LogoSplash } from './components/MeridianLogo';
-import { GlassPanel, JellyButton, LiquidGlassDefs } from './components/LiquidGlass';
+import { AtlasButton } from './components/AtlasControls';
 import {
   AuctionGameState,
   CITIES_PER_PLAYER,
@@ -38,7 +36,6 @@ export default function App() {
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
-  const [pulseKey, setPulseKey] = useState(0);
 
   const [state, setState] = useState<AuctionGameState>(() => ({
     ...createNewGameState(INITIAL_NAMES, 'cities', true, true),
@@ -52,8 +49,6 @@ export default function App() {
   useEffect(() => {
     audio.setVoiceEnabled(voiceEnabled);
   }, [voiceEnabled]);
-
-  const bumpPulse = () => setPulseKey((k) => k + 1);
 
   const closeLotAsSold = useCallback(
     (
@@ -87,7 +82,6 @@ export default function App() {
       );
 
       audio.playSold(winner.name, finalPrice, city.name);
-      bumpPulse();
 
       return {
         ...prev,
@@ -120,7 +114,6 @@ export default function App() {
       const next = createNewGameState(names, selectedMode, soundEnabled, voiceEnabled);
       setState(next);
       audio.playReveal();
-      bumpPulse();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     [soundEnabled, voiceEnabled]
@@ -212,7 +205,6 @@ export default function App() {
 
         const bidCount = nextHistory.filter((b) => b.type === 'bid').length;
         audio.playBid(bidCount);
-        bumpPulse();
 
         return {
           ...prev,
@@ -419,7 +411,6 @@ export default function App() {
       const openingPlayerId = getOpeningPlayerId(players, preferredOpener, prev.citiesPerPlayer);
 
       audio.playReveal();
-      bumpPulse();
 
       return {
         ...prev,
@@ -505,7 +496,6 @@ export default function App() {
   }, []);
 
   const handleRevealCityIds = useCallback((ids: string[]) => {
-    bumpPulse();
     setState((prev) => ({ ...prev, revealedCityIds: ids }));
   }, []);
 
@@ -544,12 +534,6 @@ export default function App() {
   };
 
   const activeMode = state.phase === 'SETUP' ? mode : state.mode;
-  const sceneVariant =
-    state.phase === 'SETUP'
-      ? 'hero'
-      : state.phase === 'RESULTS' || state.phase === 'REVEAL_CEREMONY'
-        ? 'results'
-        : 'stage';
 
   const lotProgressText =
     state.phase === 'REVEAL_CEREMONY'
@@ -559,20 +543,13 @@ export default function App() {
         : `${activeMode === 'countries' ? 'Countries' : 'Cities'} · ${state.soldCount}/${state.totalTargetLots} Sold · Lot ${state.lotNumber} · ${CITIES_PER_PLAYER} each`;
 
   return (
-    <div className="relative min-h-screen bg-black text-[#F5F2EB] flex flex-col">
-      {/* Hidden SVG refraction filter definitions for Liquid Glass optics */}
-      <LiquidGlassDefs />
+    <div className="relative min-h-screen bg-[#F2E9D5] text-[#1F2922] flex flex-col">
+      {/* Subtle tactile printed paper grain overlay */}
+      <div aria-hidden="true" className="paper-grain-overlay" />
 
-      {/* Pitch-Black 3D Three.js Meridian Globe & Twinkling Starfield */}
-      <SpaceGlobeScene pulseKey={pulseKey} mode={activeMode} variant={sceneVariant} />
-
-      {/* Twinkling Starlight Cursor Tracer */}
-      <StarCursorTracer mode={activeMode} />
-
-      {/* Animated Meridian Logo Splash Intro */}
+      {/* Atlas frontispiece intro */}
       {showSplash && <LogoSplash onDone={() => setShowSplash(false)} />}
 
-      {/* Foreground App Shell */}
       <div className="relative z-10 flex min-h-screen flex-col">
         <TopBar
           phase={state.phase}
@@ -646,39 +623,37 @@ export default function App() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F2922]/55 p-4"
             onClick={() => setConfirmRestartOpen(false)}
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 8 }}
-              transition={{ type: 'spring', stiffness: 400, damping: 26 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 28 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md"
+              className="w-full max-w-md atlas-plate rounded-xl p-6"
             >
-              <GlassPanel className="p-6">
-                <h3 className="font-display text-xl font-semibold text-white">
-                  Leave current auction?
-                </h3>
-                <p className="mt-2 text-sm text-[#98A2B3]">
-                  Your current bids and acquired{' '}
-                  {state.mode === 'countries' ? 'countries' : 'cities'} will be cleared and you’ll
-                  return to table setup.
-                </p>
-                <div className="mt-6 flex items-center justify-end gap-3">
-                  <JellyButton
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setConfirmRestartOpen(false)}
-                  >
-                    Keep Playing
-                  </JellyButton>
-                  <JellyButton variant="danger" size="sm" onClick={handleConfirmRestart}>
-                    Start Fresh
-                  </JellyButton>
-                </div>
-              </GlassPanel>
+              <h3 className="font-display-soft text-2xl font-bold text-[#1F2922]">
+                Leave current auction?
+              </h3>
+              <p className="mt-2 text-sm text-[#434B3E]">
+                Your current bids and claimed{' '}
+                {state.mode === 'countries' ? 'countries' : 'cities'} will be cleared and you will
+                return to the player ledger.
+              </p>
+              <div className="mt-6 flex items-center justify-end gap-3">
+                <AtlasButton
+                  variant="paper"
+                  size="sm"
+                  onClick={() => setConfirmRestartOpen(false)}
+                >
+                  Keep Playing
+                </AtlasButton>
+                <AtlasButton variant="terracotta" size="sm" onClick={handleConfirmRestart}>
+                  Start Fresh
+                </AtlasButton>
+              </div>
             </motion.div>
           </motion.div>
         )}

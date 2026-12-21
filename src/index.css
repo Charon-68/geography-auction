@@ -1,27 +1,36 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Fraunces", Georgia, "Times New Roman", serif;
   --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-obsidian: #000000;
-  --color-slate-surface: #0A0D14;
-  --color-slate-elevated: #111621;
-  --color-ivory: #F5F2EB;
-  --color-pewter: #98A2B3;
-  --color-champagne: #D4AF37;
-  --color-champagne-bright: #E5C55C;
-  --color-glacier: #5AC8FA;
-  --color-jade: #3BA682;
-  --color-crimson: #E06B67;
+  --color-parchment: #F2E9D5;
+  --color-parchment-light: #FAF4E6;
+  --color-parchment-deep: #E5D7BA;
+  --color-ink: #1F2922;
+  --color-ink-soft: #434B3E;
+  --color-ink-muted: #66614F;
+  --color-rule: #CBBBA0;
+  --color-rule-dark: #8F7F63;
+
+  --color-forest: #2E5A3E;
+  --color-forest-bright: #3F7552;
+  --color-moss: #7FA06D;
+  --color-ocean: #1E4D6B;
+  --color-ocean-mid: #2E6F95;
+  --color-ocean-tint: #C7DCE2;
+  --color-mustard: #C6922C;
+  --color-mustard-bright: #E2B857;
+  --color-terracotta: #B84A35;
+  --color-terracotta-soft: #D46C4E;
+  --color-walnut: #5B432E;
 }
 
 @layer base {
   html {
-    background-color: #000000;
-    color: #F5F2EB;
+    background-color: #F2E9D5;
+    color: #1F2922;
     font-family: var(--font-sans);
     scroll-behavior: smooth;
   }
@@ -30,7 +39,14 @@
     margin: 0;
     min-height: 100vh;
     overflow-x: hidden;
-    background-color: #000000;
+    background-color: #F2E9D5;
+    color: #1F2922;
+    /* Layered warm parchment grain + faint topographic drafting sheen */
+    background-image:
+      radial-gradient(circle at 12% 8%, rgba(250, 244, 230, 0.85) 0%, transparent 48%),
+      radial-gradient(circle at 88% 92%, rgba(209, 191, 155, 0.45) 0%, transparent 52%),
+      radial-gradient(circle at 50% 45%, rgba(250, 244, 230, 0.35) 0%, transparent 65%);
+    background-attachment: fixed;
   }
 
   button,
@@ -42,27 +58,42 @@
     cursor: not-allowed;
   }
 
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  a:focus-visible {
+    outline: 2px solid #1E4D6B;
+    outline-offset: 2px;
+  }
+
   ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 10px;
+    height: 10px;
   }
 
   ::-webkit-scrollbar-track {
-    background: #000000;
+    background: #E8DCC2;
   }
 
   ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.14);
+    background: #B7A584;
+    border: 2px solid #E8DCC2;
     border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(212, 175, 55, 0.42);
+    background: #8F7F63;
   }
 }
 
 .font-display {
   font-family: var(--font-display);
+  font-variation-settings: "SOFT" 75, "WONK" 0;
+}
+
+.font-display-soft {
+  font-family: var(--font-display);
+  font-variation-settings: "SOFT" 100, "WONK" 0;
 }
 
 .font-mono-tabular {
@@ -70,148 +101,218 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Liquid Glass Optics (multi-layer specular rim, inner caustics, smooth translucency over WebGL) */
-.liquid-glass-panel {
-  background: linear-gradient(
-    145deg,
-    rgba(22, 27, 38, 0.72) 0%,
-    rgba(8, 11, 17, 0.84) 55%,
-    rgba(14, 18, 28, 0.78) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.2),
-    inset 0 -1px 2px rgba(0, 0, 0, 0.45),
-    0 20px 55px rgba(0, 0, 0, 0.65);
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
-.liquid-glass-bar {
-  background: linear-gradient(
-    180deg,
-    rgba(12, 15, 22, 0.86) 0%,
-    rgba(4, 6, 10, 0.80) 100%
-  );
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+/* Subtle SVG fractal paper grain pinned over the canvas without hurting legibility */
+.paper-grain-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.042;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-size: 220px 220px;
 }
 
-/* Squishy Jelly Button Material Presets */
-.jelly-btn-gold {
-  background: linear-gradient(180deg, #F5D97D 0%, #D9AE38 62%, #B98C1E 100%);
-  border: 1px solid rgba(255, 244, 198, 0.55);
-  box-shadow:
-    inset 0 1px 2px rgba(255, 255, 255, 0.68),
-    inset 0 -3px 6px rgba(105, 72, 6, 0.38),
-    0 8px 24px rgba(212, 175, 55, 0.26),
-    0 2px 6px rgba(0, 0, 0, 0.6);
+/* Fine engraved halftone texture for atlas borders & sealed plates */
+.atlas-halftone {
+  background-image: radial-gradient(rgba(31, 41, 34, 0.11) 1px, transparent 1px);
+  background-size: 7px 7px;
 }
 
-.jelly-btn-gold:hover:not(:disabled) {
-  filter: brightness(1.06);
-  box-shadow:
-    inset 0 1px 2px rgba(255, 255, 255, 0.78),
-    inset 0 -3px 6px rgba(105, 72, 6, 0.35),
-    0 12px 30px rgba(212, 175, 55, 0.38),
-    0 3px 8px rgba(0, 0, 0, 0.65);
-}
-
-.jelly-btn-cyan {
-  background: linear-gradient(180deg, #9CE5FF 0%, #5AC8FA 62%, #2CA1DA 100%);
-  border: 1px solid rgba(212, 242, 255, 0.6);
-  box-shadow:
-    inset 0 1px 2px rgba(255, 255, 255, 0.72),
-    inset 0 -3px 6px rgba(12, 74, 110, 0.35),
-    0 8px 24px rgba(90, 200, 250, 0.26),
-    0 2px 6px rgba(0, 0, 0, 0.6);
-}
-
-.jelly-btn-cyan:hover:not(:disabled) {
-  filter: brightness(1.06);
-  box-shadow:
-    inset 0 1px 2px rgba(255, 255, 255, 0.8),
-    inset 0 -3px 6px rgba(12, 74, 110, 0.35),
-    0 12px 30px rgba(90, 200, 250, 0.38),
-    0 3px 8px rgba(0, 0, 0, 0.65);
-}
-
-.jelly-btn-glass {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.14) 0%,
-    rgba(255, 255, 255, 0.05) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.28),
-    inset 0 -2px 5px rgba(0, 0, 0, 0.35),
-    0 6px 18px rgba(0, 0, 0, 0.45);
-}
-
-.jelly-btn-glass:hover:not(:disabled) {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.2) 0%,
-    rgba(255, 255, 255, 0.08) 100%
-  );
-  border-color: rgba(255, 255, 255, 0.28);
-}
-
-.jelly-btn-danger {
-  background: linear-gradient(
-    180deg,
-    rgba(214, 86, 82, 0.28) 0%,
-    rgba(148, 42, 39, 0.36) 100%
-  );
-  border: 1px solid rgba(235, 118, 114, 0.42);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 210, 208, 0.24),
-    inset 0 -2px 5px rgba(0, 0, 0, 0.4),
-    0 6px 18px rgba(201, 83, 79, 0.18);
-}
-
-.jelly-btn-danger:hover:not(:disabled) {
-  background: linear-gradient(
-    180deg,
-    rgba(224, 96, 92, 0.42) 0%,
-    rgba(168, 48, 44, 0.5) 100%
+.atlas-crosshatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(31, 41, 34, 0.055),
+    rgba(31, 41, 34, 0.055) 1px,
+    transparent 1px,
+    transparent 7px
   );
 }
 
-.jelly-btn-ghost {
-  background: transparent;
-  border: 1px solid transparent;
+/* Primary printed-rag atlas surface with restrained flat print edge */
+.atlas-plate {
+  background-color: #FAF4E6;
+  border: 1.5px solid #383226;
+  box-shadow: 3px 4px 0 rgba(31, 41, 34, 0.12);
 }
 
-.jelly-btn-ghost:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.1);
+.atlas-plate-soft {
+  background-color: #F7EFE0;
+  border: 1px solid #CBBBA0;
 }
 
-.hairline-border {
-  border: 1px solid rgba(255, 255, 255, 0.11);
+.atlas-paper-sheet {
+  background-color: #FAF4E6;
+  border: 1px solid #BFA988;
 }
 
-.hairline-b {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+.atlas-header {
+  background-color: rgba(242, 233, 213, 0.94);
+  border-bottom: 1.5px solid #383226;
 }
 
-.hairline-t {
-  border-top: 1px solid rgba(255, 255, 255, 0.09);
+.atlas-rule-b {
+  border-bottom: 1px solid #CBBBA0;
 }
 
-/* Soft glass highlight ring for the active reveal card */
-.reveal-spotlight-ring {
-  box-shadow:
-    0 0 0 1.5px rgba(212, 175, 55, 0.85),
-    0 0 42px rgba(212, 175, 55, 0.35),
-    inset 0 1px 1px rgba(255, 255, 255, 0.3);
+.atlas-rule-t {
+  border-top: 1px solid #CBBBA0;
 }
 
-.reveal-spotlight-ring-cyan {
-  box-shadow:
-    0 0 0 1.5px rgba(90, 200, 250, 0.85),
-    0 0 42px rgba(90, 200, 250, 0.35),
-    inset 0 1px 1px rgba(255, 255, 255, 0.3);
+.atlas-rule-dash {
+  border: 1.5px dashed #A69577;
+}
+
+/* Vintage postcard photo frame */
+.atlas-postcard-frame {
+  background-color: #FCF8EE;
+  border: 1.5px solid #383226;
+  box-shadow: 4px 5px 0 rgba(31, 41, 34, 0.14);
+}
+
+/* Vintage photo print treatment (natural colors preserved, subtle warm print film) */
+.atlas-photo-print {
+  filter: saturate(0.95) contrast(1.03) sepia(0.08);
+}
+
+.atlas-photo-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.05' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  opacity: 0.08;
+  mix-blend-mode: multiply;
+}
+
+/* Tactile Press Buttons — crisp ink outline + offset print shadow that physically presses down */
+.atlas-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border-radius: 0.65rem;
+  border: 1.5px solid #1F2922;
+  box-shadow: 2px 3px 0 #1F2922;
+  transition:
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.atlas-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 4px 0 #1F2922;
+}
+
+.atlas-btn:active:not(:disabled) {
+  transform: translate(2px, 3px);
+  box-shadow: 0 0 0 #1F2922;
+}
+
+.atlas-btn:disabled {
+  opacity: 0.48;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.atlas-btn-forest {
+  background-color: #2E5A3E;
+  color: #FAF4E6;
+}
+.atlas-btn-forest:hover:not(:disabled) {
+  background-color: #264B33;
+}
+
+.atlas-btn-ocean {
+  background-color: #1E4D6B;
+  color: #FAF4E6;
+}
+.atlas-btn-ocean:hover:not(:disabled) {
+  background-color: #173E57;
+}
+
+.atlas-btn-mustard {
+  background-color: #D9A438;
+  color: #1F2922;
+}
+.atlas-btn-mustard:hover:not(:disabled) {
+  background-color: #CA952A;
+}
+
+.atlas-btn-terracotta {
+  background-color: #B84A35;
+  color: #FAF4E6;
+}
+.atlas-btn-terracotta:hover:not(:disabled) {
+  background-color: #9E3C2A;
+}
+
+.atlas-btn-paper {
+  background-color: #FAF4E6;
+  color: #1F2922;
+}
+.atlas-btn-paper:hover:not(:disabled) {
+  background-color: #EFE5CE;
+}
+
+.atlas-btn-ghost {
+  background-color: transparent;
+  color: #434B3E;
+  border-color: transparent;
+  box-shadow: none;
+}
+.atlas-btn-ghost:hover:not(:disabled) {
+  transform: none;
+  box-shadow: none;
+  background-color: rgba(31, 41, 34, 0.07);
+  color: #1F2922;
+}
+.atlas-btn-ghost:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+/* Rubber Stamp Styling */
+.atlas-stamp {
+  border: 2.5px solid currentColor;
+  outline: 1px solid currentColor;
+  outline-offset: -5px;
+  border-radius: 4px;
+  font-family: var(--font-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-weight: 700;
+  background-color: rgba(250, 244, 230, 0.92);
+}
+
+/* Subtle surveyor highlight frame for the active reveal tile / next lot */
+.atlas-spotlight {
+  border: 2px solid #B84A35 !important;
+  background-color: #FFF8E6 !important;
+  box-shadow: 4px 4px 0 rgba(184, 74, 53, 0.28);
+}
+
+.atlas-spotlight-ocean {
+  border: 2px solid #1E4D6B !important;
+  background-color: #EEF5F7 !important;
+  box-shadow: 4px 4px 0 rgba(30, 77, 107, 0.26);
+}
+
+/* Engraved nautical ocean pattern for the interactive world map */
+.atlas-ocean-lines {
+  background-color: #C7DCE2;
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(30, 77, 107, 0.05) 0px,
+    rgba(30, 77, 107, 0.05) 1px,
+    transparent 1px,
+    transparent 8px
+  );
 }
 
 @media (prefers-reduced-motion: reduce) {

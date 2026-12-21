@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, Gavel, Undo2, AlertCircle } from 'lucide-react';
+import { ArrowRight, Undo2, AlertCircle } from 'lucide-react';
 import type { AuctionGameState, GoingCall, Player } from '../types/game';
 import { getMinRequiredBid, validateBidAmount } from '../engine/auction';
 import { CountryFlag } from './CountryFlag';
-import { GlassPanel, JellyButton } from './LiquidGlass';
+import { LocationPostcard } from './LocationPostcard';
+import { WorldAtlasMap } from './WorldAtlasMap';
+import { AtlasButton, BrassGavelIcon } from './AtlasControls';
+import { fetchLocationPhoto } from '../utils/locationPhoto';
 import { audio } from '../utils/sound';
 
 interface AuctionStageProps {
@@ -37,7 +40,8 @@ export function AuctionStage({
   onStartRevealCeremony,
 }: AuctionStageProps) {
   const isCountries = state.mode === 'countries';
-  const accentHex = isCountries ? '#5AC8FA' : '#D4AF37';
+  const primaryVariant = isCountries ? 'ocean' : 'forest';
+  const accentHex = isCountries ? '#1E4D6B' : '#2E5A3E';
   const minRequired = getMinRequiredBid(state.currentBid);
   const [bidInput, setBidInput] = useState<string>(String(minRequired));
   const [inputError, setInputError] = useState<string | null>(null);
@@ -60,7 +64,15 @@ export function AuctionStage({
     return () => clearHammerTimers();
   }, []);
 
-  // Cancel any live "Going once/twice" call whenever a new bid lands or lot changes
+  // Quietly prefetch upcoming 2 lot photos so postcard flips feel instant
+  useEffect(() => {
+    const upcoming = state.deck.slice(0, 2);
+    upcoming.forEach((lot) => {
+      void fetchLocationPhoto(lot.name, lot.country, lot.kind || (isCountries ? 'country' : 'city'));
+    });
+  }, [state.deck, isCountries]);
+
+  // Cancel live countdown whenever a new bid lands or lot changes
   useEffect(() => {
     clearHammerTimers();
     const nextMin = getMinRequiredBid(state.currentBid);
@@ -68,7 +80,7 @@ export function AuctionStage({
     setInputError(null);
   }, [state.currentBid, state.activePlayerId, state.currentCity?.id, state.phase]);
 
-  // Dramatic staggered auto-pick reveal: "Your 4th pick is..." one by one!
+  // Staggered dramatic auto-pick reveals: "Your 4th pick is…"
   useEffect(() => {
     if (state.phase !== 'AUTO_AWARD' || !state.autoAwardQueue) {
       setAutoShownCount(0);
@@ -94,16 +106,16 @@ export function AuctionStage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.phase, state.autoAwardQueue?.playerId, state.autoAwardQueue?.cities.length]);
 
-  // Dramatic short reveal animation unlocks bidding after ~1.05s
+  // Short unveiling beat unlocks bidding
   useEffect(() => {
     if (state.phase !== 'REVEALING') return;
     const timer = window.setTimeout(() => {
       onRevealComplete();
-    }, 1050);
+    }, 950);
     return () => window.clearTimeout(timer);
   }, [state.phase, state.currentCity?.id, onRevealComplete]);
 
-  // Run authentic "1 — Going once! 2 — Going twice! 3 — SOLD!" countdown
+  // Authentic "1 — Going once! 2 — Going twice! 3 — SOLD!" countdown
   const triggerGoingCountdown = () => {
     if (state.phase !== 'BIDDING' || !highestBidder || goingCall !== null) return;
     clearHammerTimers();
@@ -130,7 +142,7 @@ export function AuctionStage({
     hammerTimersRef.current = [t1, t2, t3];
   };
 
-  // Laptop hot-seat keyboard shortcuts
+  // Hot-seat laptop keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -269,8 +281,7 @@ export function AuctionStage({
   const passedSet = new Set(state.passedPlayerIds);
   const progressPct = Math.min(100, (state.soldCount / Math.max(state.totalTargetLots, 1)) * 100);
 
-  // Flag shown softly in the dialog background for the active / sold / unsold / latest auto-pick item
-  const flagTarget =
+  const focalLot =
     state.phase === 'SOLD_BANNER' && state.lastSold
       ? state.lastSold.city
       : state.phase === 'UNSOLD_BANNER' && state.lastUnsold
@@ -288,23 +299,23 @@ export function AuctionStage({
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
-      {/* Slim Auction Progress Bar */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#98A2B3]">
-        <div className="flex items-center gap-3 font-mono-tabular">
-          <span className="text-white font-medium">
-            {state.soldCount} / {state.totalTargetLots} {isCountries ? 'countries' : 'cities'} sold
+      {/* Slim Cartographic Progress Strip */}
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-[#434B3E]">
+        <div className="flex items-center gap-2.5 font-mono-tabular">
+          <span className="font-semibold text-[#1F2922]">
+            {state.soldCount} / {state.totalTargetLots} {isCountries ? 'countries' : 'cities'} claimed
           </span>
-          <span aria-hidden="true">·</span>
+          <span aria-hidden="true" className="text-[#A69577]">·</span>
           <span>Lot {state.lotNumber}</span>
           {state.isReplacementLot && (
             <>
-              <span aria-hidden="true">·</span>
-              <span style={{ color: accentHex }}>Replacement draw</span>
+              <span aria-hidden="true" className="text-[#A69577]">·</span>
+              <span className="font-semibold text-[#B84A35]">Replacement draw</span>
             </>
           )}
           {state.unsoldHistory.length > 0 && (
             <>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="text-[#A69577]">·</span>
               <span>{state.unsoldHistory.length} passed</span>
             </>
           )}
@@ -312,439 +323,363 @@ export function AuctionStage({
         <div>
           {state.previousWinnerId ? (
             <span>
-              Last winner <span className="text-white font-medium">{openingPlayer?.name}</span>{' '}
-              opens
+              Last winner <strong className="text-[#1F2922]">{openingPlayer?.name}</strong> opens bidding
             </span>
           ) : (
             <span>
-              Random opener: <span className="text-white font-medium">{openingPlayer?.name}</span>
+              First caller: <strong className="text-[#1F2922]">{openingPlayer?.name}</strong>
             </span>
           )}
         </div>
       </div>
 
-      <div className="mb-7 h-[2px] w-full overflow-hidden rounded-full bg-white/10">
+      {/* Engraved Progress Rule */}
+      <div className="mb-6 h-2 w-full overflow-hidden rounded-full border border-[#383226] bg-[#E5D7BA]">
         <motion.div
           className="h-full"
           style={{ backgroundColor: accentHex }}
           animate={{ width: `${progressPct}%` }}
-          transition={{ duration: 0.45, ease: 'easeOut' }}
+          transition={{ duration: 0.4, ease: 'easeOut' }}
         />
       </div>
 
-      {/* Main Split: Flag-Backed Liquid Glass Auction Stage + Controls */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-8">
-        <GlassPanel
-          accent={isCountries ? 'cyan' : 'gold'}
-          className="lg:col-span-7 min-h-[370px] sm:min-h-[430px]"
-        >
-          {/* Ambient Country Flag blended softly behind the dialog card */}
-          <AnimatePresence mode="wait">
-            {flagTarget && (
-              <motion.div
-                key={`flag-bg-${flagTarget.id}`}
-                initial={{ opacity: 0, scale: 1.08 }}
-                animate={{ opacity: 0.34, scale: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-                className="pointer-events-none absolute inset-0 overflow-hidden"
-                aria-hidden="true"
-              >
-                <CountryFlag
-                  country={flagTarget.country}
-                  isoCode={flagTarget.isoCode}
-                  className="h-full w-full object-cover scale-110"
-                  preserveAspectRatio="xMidYMid slice"
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
-          {/* Measured dark contrast scrim so text stays crystal clear over any flag */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#05070C]/95 via-[#05070C]/70 to-[#05070C]/72"
-          />
-
-          <div className="relative z-10 flex h-full min-h-[370px] flex-col justify-between p-6 sm:min-h-[430px] sm:p-10">
-            {/* Top Meta Row */}
-            <div className="flex items-center justify-between text-xs text-[#C7CDD8]">
-              <div className="flex items-center gap-2.5">
-                {flagTarget && (
-                  <CountryFlag
-                    country={flagTarget.country}
-                    isoCode={flagTarget.isoCode}
-                    className="h-3.5 w-5 rounded-[2px] shadow-sm border border-white/20"
-                  />
-                )}
-                <span className="font-mono-tabular">
-                  {state.phase === 'AUTO_AWARD'
-                    ? 'Auto-Pick Reveal'
-                    : state.isReplacementLot
-                      ? `Lot ${state.lotNumber} · Replacement`
-                      : `Lot ${state.lotNumber}`}
-                </span>
-              </div>
-              <span>Scores sealed until finale</span>
+      {/* Main Split: Postcard Showcase & Map (Left) + Tactile Auction Desk (Right) */}
+      <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12 lg:gap-8">
+        {/* Left: Collectible Atlas Postcard Plate */}
+        <section className="lg:col-span-7 atlas-plate rounded-xl p-5 sm:p-7 flex flex-col justify-between relative overflow-hidden">
+          {/* Header Metadata Line */}
+          <div className="flex items-center justify-between gap-4 pb-3 atlas-rule-b text-xs text-[#66614F]">
+            <div className="flex items-center gap-2 font-mono-tabular">
+              <span className="font-semibold text-[#1F2922]">
+                {state.phase === 'AUTO_AWARD'
+                  ? 'Auto-Picks'
+                  : state.isReplacementLot
+                    ? `Lot ${state.lotNumber} · Replacement`
+                    : `Lot ${state.lotNumber}`}
+              </span>
+              {focalLot && !isCountries && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{focalLot.region}</span>
+                </>
+              )}
             </div>
+          </div>
 
-            {/* Center Focal Reveal */}
-            <div className="my-7 flex flex-1 flex-col items-center justify-center text-center">
-              <AnimatePresence mode="wait">
-                {state.phase === 'AUTO_AWARD' && state.autoAwardQueue ? (
-                  <motion.div
-                    key="auto-award-seq"
-                    initial={{ opacity: 0, y: 14 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0 }}
-                    className="w-full max-w-lg"
-                  >
-                    <p className="text-xs font-medium tracking-[0.18em] text-[#3BA682] uppercase">
+          {/* Center Content by Phase */}
+          <div className="my-5 flex-1 flex flex-col justify-center">
+            <AnimatePresence mode="wait">
+              {state.phase === 'AUTO_AWARD' && state.autoAwardQueue ? (
+                <motion.div
+                  key="auto-award-seq"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  className="space-y-4"
+                >
+                  <div className="text-center">
+                    <p className="text-xs font-semibold text-[#2E5A3E]">
                       {state.autoAwardQueue.reason === 'last_eligible'
-                        ? 'Final Eligible Player'
-                        : 'No Funds Left to Open'}
+                        ? 'Final eligible player'
+                        : 'No funds left to open'}
                     </p>
-                    <h2 className="font-display mt-2 text-2xl sm:text-3xl font-semibold text-white">
+                    <h2 className="font-display-soft mt-1 text-3xl font-bold text-[#1F2922]">
                       {state.autoAwardQueue.playerName}’s Auto-Picks
                     </h2>
-
-                    {/* Dramatic spotlight for the latest revealed auto-pick */}
-                    <div className="mt-4 min-h-[76px] flex flex-col items-center justify-center">
+                    <div className="mt-2 min-h-[52px]">
                       {autoShownCount === 0 ? (
-                        <p className="text-sm text-[#C7CDD8] animate-pulse">
-                          Drawing next {isCountries ? 'country' : 'city'}…
+                        <p className="text-sm text-[#66614F]">
+                          Drawing next {isCountries ? 'country' : 'city'} from the atlas…
                         </p>
                       ) : (
                         <motion.div
-                          key={`ap-${autoShownCount}`}
-                          initial={{ opacity: 0, scale: 0.85, y: 12 }}
+                          key={`ap-spot-${autoShownCount}`}
+                          initial={{ opacity: 0, scale: 0.92, y: 8 }}
                           animate={{ opacity: 1, scale: 1, y: 0 }}
-                          transition={{ type: 'spring', stiffness: 360, damping: 22 }}
-                          className="text-center"
+                          transition={{ type: 'spring', stiffness: 360, damping: 24 }}
                         >
-                          <p className="text-xs text-[#D4AF37] font-medium">
+                          <p className="text-xs font-semibold text-[#B84A35]">
                             Your {ordinal(autoBaseOwned + autoShownCount)} pick is…
                           </p>
-                          <p className="font-display mt-1 text-3xl sm:text-4xl font-semibold text-white">
+                          <p className="font-display-soft text-2xl sm:text-3xl font-bold text-[#1F2922]">
                             {state.autoAwardQueue.cities[autoShownCount - 1]?.name}
                           </p>
                         </motion.div>
                       )}
                     </div>
+                  </div>
 
-                    <div className="mt-5 space-y-2 text-left">
-                      {state.autoAwardQueue.cities.map((c, idx) => {
-                        const shown = idx < autoShownCount;
-                        return (
-                          <motion.div
-                            key={c.id}
-                            initial={false}
-                            animate={{ opacity: shown ? 1 : 0.25, y: shown ? 0 : 4 }}
-                            className={`flex items-center justify-between rounded-xl px-4 py-2.5 border ${
-                              shown
-                                ? idx === autoShownCount - 1
-                                  ? 'bg-white/[0.1] border-[#3BA682]'
-                                  : 'bg-black/60 border-white/[0.12]'
-                                : 'bg-black/35 border-dashed border-white/[0.1]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="font-mono-tabular text-[11px] text-[#7F8A9C]">
-                                #{autoBaseOwned + idx + 1}
-                              </span>
-                              {shown ? (
-                                <>
-                                  <CountryFlag
-                                    country={c.country}
-                                    isoCode={c.isoCode}
-                                    className="h-3.5 w-5 rounded-[2px] shrink-0"
-                                  />
-                                  <span className="font-display truncate text-base text-white">
-                                    {c.name}
-                                  </span>
-                                  {!isCountries && (
-                                    <span className="hidden sm:inline text-xs text-[#98A2B3]">
-                                      {c.country}
-                                    </span>
-                                  )}
-                                </>
-                              ) : (
-                                <span className="text-xs text-[#6B7685]">Revealing…</span>
-                              )}
-                            </div>
-                            <span className="font-mono-tabular text-xs font-medium text-[#3BA682] shrink-0">
-                              $0 · Free
-                            </span>
-                          </motion.div>
-                        );
-                      })}
-                    </div>
-                  </motion.div>
-                ) : state.phase === 'SOLD_BANNER' && state.lastSold ? (
-                  <motion.div
-                    key={`sold-${state.lastSold.city.id}`}
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ type: 'spring', stiffness: 320, damping: 20 }}
-                    className="flex flex-col items-center"
-                  >
-                    <motion.div
-                      initial={{ scale: 1.7, opacity: 0, rotate: -10 }}
-                      animate={{ scale: 1, opacity: 1, rotate: -2 }}
-                      transition={{ type: 'spring', stiffness: 340, damping: 18 }}
-                      className="inline-flex items-center gap-2 rounded-xl border-2 px-6 py-2 text-base font-semibold tracking-[0.22em]"
-                      style={{
-                        borderColor: accentHex,
-                        color: accentHex,
-                        backgroundColor: 'rgba(0,0,0,0.45)',
-                      }}
-                    >
-                      <Gavel className="h-4 w-4" />
-                      <span>1 · 2 · 3 — SOLD</span>
-                    </motion.div>
-                    <h2 className="font-display mt-5 text-4xl sm:text-5xl font-semibold text-white">
-                      {state.lastSold.city.name}
-                    </h2>
-                    {!isCountries && (
-                      <p className="mt-1.5 text-base text-[#C7CDD8]">
-                        {state.lastSold.city.country}
-                      </p>
-                    )}
-                    <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm">
-                      <span className="text-[#C7CDD8]">
-                        Won by{' '}
-                        <span className="font-semibold text-white">
-                          {state.lastSold.playerName}
-                        </span>
-                      </span>
-                      <span aria-hidden="true" className="text-[#6B7685]">·</span>
-                      <span
-                        className="font-mono-tabular text-2xl font-semibold"
-                        style={{ color: accentHex }}
-                      >
-                        {state.lastSold.wasAutoAward ? '$0 (Free)' : `$${state.lastSold.price}`}
-                      </span>
-                    </div>
-                  </motion.div>
-                ) : state.phase === 'UNSOLD_BANNER' && state.lastUnsold ? (
-                  <motion.div
-                    key={`unsold-${state.lastUnsold.id}`}
-                    initial={{ opacity: 0, scale: 0.94 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="flex flex-col items-center"
-                  >
-                    <div className="rounded-xl border border-[#E06B67]/80 bg-black/50 px-5 py-1.5 text-sm font-semibold tracking-[0.22em] text-[#F29C99]">
-                      UNSOLD
-                    </div>
-                    <h2 className="font-display mt-5 text-4xl sm:text-5xl font-semibold text-white/70 line-through decoration-[#E06B67]/60">
-                      {state.lastUnsold.name}
-                    </h2>
-                    {!isCountries && (
-                      <p className="mt-1.5 text-base text-[#98A2B3]">
-                        {state.lastUnsold.country}
-                      </p>
-                    )}
-                    <p className="mt-4 text-sm text-[#C7CDD8]">
-                      All players passed. Drawing a replacement next.
-                    </p>
-                  </motion.div>
-                ) : state.currentCity ? (
-                  <motion.div
-                    key={`lot-${state.currentCity.id}-${state.lotNumber}`}
-                    initial={{ opacity: 0, y: 28, filter: 'blur(10px)' }}
-                    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                    exit={{ opacity: 0, y: -16 }}
-                    transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-                    className="flex flex-col items-center"
-                  >
-                    <p
-                      className="text-xs font-medium tracking-[0.2em] uppercase"
-                      style={{ color: accentHex }}
-                    >
-                      {goingCall === 'going-once'
-                        ? '1 — Going Once!'
-                        : goingCall === 'going-twice'
-                          ? '2 — Going Twice!'
-                          : goingCall === 'going-three'
-                            ? '3 — Sold!'
-                            : state.phase === 'REVEALING'
-                              ? 'Unveiling Next Lot'
-                              : isCountries
-                                ? 'Country on the Block'
-                                : 'City on the Block'}
-                    </p>
+                  {focalLot && (
+                    <LocationPostcard
+                      name={focalLot.name}
+                      country={focalLot.country}
+                      isoCode={focalLot.isoCode}
+                      kind={isCountries ? 'country' : 'city'}
+                      aspectClass="aspect-[21/9]"
+                    />
+                  )}
 
-                    <motion.h2
-                      animate={
-                        goingCall
-                          ? { scale: [1, 1.045, 1], transition: { duration: 0.3 } }
-                          : { scale: 1 }
-                      }
-                      className="font-display mt-4 font-semibold tracking-tight text-white leading-[1.04] drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)]"
-                      style={{ fontSize: 'clamp(2.65rem, 5.4vw, 4.4rem)', textWrap: 'balance' }}
-                    >
-                      {state.currentCity.name}
-                    </motion.h2>
-
-                    {!isCountries && (
-                      <motion.p
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: 0.22, duration: 0.4 }}
-                        className="mt-3 text-lg sm:text-xl text-[#E2E6EE] tracking-wide drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]"
-                      >
-                        {state.currentCity.country}
-                      </motion.p>
-                    )}
-
-                    {/* Dramatic 1 - 2 - 3 visual step indicators when counting down */}
-                    <AnimatePresence>
-                      {goingCall && (
-                        <motion.div
-                          initial={{ opacity: 0, y: 10 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0 }}
-                          className="mt-6 flex items-center gap-3"
+                  <div className="space-y-2">
+                    {state.autoAwardQueue.cities.map((c, idx) => {
+                      const shown = idx < autoShownCount;
+                      return (
+                        <div
+                          key={c.id}
+                          className={`flex items-center justify-between rounded-lg px-4 py-2.5 text-sm transition-all ${
+                            shown
+                              ? idx === autoShownCount - 1
+                                ? 'bg-[#FFF8E6] border-[1.5px] border-[#B84A35]'
+                                : 'bg-[#FCF8EE] border border-[#BFA988]'
+                              : 'bg-[#EFE5CE]/65 atlas-rule-dash opacity-65'
+                          }`}
                         >
-                          {[
-                            { id: 'going-once', label: '1' },
-                            { id: 'going-twice', label: '2' },
-                            { id: 'going-three', label: '3' },
-                          ].map((step, i) => {
-                            const active =
-                              (step.id === 'going-once' && i === 0) ||
-                              (step.id === 'going-twice' &&
-                                (goingCall === 'going-twice' || goingCall === 'going-three')) ||
-                              (step.id === 'going-three' && goingCall === 'going-three');
-                            return (
-                              <span
-                                key={step.id}
-                                className={`flex h-11 w-11 items-center justify-center rounded-full font-mono-tabular text-lg font-bold border transition-all ${
-                                  active
-                                    ? 'scale-110 border-[#D4AF37] bg-[#D4AF37] text-[#05070B]'
-                                    : 'border-white/20 bg-black/50 text-[#7F8A9C]'
-                                }`}
-                              >
-                                {step.label}
-                              </span>
-                            );
-                          })}
-                        </motion.div>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="font-mono-tabular text-xs text-[#66614F]">
+                              #{autoBaseOwned + idx + 1}
+                            </span>
+                            {shown ? (
+                              <>
+                                <CountryFlag
+                                  country={c.country}
+                                  isoCode={c.isoCode}
+                                  className="h-3.5 w-5 rounded-[2px] border border-[#1F2922]/25 shrink-0"
+                                />
+                                <span className="font-display truncate font-semibold text-[#1F2922]">
+                                  {c.name}
+                                </span>
+                                {!isCountries && (
+                                  <span className="hidden sm:inline text-xs text-[#66614F]">
+                                    {c.country}
+                                  </span>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-xs text-[#66614F]">Sealed postcard…</span>
+                            )}
+                          </div>
+                          <span className="font-mono-tabular text-xs font-semibold text-[#2E5A3E] shrink-0">
+                            $0 · Free
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+              ) : focalLot ? (
+                <motion.div
+                  key={`lot-card-${focalLot.id}-${state.phase === 'SOLD_BANNER' ? 'sold' : state.phase === 'UNSOLD_BANNER' ? 'unsold' : 'live'}`}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+                  className="relative"
+                >
+                  {/* Authentic Geographic Photograph Postcard */}
+                  <div className="relative">
+                    <LocationPostcard
+                      name={focalLot.name}
+                      country={focalLot.country}
+                      isoCode={focalLot.isoCode}
+                      kind={isCountries ? 'country' : 'city'}
+                      aspectClass="aspect-[16/9]"
+                    />
+
+                    {/* Tactile Rubber Stamp Overlay for SOLD / UNSOLD */}
+                    {state.phase === 'SOLD_BANNER' && state.lastSold && (
+                      <motion.div
+                        initial={{ scale: 1.9, opacity: 0, rotate: -18 }}
+                        animate={{ scale: 1, opacity: 1, rotate: -8 }}
+                        transition={{ type: 'spring', stiffness: 360, damping: 18 }}
+                        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 atlas-stamp px-6 py-2.5 text-xl sm:text-2xl text-[#B84A35] shadow-md"
+                      >
+                        Sold · {state.lastSold.wasAutoAward ? 'Free' : `$${state.lastSold.price}`}
+                      </motion.div>
+                    )}
+
+                    {state.phase === 'UNSOLD_BANNER' && (
+                      <motion.div
+                        initial={{ scale: 1.8, opacity: 0, rotate: 12 }}
+                        animate={{ scale: 1, opacity: 1, rotate: 6 }}
+                        transition={{ type: 'spring', stiffness: 340, damping: 18 }}
+                        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 atlas-stamp px-6 py-2.5 text-xl sm:text-2xl text-[#66614F]"
+                      >
+                        Passed · Unsold
+                      </motion.div>
+                    )}
+                  </div>
+
+                  {/* Location Title & Live Countdown Readout */}
+                  <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
+                    <div className="min-w-0">
+                      {goingCall && (
+                        <p className="text-xs font-bold text-[#B84A35] mb-1">
+                          {goingCall === 'going-once'
+                            ? '1 — Going once!'
+                            : goingCall === 'going-twice'
+                              ? '2 — Going twice!'
+                              : '3 — Sold!'}
+                        </p>
                       )}
-                    </AnimatePresence>
-                  </motion.div>
-                ) : null}
-              </AnimatePresence>
+                      {!goingCall && state.phase === 'REVEALING' && (
+                        <p className="text-xs font-semibold text-[#1E4D6B] mb-1">Next lot</p>
+                      )}
+                      <h2
+                        className="font-display-soft font-bold tracking-tight text-[#1F2922] leading-[1.06]"
+                        style={{ fontSize: 'clamp(2rem, 3.8vw, 3.1rem)', textWrap: 'balance' }}
+                      >
+                        {focalLot.name}
+                      </h2>
+                      <p className="mt-1 text-sm sm:text-base text-[#434B3E]">
+                        {isCountries
+                          ? focalLot.region
+                          : `${focalLot.country} · ${focalLot.region}`}
+                      </p>
+                    </div>
+
+                    {/* 1-2-3 Hammer Step Tokens when active */}
+                    {goingCall ? (
+                      <div className="flex items-center gap-2 shrink-0">
+                        {[
+                          { id: 'going-once', label: '1' },
+                          { id: 'going-twice', label: '2' },
+                          { id: 'going-three', label: '3' },
+                        ].map((step, i) => {
+                          const active =
+                            (step.id === 'going-once' && i === 0) ||
+                            (step.id === 'going-twice' &&
+                              (goingCall === 'going-twice' || goingCall === 'going-three')) ||
+                            (step.id === 'going-three' && goingCall === 'going-three');
+                          return (
+                            <span
+                              key={step.id}
+                              className={`flex h-10 w-10 items-center justify-center rounded-lg border-[1.5px] border-[#1F2922] font-mono-tabular text-base font-bold transition-transform ${
+                                active
+                                  ? 'scale-105 bg-[#B84A35] text-[#FAF4E6] shadow-[2px_2px_0_#1F2922]'
+                                  : 'bg-[#E8DCC2] text-[#66614F]'
+                              }`}
+                            >
+                              {step.label}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    ) : state.phase === 'SOLD_BANNER' && state.lastSold ? (
+                      <div className="text-right shrink-0">
+                        <div className="text-xs text-[#66614F]">Claimed by</div>
+                        <div className="font-display text-xl font-bold text-[#1F2922]">
+                          {state.lastSold.playerName}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
+          </div>
+
+          {/* Bottom Bid & Leader Summary Rule */}
+          <div className="pt-4 atlas-rule-t flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div className="text-xs text-[#66614F]">
+                {state.phase === 'SOLD_BANNER'
+                  ? 'Final hammer price'
+                  : state.currentBid > 0
+                    ? 'Current highest bid'
+                    : 'Opening minimum'}
+              </div>
+              <div className="mt-0.5 flex items-baseline gap-2.5">
+                <span className="font-mono-tabular text-3xl sm:text-4xl font-bold text-[#1F2922]">
+                  $
+                  {state.phase === 'SOLD_BANNER' && state.lastSold
+                    ? state.lastSold.price
+                    : state.currentBid > 0
+                      ? state.currentBid
+                      : 10}
+                </span>
+                {state.currentBid === 0 && state.phase === 'BIDDING' && (
+                  <span className="text-xs text-[#66614F]">No bids yet</span>
+                )}
+              </div>
             </div>
 
-            {/* Bottom Current Bid Readout */}
-            <div className="pt-5 hairline-t flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <div className="text-xs text-[#98A2B3]">
-                  {state.phase === 'SOLD_BANNER'
-                    ? 'Hammer Price'
-                    : state.currentBid > 0
-                      ? 'Current Highest Bid'
-                      : 'Opening Minimum'}
-                </div>
-                <div className="mt-1 flex items-baseline gap-3">
-                  <span className="font-mono-tabular text-3xl sm:text-4xl font-semibold text-white">
-                    $
-                    {state.phase === 'SOLD_BANNER' && state.lastSold
-                      ? state.lastSold.price
-                      : state.currentBid > 0
-                        ? state.currentBid
-                        : 10}
-                  </span>
-                  {state.currentBid === 0 && state.phase === 'BIDDING' && (
-                    <span className="text-xs text-[#98A2B3]">No bids yet</span>
-                  )}
-                </div>
+            <div className="text-right">
+              <div className="text-xs text-[#66614F]">
+                {state.phase === 'SOLD_BANNER' ? 'Winner' : 'Leading bidder'}
               </div>
-
-              <div className="text-right">
-                <div className="text-xs text-[#98A2B3]">
-                  {state.phase === 'SOLD_BANNER' ? 'Winner' : 'Leading Bidder'}
-                </div>
-                <div className="mt-1 flex items-center justify-end gap-2">
-                  {state.phase === 'SOLD_BANNER' && state.lastSold ? (
-                    <span className="text-base font-semibold" style={{ color: accentHex }}>
-                      {state.lastSold.playerName}
+              <div className="mt-1 flex items-center justify-end gap-2">
+                {state.phase === 'SOLD_BANNER' && state.lastSold ? (
+                  <span className="font-semibold text-base text-[#2E5A3E]">
+                    {state.lastSold.playerName}
+                  </span>
+                ) : highestBidder ? (
+                  <>
+                    <span
+                      className="h-3 w-3 rounded-sm border border-[#1F2922]/50 shrink-0"
+                      style={{ backgroundColor: highestBidder.color }}
+                      aria-hidden="true"
+                    />
+                    <span className="font-semibold text-base text-[#1F2922]">
+                      {highestBidder.name}
                     </span>
-                  ) : highestBidder ? (
-                    <>
-                      <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: highestBidder.color }}
-                        aria-hidden="true"
-                      />
-                      <span className="text-base font-semibold text-white">
-                        {highestBidder.name}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-sm text-[#6B7685]">Open floor</span>
-                  )}
-                </div>
+                  </>
+                ) : (
+                  <span className="text-sm text-[#66614F]">Open floor</span>
+                )}
               </div>
             </div>
           </div>
-        </GlassPanel>
+        </section>
 
-        {/* Right Column: Liquid Glass Bidding Controls */}
-        <GlassPanel
-          accent={isCountries ? 'cyan' : 'gold'}
-          className="lg:col-span-5 p-6 sm:p-7"
-        >
+        {/* Right: Auctioneer's Bidding Desk */}
+        <aside className="lg:col-span-5 atlas-plate rounded-xl p-5 sm:p-7 flex flex-col justify-between">
           {state.phase === 'REVEALING' ? (
-            <div className="flex h-full min-h-[290px] flex-col items-center justify-center text-center">
-              <p className="font-display text-2xl text-white">
-                Unveiling {isCountries ? 'Country' : 'City'}
+            <div className="flex h-full min-h-[280px] flex-col items-center justify-center text-center">
+              <p className="font-display-soft text-2xl font-bold text-[#1F2922]">
+                Presenting {isCountries ? 'Country' : 'City'}
               </p>
-              <p className="mt-2 text-sm text-[#98A2B3]">
-                {openingPlayer?.name} gets the first call.
+              <p className="mt-2 text-sm text-[#434B3E]">
+                {openingPlayer?.name} gets the opening call.
               </p>
-              <JellyButton
-                variant="glass"
+              <AtlasButton
+                variant="paper"
                 size="sm"
                 onClick={onRevealComplete}
                 className="mt-6"
               >
                 Open Bidding Now
-              </JellyButton>
+              </AtlasButton>
             </div>
           ) : state.phase === 'SOLD_BANNER' || state.phase === 'UNSOLD_BANNER' ? (
-            <div className="flex h-full min-h-[290px] flex-col justify-between">
+            <div className="flex h-full min-h-[280px] flex-col justify-between">
               <div>
-                <h3 className="font-display text-2xl font-semibold text-white">
-                  {state.phase === 'SOLD_BANNER' ? 'Hammer Dropped' : 'Lot Passed'}
+                <h3 className="font-display-soft text-2xl font-bold text-[#1F2922]">
+                  {state.phase === 'SOLD_BANNER' ? 'Territory Claimed' : 'Lot Passed'}
                 </h3>
-                <p className="mt-2 text-sm leading-relaxed text-[#C7CDD8]">
+                <p className="mt-2 text-sm leading-relaxed text-[#434B3E]">
                   {state.phase === 'SOLD_BANNER' && state.lastSold
-                    ? `${state.lastSold.playerName} now owns ${
+                    ? `${state.lastSold.playerName} · ${
                         state.players.find((p) => p.id === state.lastSold?.playerId)?.cities
                           .length ?? 0
-                      } of ${state.citiesPerPlayer} ${isCountries ? 'countries' : 'cities'}.`
-                    : 'Every eligible player passed. A fresh replacement will be revealed next.'}
+                      }/${state.citiesPerPlayer}`
+                    : 'All passed'}
                 </p>
 
                 {state.bidHistory.length > 0 && (
-                  <div className="mt-6 pt-4 hairline-t">
-                    <div className="text-xs font-medium text-[#98A2B3] mb-2.5">Lot Activity</div>
-                    <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1 text-xs">
-                      {[...state.bidHistory].reverse().slice(0, 8).map((entry, i) => (
+                  <div className="mt-6 pt-4 atlas-rule-t">
+                    <div className="text-xs font-semibold text-[#66614F] mb-2">Lot bid log</div>
+                    <div className="max-h-48 space-y-1 overflow-y-auto pr-1 text-xs">
+                      {[...state.bidHistory].reverse().slice(0, 10).map((entry, i) => (
                         <div
                           key={`${entry.playerId}-${i}`}
-                          className="flex items-center justify-between py-1 hairline-b"
+                          className="flex items-center justify-between py-1.5 atlas-rule-b"
                         >
-                          <span className="text-[#C7CDD8]">{entry.playerName}</span>
+                          <span className="font-medium text-[#1F2922]">{entry.playerName}</span>
                           {entry.type === 'bid' ? (
-                            <span className="font-mono-tabular font-medium text-white">
+                            <span className="font-mono-tabular font-semibold text-[#2E5A3E]">
                               ${entry.amount}
                             </span>
                           ) : (
-                            <span className="text-[#6B7685]">Passed</span>
+                            <span className="text-[#66614F]">Passed</span>
                           )}
                         </div>
                       ))}
@@ -753,11 +688,11 @@ export function AuctionStage({
                 )}
               </div>
 
-              <JellyButton
-                variant={isCountries ? 'cyan' : 'primary'}
+              <AtlasButton
+                variant={primaryVariant}
                 size="lg"
                 onClick={allCompleted ? onStartRevealCeremony : onNextLot}
-                className="mt-6 w-full"
+                className="mt-6 w-full text-base"
               >
                 <span>
                   {allCompleted
@@ -769,69 +704,68 @@ export function AuctionStage({
                         : 'Next City'}
                 </span>
                 <ArrowRight className="h-4 w-4" />
-              </JellyButton>
+              </AtlasButton>
             </div>
           ) : state.phase === 'AUTO_AWARD' ? (
-            <div className="flex h-full min-h-[290px] flex-col justify-between">
+            <div className="flex h-full min-h-[280px] flex-col justify-between">
               <div>
-                <h3 className="font-display text-2xl font-semibold text-white">
-                  Auto-Pick Sequence
+                <h3 className="font-display-soft text-2xl font-bold text-[#1F2922]">
+                  Auto-Picks
                 </h3>
-                <p className="mt-3 text-sm leading-relaxed text-[#C7CDD8]">
-                  Remaining slots are unveiled one at a time with sound and voice readout, awarded
-                  automatically at <span className="font-mono-tabular text-[#3BA682]">$0</span>.
+                <p className="mt-2 text-sm font-mono-tabular font-semibold text-[#2E5A3E]">
+                  $0 · Free
                 </p>
               </div>
-              <JellyButton
-                variant={isCountries ? 'cyan' : 'primary'}
+              <AtlasButton
+                variant={primaryVariant}
                 size="lg"
                 disabled={!autoFinished}
                 onClick={onConfirmAutoAward}
-                className="mt-6 w-full"
+                className="mt-6 w-full text-base"
               >
-                <span>{autoFinished ? 'Lock Picks & Continue' : 'Revealing Auto-Picks…'}</span>
+                <span>{autoFinished ? 'Stamp Picks & Continue' : 'Revealing Auto-Picks…'}</span>
                 <ArrowRight className="h-4 w-4" />
-              </JellyButton>
+              </AtlasButton>
             </div>
           ) : activePlayer ? (
             <form onSubmit={handleSubmitBid} className="flex h-full flex-col justify-between">
               <div>
                 {/* Active Bidder Header */}
-                <div className="flex items-start justify-between gap-4 pb-4 hairline-b">
-                  <div>
-                    <div className="text-xs font-medium" style={{ color: accentHex }}>
-                      On the Clock
+                <div className="flex items-start justify-between gap-4 pb-4 atlas-rule-b">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold" style={{ color: accentHex }}>
+                      On the clock
                     </div>
                     <div className="mt-1 flex items-center gap-2.5">
                       <span
-                        className="h-3 w-3 rounded-full shrink-0"
+                        className="h-3.5 w-3.5 rounded-sm border border-[#1F2922]/50 shrink-0"
                         style={{ backgroundColor: activePlayer.color }}
                         aria-hidden="true"
                       />
-                      <h3 className="font-display text-2xl font-semibold text-white truncate max-w-[205px]">
+                      <h3 className="font-display-soft text-2xl font-bold text-[#1F2922] truncate">
                         {activePlayer.name}
                       </h3>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="text-xs text-[#98A2B3]">Available</div>
-                    <div className="mt-1 font-mono-tabular text-xl font-semibold text-white">
+                    <div className="text-xs text-[#66614F]">Purse</div>
+                    <div className="font-mono-tabular text-2xl font-bold text-[#1F2922]">
                       ${activePlayer.balance}
                     </div>
-                    <div className="text-[11px] font-mono-tabular text-[#7F8A9C]">
-                      {activePlayer.cities.length}/{state.citiesPerPlayer} owned
+                    <div className="text-[11px] font-mono-tabular text-[#66614F]">
+                      {activePlayer.cities.length}/{state.citiesPerPlayer} claimed
                     </div>
                   </div>
                 </div>
 
-                {/* Quick Jump Buttons */}
+                {/* Quick Raise Buttons */}
                 <div className="mt-5">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs text-[#98A2B3]">
-                      {state.currentBid === 0 ? 'Quick Open' : 'Quick Raise'}
+                    <span className="text-xs font-semibold text-[#434B3E]">
+                      {state.currentBid === 0 ? 'Quick open' : 'Quick raise'}
                     </span>
-                    <span className="font-mono-tabular text-[11px] text-[#7F8A9C]">
-                      Min ${minRequired}
+                    <span className="font-mono-tabular text-[11px] text-[#66614F]">
+                      Minimum ${minRequired}
                     </span>
                   </div>
                   <div className="grid grid-cols-4 gap-2">
@@ -839,32 +773,28 @@ export function AuctionStage({
                       const disabled = amt > activePlayer.balance;
                       const selected = parsedBid === amt;
                       return (
-                        <motion.button
+                        <button
                           key={amt}
                           type="button"
                           disabled={disabled}
-                          whileTap={disabled ? undefined : { scaleX: 1.09, scaleY: 0.88 }}
-                          transition={{ type: 'spring', stiffness: 620, damping: 18 }}
                           onClick={() => {
                             audio.playClick();
                             setBidInput(String(amt));
                             setInputError(null);
                           }}
-                          className={`flex h-11 flex-col items-center justify-center rounded-xl font-mono-tabular text-xs font-semibold transition-colors ${
+                          className={`flex h-12 flex-col items-center justify-center rounded-lg border-[1.5px] font-mono-tabular text-xs font-bold transition-colors ${
                             disabled
-                              ? 'bg-black/40 text-[#4F5967] border border-white/[0.06]'
+                              ? 'border-[#CBBBA0] bg-[#E8DCC2]/50 text-[#9B8E76]'
                               : selected
-                                ? isCountries
-                                  ? 'bg-[#5AC8FA]/25 text-[#9CE5FF] border border-[#5AC8FA]'
-                                  : 'bg-[#D4AF37]/25 text-[#F5D97D] border border-[#D4AF37]'
-                                : 'bg-black/55 text-white border border-white/[0.12] hover:border-white/30'
+                                ? 'border-[#1F2922] bg-[#E2B857] text-[#1F2922] shadow-[2px_2px_0_#1F2922]'
+                                : 'border-[#8F7F63] bg-[#FCF8EE] text-[#1F2922] hover:border-[#1F2922] hover:bg-[#EFE5CE]'
                           }`}
                         >
                           <span>${amt}</span>
-                          <span className="text-[10px] font-normal text-[#8D98A8]">
+                          <span className="text-[10px] font-medium text-[#66614F]">
                             {state.currentBid === 0 ? `key ${i + 1}` : `+$${amt - state.currentBid}`}
                           </span>
-                        </motion.button>
+                        </button>
                       );
                     })}
                   </div>
@@ -873,8 +803,8 @@ export function AuctionStage({
                 {/* Custom Bid Input */}
                 <div className="mt-4">
                   <div className="flex items-center justify-between mb-1.5">
-                    <label htmlFor="custom-bid" className="text-xs text-[#98A2B3]">
-                      Custom Bid
+                    <label htmlFor="custom-bid" className="text-xs font-semibold text-[#434B3E]">
+                      Custom bid amount
                     </label>
                     {canAffordMin && (
                       <button
@@ -884,14 +814,14 @@ export function AuctionStage({
                           setBidInput(String(activePlayer.balance));
                           setInputError(null);
                         }}
-                        className="font-mono-tabular text-[11px] text-[#98A2B3] hover:text-white transition-colors"
+                        className="font-mono-tabular text-[11px] font-semibold text-[#1E4D6B] hover:text-[#B84A35] transition-colors"
                       >
                         All-in (${activePlayer.balance})
                       </button>
                     )}
                   </div>
-                  <div className="relative flex items-center rounded-xl bg-black/60 border border-white/[0.12] focus-within:border-white/40 transition-colors">
-                    <span className="pl-3.5 font-mono-tabular text-base text-[#7F8A9C]">$</span>
+                  <div className="relative flex items-center rounded-lg border-[1.5px] border-[#1F2922] bg-[#FCF8EE] focus-within:ring-2 focus-within:ring-[#1E4D6B]/40">
+                    <span className="pl-3.5 font-mono-tabular text-lg font-semibold text-[#66614F]">$</span>
                     <input
                       ref={inputRef}
                       id="custom-bid"
@@ -905,49 +835,65 @@ export function AuctionStage({
                         setBidInput(e.target.value);
                         setInputError(null);
                       }}
-                      className="h-12 w-full bg-transparent px-2 font-mono-tabular text-lg font-semibold text-white focus:outline-none disabled:opacity-40"
+                      className="h-12 w-full bg-transparent px-2 font-mono-tabular text-xl font-bold text-[#1F2922] focus:outline-none disabled:opacity-40"
                     />
                   </div>
                   {inputError && (
-                    <p className="mt-1.5 flex items-center gap-1.5 text-xs text-[#F29C99]">
+                    <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-[#B84A35]">
                       <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                       <span>{inputError}</span>
                     </p>
                   )}
                   {!canAffordMin && (
-                    <p className="mt-2 text-xs text-[#F29C99]">
+                    <p className="mt-2 text-xs font-medium text-[#B84A35]">
                       Cannot meet ${minRequired}. Pass to sit out this lot.
                     </p>
                   )}
                   {isRiskyAllIn && !inputError && (
-                    <p className="mt-2 text-xs text-[#D4AF37]">
-                      Heads up: leaves ${balanceAfterProposed} for {remainingSlotsAfterThis}{' '}
-                      remaining {remainingSlotsAfterThis === 1 ? 'slot' : 'slots'}.
+                    <p className="mt-2 text-xs font-medium text-[#8B5A2B]">
+                      Note: leaves ${balanceAfterProposed} for {remainingSlotsAfterThis} remaining{' '}
+                      {remainingSlotsAfterThis === 1 ? 'slot' : 'slots'}.
                     </p>
                   )}
                 </div>
+
+                {/* Compact Live Inset World Map locating active lot */}
+                <div className="mt-5">
+                  <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#66614F]">
+                    <span>Atlas location</span>
+                    <span className="font-medium text-[#1F2922]">{focalLot?.country}</span>
+                  </div>
+                  <WorldAtlasMap
+                    compact
+                    showOrnament={false}
+                    highlightIsoCode={focalLot?.isoCode}
+                    highlightCountryName={focalLot?.country}
+                    players={state.players}
+                    className="aspect-[2.1/1]"
+                  />
+                </div>
               </div>
 
-              {/* Action Buttons */}
+              {/* Action Controls */}
               <div className="mt-5 space-y-2.5">
                 <div className="grid grid-cols-12 gap-2.5">
-                  <JellyButton
+                  <AtlasButton
                     type="submit"
-                    variant={isCountries ? 'cyan' : 'primary'}
+                    variant={primaryVariant}
                     size="lg"
                     disabled={!canAffordMin || !bidValidation.valid}
-                    className="col-span-8 w-full"
+                    className="col-span-8 w-full text-base"
                   >
-                    <Gavel className="h-4 w-4" />
+                    <BrassGavelIcon size={17} />
                     <span>
                       {state.currentBid === 0
                         ? `Open $${Number.isFinite(parsedBid) ? parsedBid : minRequired}`
                         : `Bid $${Number.isFinite(parsedBid) ? parsedBid : minRequired}`}
                     </span>
-                  </JellyButton>
-                  <JellyButton
+                  </AtlasButton>
+                  <AtlasButton
                     type="button"
-                    variant="danger"
+                    variant="terracotta"
                     size="lg"
                     onClick={() => {
                       clearHammerTimers();
@@ -956,37 +902,36 @@ export function AuctionStage({
                     className="col-span-4 w-full px-3"
                   >
                     Pass
-                  </JellyButton>
+                  </AtlasButton>
                 </div>
 
-                {/* Live "1, 2, 3 — Sold!" Auctioneer Call Button */}
                 {highestBidder && (
-                  <JellyButton
+                  <AtlasButton
                     type="button"
-                    variant="glass"
+                    variant="mustard"
                     size="sm"
                     disabled={goingCall !== null}
                     onClick={triggerGoingCountdown}
-                    className="w-full text-xs text-[#F5D97D]"
+                    className="w-full"
                   >
-                    <Gavel className="h-3.5 w-3.5" />
-                    <span>
+                    <BrassGavelIcon size={14} />
+                    <span className="truncate">
                       {goingCall
                         ? 'Counting 1, 2, 3…'
-                        : `Call “1, 2, 3 — Sold!” to ${highestBidder.name} ($${state.currentBid})`}
+                        : `Call “1, 2, 3 — Sold!” (${highestBidder.name} · $${state.currentBid})`}
                     </span>
-                  </JellyButton>
+                  </AtlasButton>
                 )}
 
-                <div className="flex items-center justify-between pt-1 text-xs text-[#7F8A9C]">
+                <div className="flex items-center justify-between pt-1 text-xs text-[#66614F]">
                   <span className="truncate pr-2">
                     {state.bidHistory.length > 0
-                      ? `Last: ${state.bidHistory[state.bidHistory.length - 1].playerName} ${
+                      ? `${state.bidHistory[state.bidHistory.length - 1].playerName}: ${
                           state.bidHistory[state.bidHistory.length - 1].type === 'bid'
                             ? `$${state.bidHistory[state.bidHistory.length - 1].amount}`
-                            : 'passed'
+                            : 'pass'
                         }`
-                      : 'Enter Bid · P Pass · 1–4 Jump'}
+                      : ''}
                   </span>
                   <button
                     type="button"
@@ -996,7 +941,7 @@ export function AuctionStage({
                       clearHammerTimers();
                       onUndo();
                     }}
-                    className="inline-flex items-center gap-1 text-xs text-[#98A2B3] hover:text-white disabled:opacity-30 transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#434B3E] hover:text-[#1F2922] disabled:opacity-35 transition-colors whitespace-nowrap shrink-0"
                   >
                     <Undo2 className="h-3 w-3" />
                     <span>Undo</span>
@@ -1005,14 +950,13 @@ export function AuctionStage({
               </div>
             </form>
           ) : null}
-        </GlassPanel>
+        </aside>
       </div>
 
-      {/* Liquid Glass Player Portfolios Board */}
-      <section className="mt-8">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-white">Portfolios</h3>
-          <span className="text-xs text-[#98A2B3]">Unspent cash holds no final score value</span>
+      {/* Player Territory Portfolios */}
+      <section className="mt-10">
+        <div className="mb-4 pb-3 atlas-rule-b">
+          <h3 className="font-display-soft text-2xl font-bold text-[#1F2922]">Portfolios</h3>
         </div>
 
         <div
@@ -1043,64 +987,61 @@ export function AuctionStage({
                     : 'Waiting';
 
             return (
-              <GlassPanel
+              <div
                 key={player.id}
-                accent={isActive ? (isCountries ? 'cyan' : 'gold') : 'neutral'}
-                className={`p-5 transition-all duration-200 ${
+                className={`rounded-xl p-5 transition-all ${
                   isActive
                     ? isCountries
-                      ? 'reveal-spotlight-ring-cyan'
-                      : 'reveal-spotlight-ring'
+                      ? 'atlas-spotlight-ocean'
+                      : 'atlas-spotlight'
                     : isLeading
-                      ? 'ring-1 ring-[#3BA682]/60'
-                      : ''
-                } ${isPassed && !isFull ? 'opacity-55' : ''}`}
+                      ? 'atlas-plate-soft border-[#2E5A3E] border-[1.5px]'
+                      : 'atlas-plate-soft'
+                } ${isPassed && !isFull ? 'opacity-60' : ''}`}
               >
-                <div className="flex items-start justify-between gap-2 pb-3 hairline-b">
+                <div className="flex items-start justify-between gap-2 pb-3 atlas-rule-b">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span
-                        className="h-2.5 w-2.5 rounded-full shrink-0"
+                        className="h-3 w-3 rounded-sm border border-[#1F2922]/50 shrink-0"
                         style={{ backgroundColor: player.color }}
                         aria-hidden="true"
                       />
-                      <span className="truncate font-semibold text-sm text-white">
+                      <span className="truncate font-semibold text-sm text-[#1F2922]">
                         {player.name}
                       </span>
                     </div>
                     <p
-                      className={`mt-0.5 text-xs ${
+                      className={`mt-0.5 text-xs font-medium ${
                         isActive
-                          ? isCountries
-                            ? 'text-[#5AC8FA]'
-                            : 'text-[#D4AF37]'
+                          ? 'text-[#B84A35]'
                           : isLeading || isFull
-                            ? 'text-[#3BA682]'
-                            : 'text-[#7F8A9C]'
+                            ? 'text-[#2E5A3E]'
+                            : 'text-[#66614F]'
                       }`}
                     >
                       {statusText}
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="font-mono-tabular text-lg font-semibold text-white">
+                    <div className="font-mono-tabular text-lg font-bold text-[#1F2922]">
                       ${player.balance}
                     </div>
-                    <div className="font-mono-tabular text-[11px] text-[#7F8A9C]">
+                    <div className="font-mono-tabular text-[11px] text-[#66614F]">
                       {player.cities.length}/{state.citiesPerPlayer}
                     </div>
                   </div>
                 </div>
 
-                {/* 6 Slot Ticks */}
+                {/* 6 Collectible Slot Ticks */}
                 <div className="my-3 grid grid-cols-6 gap-1">
                   {Array.from({ length: state.citiesPerPlayer }).map((_, sIdx) => (
                     <div
                       key={sIdx}
-                      className="h-1 rounded-full transition-colors"
+                      className="h-1.5 rounded-sm border border-[#1F2922]/25 transition-colors"
                       style={{
                         backgroundColor:
-                          sIdx < player.cities.length ? player.color : 'rgba(255, 255, 255, 0.1)',
+                          sIdx < player.cities.length ? player.color : '#E5D7BA',
                       }}
                     />
                   ))}
@@ -1108,8 +1049,8 @@ export function AuctionStage({
 
                 <div className="space-y-1.5 min-h-[78px]">
                   {player.cities.length === 0 ? (
-                    <p className="py-3 text-xs text-[#6B7685]">
-                      No {isCountries ? 'countries' : 'cities'} acquired yet
+                    <p className="py-3 text-xs text-[#66614F]">
+                      No {isCountries ? 'countries' : 'cities'} claimed yet
                     </p>
                   ) : (
                     player.cities.map((ac) => (
@@ -1121,21 +1062,37 @@ export function AuctionStage({
                           <CountryFlag
                             country={ac.city.country}
                             isoCode={ac.city.isoCode}
-                            className="h-2.5 w-3.5 rounded-[1px] shrink-0"
+                            className="h-2.5 w-3.5 rounded-[1px] border border-[#1F2922]/20 shrink-0"
                           />
-                          <span className="truncate text-[#DCE2EB]">{ac.city.name}</span>
+                          <span className="truncate font-medium text-[#1F2922]">
+                            {ac.city.name}
+                          </span>
                         </div>
-                        <span className="font-mono-tabular text-[#98A2B3] shrink-0">
+                        <span className="font-mono-tabular text-[#66614F] shrink-0">
                           {ac.isFreeAutoAward ? 'Free' : `$${ac.price}`}
                         </span>
                       </div>
                     ))
                   )}
                 </div>
-              </GlassPanel>
+              </div>
             );
           })}
         </div>
+      </section>
+
+      {/* Interactive Living World Ownership Atlas */}
+      <section className="mt-10">
+        <div className="mb-3">
+          <h3 className="font-display-soft text-2xl font-bold text-[#1F2922]">World Map</h3>
+        </div>
+        <WorldAtlasMap
+          highlightIsoCode={focalLot?.isoCode}
+          highlightCountryName={focalLot?.country}
+          highlightLabel={focalLot?.name}
+          players={state.players}
+          className="aspect-[960/440]"
+        />
       </section>
     </div>
   );

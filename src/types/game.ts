@@ -190,14 +190,14 @@ export interface GameAnalytics {
 }
 
 export const PLAYER_COLORS = [
-  '#D4AF37', // Champagne Gold
-  '#5AC8FA', // Glacier Cyan
-  '#3BA682', // Jade Teal
-  '#E07A5F', // Coral Copper
-  '#A78BFA', // Soft Amethyst
-  '#E5C55C', // Warm Brass
-  '#64D2FF', // Sky Ice
-  '#F472B6', // Rose Quartz
+  '#B84A35', // Terracotta Ink
+  '#1E4D6B', // Nautical Blue
+  '#2E5A3E', // Forest Pine
+  '#C6922C', // Mustard Ochre
+  '#6E4C6A', // Plum Heather
+  '#3B7A75', // Mineral Teal
+  '#8B5A2B', // Saddle Umber
+  '#A8584D', // Brick Rose
 ];
 
 export const STARTING_BUDGET = 1000;

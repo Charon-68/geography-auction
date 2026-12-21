@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 
+const EMBLEM_SRC = '/src/assets/images/meridian_retro_emblem_1797864445457.jpg';
+
 interface MeridianMarkProps {
   size?: number;
   accent?: string;
@@ -8,60 +10,39 @@ interface MeridianMarkProps {
 }
 
 /**
- * Bespoke geometric Meridian emblem: precision meridian globe rings
- * bisected by a crystalline compass diamond.
+ * Vintage photographic medallion emblem featuring an antique globe and brass compass.
  */
 export function MeridianMark({
   size = 32,
-  accent = '#D4AF37',
+  accent = '#1F2922',
   className = '',
 }: MeridianMarkProps) {
+  const [failed, setFailed] = useState(false);
+
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 64 64"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      aria-hidden="true"
+    <span
+      className={`inline-flex items-center justify-center overflow-hidden rounded-full border-[1.5px] bg-[#E8DCC2] shrink-0 ${className}`}
+      style={{
+        width: size,
+        height: size,
+        borderColor: accent,
+        boxShadow: size >= 64 ? '4px 5px 0 rgba(31, 41, 34, 0.2)' : '1px 1.5px 0 rgba(31, 41, 34, 0.28)',
+      }}
     >
-      <defs>
-        <linearGradient id="meridianRingGrad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#FFFFFF" stopOpacity="0.95" />
-          <stop offset="0.55" stopColor={accent} />
-          <stop offset="1" stopColor={accent} stopOpacity="0.35" />
-        </linearGradient>
-      </defs>
-      {/* Outer planetary ring */}
-      <circle cx="32" cy="32" r="24" stroke="url(#meridianRingGrad)" strokeWidth="2" />
-      {/* Tilted elliptical orbit */}
-      <ellipse
-        cx="32"
-        cy="32"
-        rx="29"
-        ry="10.5"
-        transform="rotate(-24 32 32)"
-        stroke={accent}
-        strokeOpacity="0.72"
-        strokeWidth="1.5"
-      />
-      {/* Longitude meridian arc */}
-      <ellipse
-        cx="32"
-        cy="32"
-        rx="10"
-        ry="24"
-        stroke="rgba(245,242,235,0.45)"
-        strokeWidth="1.25"
-      />
-      {/* Center compass diamond */}
-      <path
-        d="M32 16L37.5 32L32 48L26.5 32L32 16Z"
-        fill="url(#meridianRingGrad)"
-      />
-      <circle cx="32" cy="32" r="2.6" fill="#05070B" />
-    </svg>
+      {!failed ? (
+        <img
+          src={EMBLEM_SRC}
+          alt="Meridian vintage globe and compass"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="h-full w-full object-cover scale-105 atlas-photo-print"
+        />
+      ) : (
+        <span aria-hidden="true" style={{ fontSize: size * 0.52, lineHeight: 1 }}>
+          🧭
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -75,7 +56,7 @@ export function LogoSplash({ onDone }: LogoSplashProps) {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setVisible(false);
-    }, 1550);
+    }, 1250);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -87,46 +68,37 @@ export function LogoSplash({ onDone }: LogoSplashProps) {
         <motion.div
           key="meridian-splash"
           initial={{ opacity: 1 }}
-          exit={{ opacity: 0, filter: 'blur(8px)' }}
-          transition={{ duration: 0.48, ease: [0.16, 1, 0.3, 1] }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
           onClick={handleDismiss}
           role="button"
           tabIndex={0}
           onKeyDown={handleDismiss}
           aria-label="Enter Meridian"
-          className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black cursor-pointer select-none"
+          className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#F2E9D5] p-6 cursor-pointer select-none"
         >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-4 sm:inset-8 border-[1.5px] border-[#383226]/50 outline outline-1 outline-[#383226]/25 outline-offset-[-8px]"
+          />
+
           <motion.div
-            initial={{ scale: 0.68, opacity: 0, rotate: -18 }}
+            initial={{ scale: 0.84, opacity: 0, rotate: -6 }}
             animate={{ scale: 1, opacity: 1, rotate: 0 }}
-            transition={{ type: 'spring', stiffness: 220, damping: 18 }}
-            className="relative"
+            transition={{ type: 'spring', stiffness: 230, damping: 20 }}
+            className="rounded-full border-2 border-[#FAF4E6] p-1.5 bg-[#FAF4E6] shadow-[0_12px_30px_rgba(31,41,34,0.16)]"
           >
-            <motion.div
-              animate={{ rotate: 360 }}
-              transition={{ duration: 14, ease: 'linear', repeat: Infinity }}
-              className="absolute -inset-6 rounded-full border border-[#D4AF37]/20"
-            />
-            <MeridianMark size={92} accent="#D4AF37" />
+            <MeridianMark size={168} accent="#1F2922" />
           </motion.div>
 
           <motion.h1
-            initial={{ opacity: 0, y: 18, letterSpacing: '0.32em' }}
-            animate={{ opacity: 1, y: 0, letterSpacing: '0.18em' }}
-            transition={{ delay: 0.25, duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-            className="font-display mt-8 text-4xl sm:text-5xl font-semibold text-[#F5F2EB] uppercase"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.18, duration: 0.44, ease: [0.16, 1, 0.3, 1] }}
+            className="font-display-soft mt-7 text-5xl sm:text-6xl font-bold tracking-tight text-[#1F2922]"
           >
             Meridian
           </motion.h1>
-
-          <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 0.7 }}
-            transition={{ delay: 0.65, duration: 0.45 }}
-            className="mt-3 text-xs tracking-[0.26em] text-[#98A2B3] uppercase"
-          >
-            World Auction Arena
-          </motion.p>
         </motion.div>
       )}
     </AnimatePresence>
