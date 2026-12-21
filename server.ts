@@ -1695,6 +1695,7 @@ function authenticateHttpMember(
 async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '32kb' }));
 
   const ipRateBuckets = new Map<string, { windowStart: number; count: number }>();
@@ -1715,7 +1716,8 @@ async function startServer(): Promise<void> {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, rooms: rooms.size });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, rooms: rooms.size, uptimeSec: Math.floor(process.uptime()) });
   });
 
   app.post('/api/rooms/create', (req, res) => {
@@ -1882,8 +1884,23 @@ async function startServer(): Promise<void> {
     const distDir = path.resolve(__dirname, 'dist');
     const fallbackDist = path.resolve(__dirname);
     const staticRoot = fs.existsSync(path.join(distDir, 'index.html')) ? distDir : fallbackDist;
-    app.use(express.static(staticRoot));
+    app.use('/api', (_req, res) => {
+      res.status(404).json({ ok: false, code: 'NOT_FOUND', message: 'API route not found.' });
+    });
+    app.use(
+      express.static(staticRoot, {
+        maxAge: '1d',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(staticRoot, 'index.html'));
     });
   }
@@ -1940,15 +1957,31 @@ async function startServer(): Promise<void> {
     }
   }, 25_000);
 
-  // Room TTL sweep
+  // Room TTL & rate-limit bucket sweep
   const cleanupInterval = setInterval(() => {
     const now = Date.now();
+    for (const [ip, bucket] of ipRateBuckets) {
+      if (now - bucket.windowStart > 60_000) {
+        ipRateBuckets.delete(ip);
+      }
+    }
     for (const [code, room] of rooms) {
       const anyConnected = room.members.some((m) => m.connected);
       const idleMs = now - room.lastActivityAt;
       if ((!anyConnected && idleMs > EMPTY_ROOM_TTL_MS) || idleMs > MAX_ROOM_IDLE_MS) {
         clearRoomTimers(room);
         if (room.hostTransferTimer) clearTimeout(room.hostTransferTimer);
+        for (const m of room.members) {
+          if (m.disconnectTimer) clearTimeout(m.disconnectTimer);
+        }
+        for (const client of room.sseClients) {
+          try {
+            client.res.end();
+          } catch {
+            // ignore
+          }
+        }
+        room.sseClients.clear();
         rooms.delete(code);
       }
     }
@@ -1958,6 +1991,37 @@ async function startServer(): Promise<void> {
     clearInterval(heartbeatInterval);
     clearInterval(cleanupInterval);
   });
+
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    clearInterval(heartbeatInterval);
+    clearInterval(cleanupInterval);
+    for (const room of rooms.values()) {
+      clearRoomTimers(room);
+      if (room.hostTransferTimer) clearTimeout(room.hostTransferTimer);
+      for (const m of room.members) {
+        if (m.disconnectTimer) clearTimeout(m.disconnectTimer);
+      }
+      for (const client of room.sseClients) {
+        try {
+          client.res.end();
+        } catch {
+          // ignore
+        }
+      }
+      room.sseClients.clear();
+    }
+    wss.close();
+    server.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 5_000).unref();
+  };
+
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Meridian server running on http://0.0.0.0:${PORT}`);

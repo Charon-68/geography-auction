@@ -50,6 +50,7 @@ export function OnlineEntryCard({
   const [subTab, setSubTab] = useState<'create' | 'join'>(initialRoomCode ? 'join' : 'create');
   const [playerName, setPlayerName] = useState(defaultName);
   const [roomCode, setRoomCode] = useState(initialRoomCode.toUpperCase().slice(0, 4));
+  const [slowRequest, setSlowRequest] = useState(false);
   const isCountries = mode === 'countries';
 
   useEffect(() => {
@@ -58,6 +59,15 @@ export function OnlineEntryCard({
       setSubTab('join');
     }
   }, [initialRoomCode]);
+
+  useEffect(() => {
+    if (!busy) {
+      setSlowRequest(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowRequest(true), 3000);
+    return () => window.clearTimeout(timer);
+  }, [busy]);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -157,9 +167,11 @@ export function OnlineEntryCard({
             >
               <span>
                 {busy
-                  ? subTab === 'create'
-                    ? 'Creating…'
-                    : 'Joining…'
+                  ? slowRequest
+                    ? 'Waking server…'
+                    : subTab === 'create'
+                      ? 'Creating…'
+                      : 'Joining…'
                   : subTab === 'create'
                     ? 'Create Room'
                     : 'Join Room'}
