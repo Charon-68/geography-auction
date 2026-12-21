@@ -109,28 +109,57 @@ export function useMultiplayerRoom() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const wsRef = useRef<WebSocket | null>(null);
   const sessionRef = useRef<StoredRoomSession | null>(readStoredSession());
-  const pendingRef = useRef<ClientMessage | null>(null);
-  const reconnectTimerRef = useRef<number | null>(null);
-  const pingTimerRef = useRef<number | null>(null);
-  const reconnectAttemptRef = useRef(0);
-  const manualCloseRef = useRef(false);
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+  const retryTimerRef = useRef<number | null>(null);
+  const lastRevRef = useRef<number>(0);
   const lastSoundSeqRef = useRef<number | null>(null);
+  const activeRunIdRef = useRef<number>(0);
 
-  const clearTimers = () => {
-    if (reconnectTimerRef.current) {
-      window.clearTimeout(reconnectTimerRef.current);
-      reconnectTimerRef.current = null;
+  const stopSyncLoops = useCallback(() => {
+    activeRunIdRef.current += 1;
+    if (streamAbortRef.current) {
+      streamAbortRef.current.abort();
+      streamAbortRef.current = null;
     }
-    if (pingTimerRef.current) {
-      window.clearInterval(pingTimerRef.current);
-      pingTimerRef.current = null;
+    if (pollTimerRef.current) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
     }
-  };
+    if (retryTimerRef.current) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
+
+  const clearRoomLocal = useCallback(
+    (reason?: string) => {
+      stopSyncLoops();
+      sessionRef.current = null;
+      saveStoredSession(null);
+      lastRevRef.current = 0;
+      lastSoundSeqRef.current = null;
+      setSnapshot(null);
+      setPlayerId(null);
+      setBusy(false);
+      setConnectionState('idle');
+      audio.cancelSpeech();
+      if (reason) setError(reason);
+    },
+    [stopSyncLoops]
+  );
 
   const applySnapshot = useCallback((next: RoomSnapshot, skipSound = false) => {
+    const rev = next.rev ?? 0;
+    if (rev > 0 && rev < lastRevRef.current) {
+      return;
+    }
+    if (rev > 0) {
+      lastRevRef.current = rev;
+    }
     setSnapshot(next);
+
     const seq = next.soundEvent?.seq ?? null;
     if (skipSound) {
       lastSoundSeqRef.current = seq;
@@ -142,215 +171,357 @@ export function useMultiplayerRoom() {
     }
   }, []);
 
-  const rawSend = useCallback((msg: ClientMessage): boolean => {
-    const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-    try {
-      ws.send(JSON.stringify(msg));
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
-
-  const connect = useCallback(
-    (initialMsg?: ClientMessage) => {
-      if (initialMsg) {
-        pendingRef.current = initialMsg;
-      }
-
-      const existing = wsRef.current;
-      if (existing && (existing.readyState === WebSocket.OPEN || existing.readyState === WebSocket.CONNECTING)) {
-        if (existing.readyState === WebSocket.OPEN && pendingRef.current) {
-          const toSend = pendingRef.current;
-          pendingRef.current = null;
-          rawSend(toSend);
-        }
-        return;
-      }
-
-      manualCloseRef.current = false;
-      clearTimers();
-      setConnectionState(reconnectAttemptRef.current > 0 ? 'reconnecting' : 'connecting');
-
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${window.location.host}/ws`;
-      const ws = new WebSocket(url);
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        reconnectAttemptRef.current = 0;
-        setConnectionState('connected');
-        setError(null);
-
-        if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);
-        pingTimerRef.current = window.setInterval(() => {
-          rawSend({ type: 'ping' });
-        }, 20_000);
-
-        if (pendingRef.current) {
-          const toSend = pendingRef.current;
-          pendingRef.current = null;
-          rawSend(toSend);
-        } else if (sessionRef.current) {
-          rawSend({
-            type: 'room:rejoin',
-            roomCode: sessionRef.current.roomCode,
-            playerId: sessionRef.current.playerId,
-            sessionToken: sessionRef.current.sessionToken,
-          });
-        }
-      };
-
-      ws.onmessage = (event) => {
-        let msg: ServerMessage;
+  const startPollingFallback = useCallback(
+    (session: StoredRoomSession, runId: number) => {
+      if (pollTimerRef.current) return;
+      pollTimerRef.current = window.setInterval(async () => {
+        if (activeRunIdRef.current !== runId || !sessionRef.current) return;
         try {
-          msg = JSON.parse(String(event.data)) as ServerMessage;
-        } catch {
-          return;
-        }
-
-        if (msg.type === 'pong') return;
-
-        if (msg.type === 'room:joined') {
-          const member = msg.snapshot.members.find((m) => m.id === msg.playerId);
-          const session: StoredRoomSession = {
-            roomCode: msg.roomCode,
-            playerId: msg.playerId,
-            sessionToken: msg.sessionToken,
-            playerName: member?.name ?? sessionRef.current?.playerName ?? '',
-          };
-          sessionRef.current = session;
-          saveStoredSession(session);
-          setPlayerId(msg.playerId);
-          setBusy(false);
-          setError(null);
-          applySnapshot(msg.snapshot, true);
-          return;
-        }
-
-        if (msg.type === 'room:state') {
-          setBusy(false);
-          applySnapshot(msg.snapshot, false);
-          return;
-        }
-
-        if (msg.type === 'room:left') {
-          sessionRef.current = null;
-          saveStoredSession(null);
-          lastSoundSeqRef.current = null;
-          setSnapshot(null);
-          setPlayerId(null);
-          setBusy(false);
-          audio.cancelSpeech();
-          if (msg.reason) setError(msg.reason);
-          return;
-        }
-
-        if (msg.type === 'room:error') {
-          setBusy(false);
-          setError(msg.message);
-          if (
-            msg.code === 'SESSION_EXPIRED' ||
-            msg.code === 'SESSION_INVALID' ||
-            msg.code === 'ROOM_NOT_FOUND'
-          ) {
-            if (sessionRef.current && (msg.code === 'SESSION_EXPIRED' || msg.code === 'SESSION_INVALID')) {
-              sessionRef.current = null;
-              saveStoredSession(null);
-              setSnapshot(null);
-              setPlayerId(null);
+          const res = await fetch(
+            `/api/rooms/${encodeURIComponent(session.roomCode)}/state?since=${lastRevRef.current}`,
+            {
+              headers: {
+                Authorization: `Bearer ${session.sessionToken}`,
+                'X-Player-Id': session.playerId,
+              },
+              cache: 'no-store',
             }
+          );
+          if (res.status === 401 || res.status === 404) {
+            clearRoomLocal('Room closed or session expired.');
+            return;
           }
-        }
-      };
-
-      ws.onclose = () => {
-        if (pingTimerRef.current) {
-          window.clearInterval(pingTimerRef.current);
-          pingTimerRef.current = null;
-        }
-        wsRef.current = null;
-        if (manualCloseRef.current) {
-          setConnectionState('idle');
-          return;
-        }
-        if (sessionRef.current) {
+          if (!res.ok) return;
+          const data = (await res.json()) as {
+            ok?: boolean;
+            unchanged?: boolean;
+            snapshot?: RoomSnapshot;
+          };
+          setConnectionState('connected');
+          if (data.snapshot) {
+            applySnapshot(data.snapshot, false);
+          }
+        } catch {
           setConnectionState('reconnecting');
-          const delay = Math.min(8000, 600 * Math.pow(1.6, reconnectAttemptRef.current));
-          reconnectAttemptRef.current += 1;
-          reconnectTimerRef.current = window.setTimeout(() => {
-            connect();
-          }, delay);
-        } else {
-          setConnectionState('idle');
-          setBusy(false);
         }
-      };
-
-      ws.onerror = () => {
-        setBusy(false);
-        setConnectionState('error');
-      };
+      }, 950);
     },
-    [applySnapshot, rawSend]
+    [applySnapshot, clearRoomLocal]
   );
 
-  // Auto-restore an active room session if the user refreshed or reopened the tab
+  const startRoomSync = useCallback(
+    (session: StoredRoomSession) => {
+      stopSyncLoops();
+      const runId = activeRunIdRef.current;
+      setConnectionState('connected');
+
+      // Lightweight SSE stream using fetch + Bearer header (never puts token in URL)
+      const openStream = async () => {
+        if (activeRunIdRef.current !== runId || !sessionRef.current) return;
+        const controller = new AbortController();
+        streamAbortRef.current = controller;
+
+        try {
+          const res = await fetch(`/api/rooms/${encodeURIComponent(session.roomCode)}/stream`, {
+            headers: {
+              Authorization: `Bearer ${session.sessionToken}`,
+              'X-Player-Id': session.playerId,
+              Accept: 'text/event-stream',
+            },
+            cache: 'no-store',
+            signal: controller.signal,
+          });
+
+          if (res.status === 401 || res.status === 404) {
+            clearRoomLocal('Room closed or session expired.');
+            return;
+          }
+          if (!res.ok || !res.body) {
+            throw new Error(`Stream HTTP ${res.status}`);
+          }
+
+          // Stream connected — clear fallback poll timer if running
+          if (pollTimerRef.current) {
+            window.clearInterval(pollTimerRef.current);
+            pollTimerRef.current = null;
+          }
+          setConnectionState('connected');
+
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+
+          while (activeRunIdRef.current === runId) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+
+            let sepIdx: number;
+            while ((sepIdx = buffer.indexOf('\n\n')) !== -1) {
+              const block = buffer.slice(0, sepIdx);
+              buffer = buffer.slice(sepIdx + 2);
+              const lines = block.split('\n');
+              for (const line of lines) {
+                if (!line.startsWith('data:')) continue;
+                const rawJson = line.slice(5).trim();
+                if (!rawJson) continue;
+                try {
+                  const msg = JSON.parse(rawJson) as ServerMessage;
+                  if (msg.type === 'room:state') {
+                    applySnapshot(msg.snapshot, false);
+                  } else if (msg.type === 'room:left') {
+                    clearRoomLocal(msg.reason);
+                    return;
+                  }
+                } catch {
+                  // ignore malformed chunk
+                }
+              }
+            }
+          }
+        } catch {
+          if (activeRunIdRef.current !== runId || !sessionRef.current) return;
+          setConnectionState('reconnecting');
+          startPollingFallback(session, runId);
+          retryTimerRef.current = window.setTimeout(() => {
+            void openStream();
+          }, 3500);
+          return;
+        }
+
+        if (activeRunIdRef.current === runId && sessionRef.current) {
+          startPollingFallback(session, runId);
+          retryTimerRef.current = window.setTimeout(() => {
+            void openStream();
+          }, 1500);
+        }
+      };
+
+      void openStream();
+    },
+    [applySnapshot, clearRoomLocal, startPollingFallback, stopSyncLoops]
+  );
+
+  // Auto-restore seat if user refreshed the tab
   useEffect(() => {
     const saved = readStoredSession();
     if (saved) {
       sessionRef.current = saved;
-      connect();
+      setConnectionState('connecting');
+      void (async () => {
+        try {
+          const res = await fetch('/api/rooms/rejoin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              roomCode: saved.roomCode,
+              playerId: saved.playerId,
+              sessionToken: saved.sessionToken,
+            }),
+          });
+          if (!res.ok) {
+            clearRoomLocal();
+            return;
+          }
+          const data = (await res.json()) as {
+            ok: boolean;
+            roomCode: string;
+            playerId: string;
+            sessionToken: string;
+            snapshot: RoomSnapshot;
+          };
+          if (!data.ok) {
+            clearRoomLocal();
+            return;
+          }
+          const member = data.snapshot.members.find((m) => m.id === data.playerId);
+          const nextSession: StoredRoomSession = {
+            roomCode: data.roomCode,
+            playerId: data.playerId,
+            sessionToken: data.sessionToken,
+            playerName: member?.name ?? saved.playerName,
+          };
+          sessionRef.current = nextSession;
+          saveStoredSession(nextSession);
+          setPlayerId(data.playerId);
+          lastRevRef.current = 0;
+          applySnapshot(data.snapshot, true);
+          startRoomSync(nextSession);
+        } catch {
+          clearRoomLocal();
+        }
+      })();
     }
-    return () => {
-      manualCloseRef.current = true;
-      clearTimers();
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
-      }
-    };
-  }, [connect]);
 
-  const send = useCallback(
-    (msg: ClientMessage) => {
-      if (!rawSend(msg)) {
-        connect(msg);
+    return () => {
+      stopSyncLoops();
+    };
+  }, [applySnapshot, clearRoomLocal, startRoomSync, stopSyncLoops]);
+
+  const sendAction = useCallback(
+    async (message: ClientMessage) => {
+      const session = sessionRef.current;
+      if (!session) return;
+      try {
+        const res = await fetch('/api/rooms/action', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.sessionToken}`,
+          },
+          body: JSON.stringify({
+            roomCode: session.roomCode,
+            playerId: session.playerId,
+            message,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          left?: boolean;
+          code?: string;
+          message?: string;
+          snapshot?: RoomSnapshot;
+        };
+        if (data.left) {
+          clearRoomLocal();
+          return;
+        }
+        if (!res.ok || !data.ok) {
+          if (res.status === 401 || res.status === 404) {
+            clearRoomLocal(data.message ?? 'Room is no longer available.');
+          } else {
+            setError(data.message ?? 'Could not complete action.');
+          }
+          return;
+        }
+        if (data.snapshot) {
+          applySnapshot(data.snapshot, false);
+        }
+      } catch {
+        setError('Connection interrupted. Please try again.');
       }
     },
-    [connect, rawSend]
+    [applySnapshot, clearRoomLocal]
   );
 
   const createRoom = useCallback(
     (playerName: string, settings?: Partial<RoomSettings>) => {
       setError(null);
       setBusy(true);
-      send({ type: 'room:create', playerName, settings });
+      setConnectionState('connecting');
+      void (async () => {
+        try {
+          const res = await fetch('/api/rooms/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ playerName, settings }),
+          });
+          const data = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            message?: string;
+            roomCode?: string;
+            playerId?: string;
+            sessionToken?: string;
+            snapshot?: RoomSnapshot;
+          };
+          if (!res.ok || !data.ok || !data.roomCode || !data.playerId || !data.sessionToken || !data.snapshot) {
+            setError(data.message ?? 'Could not create room. Please try again.');
+            setBusy(false);
+            setConnectionState('error');
+            return;
+          }
+          const session: StoredRoomSession = {
+            roomCode: data.roomCode,
+            playerId: data.playerId,
+            sessionToken: data.sessionToken,
+            playerName,
+          };
+          sessionRef.current = session;
+          saveStoredSession(session);
+          setPlayerId(data.playerId);
+          setBusy(false);
+          setError(null);
+          lastRevRef.current = 0;
+          applySnapshot(data.snapshot, true);
+          startRoomSync(session);
+        } catch {
+          setBusy(false);
+          setConnectionState('error');
+          setError('Unable to reach server. Please try again.');
+        }
+      })();
     },
-    [send]
+    [applySnapshot, startRoomSync]
   );
 
   const joinRoom = useCallback(
     (roomCode: string, playerName: string) => {
       setError(null);
       setBusy(true);
-      send({ type: 'room:join', roomCode, playerName });
+      setConnectionState('connecting');
+      void (async () => {
+        try {
+          const res = await fetch('/api/rooms/join', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ roomCode, playerName }),
+          });
+          const data = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            message?: string;
+            roomCode?: string;
+            playerId?: string;
+            sessionToken?: string;
+            snapshot?: RoomSnapshot;
+          };
+          if (!res.ok || !data.ok || !data.roomCode || !data.playerId || !data.sessionToken || !data.snapshot) {
+            setError(data.message ?? 'Could not join room.');
+            setBusy(false);
+            setConnectionState('idle');
+            return;
+          }
+          const session: StoredRoomSession = {
+            roomCode: data.roomCode,
+            playerId: data.playerId,
+            sessionToken: data.sessionToken,
+            playerName,
+          };
+          sessionRef.current = session;
+          saveStoredSession(session);
+          setPlayerId(data.playerId);
+          setBusy(false);
+          setError(null);
+          lastRevRef.current = 0;
+          applySnapshot(data.snapshot, true);
+          startRoomSync(session);
+        } catch {
+          setBusy(false);
+          setConnectionState('error');
+          setError('Unable to reach server. Please try again.');
+        }
+      })();
     },
-    [send]
+    [applySnapshot, startRoomSync]
   );
 
   const leaveRoom = useCallback(() => {
-    sessionRef.current = null;
-    saveStoredSession(null);
-    lastSoundSeqRef.current = null;
-    audio.cancelSpeech();
-    rawSend({ type: 'room:leave' });
-    setSnapshot(null);
-    setPlayerId(null);
-    setError(null);
-    setBusy(false);
-  }, [rawSend]);
+    const session = sessionRef.current;
+    clearRoomLocal();
+    if (session) {
+      void fetch('/api/rooms/action', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.sessionToken}`,
+        },
+        body: JSON.stringify({
+          roomCode: session.roomCode,
+          playerId: session.playerId,
+          message: { type: 'room:leave' },
+        }),
+      }).catch(() => {});
+    }
+  }, [clearRoomLocal]);
 
   const isHost = Boolean(snapshot && playerId && snapshot.hostId === playerId);
   const myMember = snapshot?.members.find((m) => m.id === playerId) ?? null;
@@ -367,24 +538,26 @@ export function useMultiplayerRoom() {
     createRoom,
     joinRoom,
     leaveRoom,
-    kickMember: (targetPlayerId: string) => send({ type: 'room:kick', targetPlayerId }),
-    updateSettings: (settings: Partial<RoomSettings>) => send({ type: 'room:updateSettings', settings }),
-    startGame: () => send({ type: 'room:start' }),
-    backToLobby: () => send({ type: 'room:backToLobby' }),
-    playAgain: () => send({ type: 'room:playAgain' }),
-    rematchShuffled: () => send({ type: 'room:rematchShuffled' }),
-    placeBid: (amount: number) => send({ type: 'auction:bid', amount }),
-    pass: () => send({ type: 'auction:pass' }),
-    undo: () => send({ type: 'auction:undo' }),
-    revealComplete: () => send({ type: 'auction:revealComplete' }),
-    nextLot: () => send({ type: 'auction:nextLot' }),
-    revealAutoPickSlot: (slotIdx: number) => send({ type: 'auction:revealAutoPickSlot', slotIdx }),
-    confirmAutoAward: () => send({ type: 'auction:confirmAutoAward' }),
-    startRevealCeremony: () => send({ type: 'auction:startRevealCeremony' }),
-    revealStep: () => send({ type: 'reveal:step' }),
-    revealToggleAuto: () => send({ type: 'reveal:toggleAuto' }),
-    revealSetPace: (pace: 'normal' | 'fast') => send({ type: 'reveal:setPace', pace }),
-    revealAll: () => send({ type: 'reveal:all' }),
-    revealFinish: () => send({ type: 'reveal:finish' }),
+    kickMember: (targetPlayerId: string) => void sendAction({ type: 'room:kick', targetPlayerId }),
+    updateSettings: (settings: Partial<RoomSettings>) =>
+      void sendAction({ type: 'room:updateSettings', settings }),
+    startGame: () => void sendAction({ type: 'room:start' }),
+    backToLobby: () => void sendAction({ type: 'room:backToLobby' }),
+    playAgain: () => void sendAction({ type: 'room:playAgain' }),
+    rematchShuffled: () => void sendAction({ type: 'room:rematchShuffled' }),
+    placeBid: (amount: number) => void sendAction({ type: 'auction:bid', amount }),
+    pass: () => void sendAction({ type: 'auction:pass' }),
+    undo: () => void sendAction({ type: 'auction:undo' }),
+    revealComplete: () => void sendAction({ type: 'auction:revealComplete' }),
+    nextLot: () => void sendAction({ type: 'auction:nextLot' }),
+    revealAutoPickSlot: (slotIdx: number) =>
+      void sendAction({ type: 'auction:revealAutoPickSlot', slotIdx }),
+    confirmAutoAward: () => void sendAction({ type: 'auction:confirmAutoAward' }),
+    startRevealCeremony: () => void sendAction({ type: 'auction:startRevealCeremony' }),
+    revealStep: () => void sendAction({ type: 'reveal:step' }),
+    revealToggleAuto: () => void sendAction({ type: 'reveal:toggleAuto' }),
+    revealSetPace: (pace: 'normal' | 'fast') => void sendAction({ type: 'reveal:setPace', pace }),
+    revealAll: () => void sendAction({ type: 'reveal:all' }),
+    revealFinish: () => void sendAction({ type: 'reveal:finish' }),
   };
 }

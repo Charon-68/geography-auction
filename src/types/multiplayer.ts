@@ -59,6 +59,7 @@ export interface RevealSyncState {
 
 export interface RoomSnapshot {
   roomCode: string;
+  rev?: number;
   status: RoomStatus;
   hostId: string;
   members: RoomMember[];

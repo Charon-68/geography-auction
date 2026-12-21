@@ -60,11 +60,14 @@ interface InternalMember {
   seatIndex: number;
   connected: boolean;
   socket: WebSocket | null;
+  sseCount: number;
+  disconnectTimer: NodeJS.Timeout | null;
   disconnectedAt: number | null;
 }
 
 interface RoomRecord {
   code: string;
+  rev: number;
   status: 'LOBBY' | 'PLAYING';
   hostId: string;
   members: InternalMember[];
@@ -78,6 +81,7 @@ interface RoomRecord {
   timers: Set<NodeJS.Timeout>;
   phaseToken: number;
   hostTransferTimer: NodeJS.Timeout | null;
+  sseClients: Set<{ memberId: string; res: express.Response }>;
   lastActivityAt: number;
 }
 
@@ -273,6 +277,7 @@ function buildSnapshot(room: RoomRecord): RoomSnapshot {
 
   return {
     roomCode: room.code,
+    rev: room.rev,
     status: room.status,
     hostId: room.hostId,
     members,
@@ -286,8 +291,17 @@ function buildSnapshot(room: RoomRecord): RoomSnapshot {
   };
 }
 
+function sendSse(res: express.Response, payload: ServerMessage): void {
+  try {
+    res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  } catch {
+    // ignore closed stream
+  }
+}
+
 function broadcastRoom(room: RoomRecord, soundCue?: SoundCuePayload): void {
   room.lastActivityAt = Date.now();
+  room.rev += 1;
   if (soundCue) {
     room.soundSeq += 1;
     room.lastSoundEvent = { seq: room.soundSeq, cue: soundCue };
@@ -298,6 +312,9 @@ function broadcastRoom(room: RoomRecord, soundCue?: SoundCuePayload): void {
     if (member.connected && member.socket) {
       sendJson(member.socket, msg);
     }
+  }
+  for (const client of room.sseClients) {
+    sendSse(client.res, msg);
   }
 }
 
@@ -925,6 +942,180 @@ function detachSocketFromRoom(ws: WebSocket, explicitLeave: boolean): void {
   }
 }
 
+function createRoomRecord(
+  playerName: unknown,
+  rawSettings: Partial<RoomSettings> | undefined,
+  socket: WebSocket | null
+): { room: RoomRecord; host: InternalMember } {
+  const code = generateRoomCode();
+  const memberId = `p-${crypto.randomUUID().slice(0, 8)}`;
+  const sessionToken = crypto.randomBytes(24).toString('hex');
+  const name = sanitizeName(playerName, 'Host');
+  const settings = sanitizeSettings(
+    {
+      mode: 'cities',
+      startingBudget: STARTING_BUDGET,
+      citiesPerPlayer: CITIES_PER_PLAYER,
+    },
+    rawSettings
+  );
+
+  const host: InternalMember = {
+    id: memberId,
+    name,
+    color: PLAYER_COLORS[0],
+    sessionToken,
+    seatIndex: 0,
+    connected: true,
+    socket,
+    sseCount: 0,
+    disconnectTimer: null,
+    disconnectedAt: null,
+  };
+
+  const room: RoomRecord = {
+    code,
+    rev: 1,
+    status: 'LOBBY',
+    hostId: memberId,
+    members: [host],
+    settings,
+    gameState: null,
+    autoAwardSync: null,
+    revealSync: null,
+    soundSeq: 0,
+    lastSoundEvent: null,
+    upcomingTeaserNames: [],
+    timers: new Set(),
+    phaseToken: 0,
+    hostTransferTimer: null,
+    sseClients: new Set(),
+    lastActivityAt: Date.now(),
+  };
+
+  rooms.set(code, room);
+  return { room, host };
+}
+
+function joinRoomRecord(
+  roomCode: unknown,
+  playerName: unknown,
+  socket: WebSocket | null
+): { ok: true; room: RoomRecord; member: InternalMember } | { ok: false; code: string; message: string } {
+  const code = normalizeRoomCode(roomCode);
+  const room = rooms.get(code);
+  if (!room) return { ok: false, code: 'ROOM_NOT_FOUND', message: 'Room code not found.' };
+  if (room.status !== 'LOBBY') {
+    return { ok: false, code: 'GAME_IN_PROGRESS', message: 'This auction has already started.' };
+  }
+  if (room.members.length >= MAX_PLAYERS) {
+    return { ok: false, code: 'ROOM_FULL', message: 'This room already has 8 players.' };
+  }
+
+  const memberId = `p-${crypto.randomUUID().slice(0, 8)}`;
+  const sessionToken = crypto.randomBytes(24).toString('hex');
+  const seatIndex = room.members.reduce((max, m) => Math.max(max, m.seatIndex), -1) + 1;
+  const member: InternalMember = {
+    id: memberId,
+    name: sanitizeName(playerName, `Player ${room.members.length + 1}`),
+    color: pickAvailableColor(room.members),
+    sessionToken,
+    seatIndex,
+    connected: true,
+    socket,
+    sseCount: 0,
+    disconnectTimer: null,
+    disconnectedAt: null,
+  };
+
+  room.members.push(member);
+  broadcastRoom(room);
+  return { ok: true, room, member };
+}
+
+function removeMemberFromRoomExplicit(room: RoomRecord, memberId: string): void {
+  const idx = room.members.findIndex((m) => m.id === memberId);
+  if (idx === -1) return;
+  const member = room.members[idx];
+  if (member.disconnectTimer) {
+    clearTimeout(member.disconnectTimer);
+    member.disconnectTimer = null;
+  }
+  if (member.socket) {
+    const mMeta = socketMeta.get(member.socket);
+    if (mMeta) {
+      mMeta.roomCode = null;
+      mMeta.memberId = null;
+    }
+    member.socket = null;
+  }
+  for (const client of [...room.sseClients]) {
+    if (client.memberId === memberId) {
+      room.sseClients.delete(client);
+      try {
+        client.res.end();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  if (room.status === 'LOBBY') {
+    room.members.splice(idx, 1);
+    if (room.members.length === 0) {
+      clearRoomTimers(room);
+      if (room.hostTransferTimer) clearTimeout(room.hostTransferTimer);
+      rooms.delete(room.code);
+      return;
+    }
+    if (room.hostId === memberId) {
+      promoteNextHostIfNeeded(room, true);
+    } else {
+      broadcastRoom(room);
+    }
+  } else {
+    member.connected = false;
+    member.disconnectedAt = Date.now();
+    if (room.hostId === memberId) {
+      promoteNextHostIfNeeded(room, true);
+    } else {
+      broadcastRoom(room);
+    }
+  }
+}
+
+function markMemberConnected(room: RoomRecord, member: InternalMember): void {
+  if (member.disconnectTimer) {
+    clearTimeout(member.disconnectTimer);
+    member.disconnectTimer = null;
+  }
+  const wasOffline = !member.connected;
+  member.connected = true;
+  member.disconnectedAt = null;
+  if (room.hostId === member.id && room.hostTransferTimer) {
+    clearTimeout(room.hostTransferTimer);
+    room.hostTransferTimer = null;
+  }
+  if (wasOffline) {
+    broadcastRoom(room);
+  }
+}
+
+function scheduleMemberOffline(room: RoomRecord, member: InternalMember): void {
+  if (member.sseCount > 0 || (member.socket && member.socket.readyState === WebSocket.OPEN)) return;
+  if (member.disconnectTimer) return;
+  member.disconnectTimer = setTimeout(() => {
+    member.disconnectTimer = null;
+    if (member.sseCount > 0 || (member.socket && member.socket.readyState === WebSocket.OPEN)) return;
+    member.connected = false;
+    member.disconnectedAt = Date.now();
+    if (room.hostId === member.id) {
+      promoteNextHostIfNeeded(room, false);
+    }
+    broadcastRoom(room);
+  }, 4_500);
+}
+
 function handleMessage(ws: WebSocket, raw: unknown): void {
   const meta = socketMeta.get(ws);
   if (!meta) return;
@@ -960,105 +1151,35 @@ function handleMessage(ws: WebSocket, raw: unknown): void {
 
   if (msg.type === 'room:create') {
     detachSocketFromRoom(ws, true);
-    const code = generateRoomCode();
-    const memberId = `p-${crypto.randomUUID().slice(0, 8)}`;
-    const sessionToken = crypto.randomBytes(24).toString('hex');
-    const name = sanitizeName(msg.playerName, 'Host');
-    const settings = sanitizeSettings(
-      {
-        mode: 'cities',
-        startingBudget: STARTING_BUDGET,
-        citiesPerPlayer: CITIES_PER_PLAYER,
-      },
-      msg.settings
-    );
-
-    const host: InternalMember = {
-      id: memberId,
-      name,
-      color: PLAYER_COLORS[0],
-      sessionToken,
-      seatIndex: 0,
-      connected: true,
-      socket: ws,
-      disconnectedAt: null,
-    };
-
-    const room: RoomRecord = {
-      code,
-      status: 'LOBBY',
-      hostId: memberId,
-      members: [host],
-      settings,
-      gameState: null,
-      autoAwardSync: null,
-      revealSync: null,
-      soundSeq: 0,
-      lastSoundEvent: null,
-      upcomingTeaserNames: [],
-      timers: new Set(),
-      phaseToken: 0,
-      hostTransferTimer: null,
-      lastActivityAt: Date.now(),
-    };
-
-    rooms.set(code, room);
-    meta.roomCode = code;
-    meta.memberId = memberId;
-
+    const { room, host } = createRoomRecord(msg.playerName, msg.settings, ws);
+    meta.roomCode = room.code;
+    meta.memberId = host.id;
     sendJson(ws, {
       type: 'room:joined',
-      roomCode: code,
-      playerId: memberId,
-      sessionToken,
+      roomCode: room.code,
+      playerId: host.id,
+      sessionToken: host.sessionToken,
       snapshot: buildSnapshot(room),
     });
     return;
   }
 
   if (msg.type === 'room:join') {
-    const code = normalizeRoomCode(msg.roomCode);
-    const room = rooms.get(code);
-    if (!room) {
-      emitError(ws, 'ROOM_NOT_FOUND', 'Room code not found.');
-      return;
-    }
-    if (room.status !== 'LOBBY') {
-      emitError(ws, 'GAME_IN_PROGRESS', 'This auction has already started.');
-      return;
-    }
-    if (room.members.length >= MAX_PLAYERS) {
-      emitError(ws, 'ROOM_FULL', 'This room already has 8 players.');
-      return;
-    }
-
     detachSocketFromRoom(ws, true);
-    const memberId = `p-${crypto.randomUUID().slice(0, 8)}`;
-    const sessionToken = crypto.randomBytes(24).toString('hex');
-    const seatIndex = room.members.reduce((max, m) => Math.max(max, m.seatIndex), -1) + 1;
-    const member: InternalMember = {
-      id: memberId,
-      name: sanitizeName(msg.playerName, `Player ${room.members.length + 1}`),
-      color: pickAvailableColor(room.members),
-      sessionToken,
-      seatIndex,
-      connected: true,
-      socket: ws,
-      disconnectedAt: null,
-    };
-
-    room.members.push(member);
-    meta.roomCode = code;
-    meta.memberId = memberId;
-
+    const res = joinRoomRecord(msg.roomCode, msg.playerName, ws);
+    if (!res.ok) {
+      emitError(ws, res.code, res.message);
+      return;
+    }
+    meta.roomCode = res.room.code;
+    meta.memberId = res.member.id;
     sendJson(ws, {
       type: 'room:joined',
-      roomCode: code,
-      playerId: memberId,
-      sessionToken,
-      snapshot: buildSnapshot(room),
+      roomCode: res.room.code,
+      playerId: res.member.id,
+      sessionToken: res.member.sessionToken,
+      snapshot: buildSnapshot(res.room),
     });
-    broadcastRoom(room);
     return;
   }
 
@@ -1120,13 +1241,31 @@ function handleMessage(ws: WebSocket, raw: unknown): void {
     emitError(ws, 'NOT_IN_ROOM', 'You are no longer in this room.');
     return;
   }
+  executeRoomCommand(
+    room,
+    caller,
+    msg,
+    (code, message) => emitError(ws, code, message),
+    () => {
+      detachSocketFromRoom(ws, true);
+      sendJson(ws, { type: 'room:left' });
+    }
+  );
+}
+
+function executeRoomCommand(
+  room: RoomRecord,
+  caller: InternalMember,
+  msg: ClientMessage,
+  onError: (code: string, message: string) => void,
+  onLeaveSelf: () => void
+): void {
   const isHost = caller.id === room.hostId;
   room.lastActivityAt = Date.now();
 
   switch (msg.type) {
     case 'room:leave': {
-      detachSocketFromRoom(ws, true);
-      sendJson(ws, { type: 'room:left' });
+      onLeaveSelf();
       return;
     }
 
@@ -1136,6 +1275,10 @@ function handleMessage(ws: WebSocket, raw: unknown): void {
       const idx = room.members.findIndex((m) => m.id === msg.targetPlayerId);
       if (idx === -1) return;
       const [removed] = room.members.splice(idx, 1);
+      if (removed.disconnectTimer) {
+        clearTimeout(removed.disconnectTimer);
+        removed.disconnectTimer = null;
+      }
       if (removed.socket) {
         const removedMeta = socketMeta.get(removed.socket);
         if (removedMeta) {
@@ -1143,6 +1286,17 @@ function handleMessage(ws: WebSocket, raw: unknown): void {
           removedMeta.memberId = null;
         }
         sendJson(removed.socket, { type: 'room:left', reason: 'Removed by host.' });
+      }
+      for (const client of [...room.sseClients]) {
+        if (client.memberId === removed.id) {
+          sendSse(client.res, { type: 'room:left', reason: 'Removed by host.' });
+          room.sseClients.delete(client);
+          try {
+            client.res.end();
+          } catch {
+            // ignore
+          }
+        }
       }
       broadcastRoom(room);
       return;
@@ -1158,7 +1312,7 @@ function handleMessage(ws: WebSocket, raw: unknown): void {
     case 'room:start': {
       if (!isHost || room.status !== 'LOBBY') return;
       if (room.members.length < MIN_PLAYERS) {
-        emitError(ws, 'NEED_PLAYERS', `Need at least ${MIN_PLAYERS} players to start.`);
+        onError('NEED_PLAYERS', `Need at least ${MIN_PLAYERS} players to start.`);
         return;
       }
       startNewMatchInRoom(room, false);
@@ -1208,7 +1362,7 @@ function handleMessage(ws: WebSocket, raw: unknown): void {
       const prev = room.gameState;
       if (!prev || prev.phase !== 'BIDDING' || !prev.currentCity) return;
       if (prev.activePlayerId !== caller.id) {
-        emitError(ws, 'NOT_YOUR_TURN', 'Wait for your turn to bid.');
+        onError('NOT_YOUR_TURN', 'Wait for your turn to bid.');
         return;
       }
       const bidder = prev.players.find((p) => p.id === caller.id);
@@ -1216,7 +1370,7 @@ function handleMessage(ws: WebSocket, raw: unknown): void {
 
       const check = validateBidAmount(bidder, msg.amount, prev.currentBid);
       if (!check.valid) {
-        emitError(ws, 'INVALID_BID', check.reason ?? 'Invalid bid amount.');
+        onError('INVALID_BID', check.reason ?? 'Invalid bid amount.');
         return;
       }
 
@@ -1288,7 +1442,7 @@ function handleMessage(ws: WebSocket, raw: unknown): void {
       const prev = room.gameState;
       if (!prev || prev.phase !== 'BIDDING' || !prev.currentCity) return;
       if (prev.activePlayerId !== caller.id) {
-        emitError(ws, 'NOT_YOUR_TURN', 'Wait for your turn to pass.');
+        onError('NOT_YOUR_TURN', 'Wait for your turn to pass.');
         return;
       }
       const passer = prev.players.find((p) => p.id === caller.id);
@@ -1510,13 +1664,211 @@ function handleMessage(ws: WebSocket, raw: unknown): void {
   }
 }
 
+function getBearerToken(req: express.Request): string {
+  const auth = req.headers.authorization;
+  if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
+    return auth.slice(7).trim();
+  }
+  return '';
+}
+
+function authenticateHttpMember(
+  req: express.Request,
+  roomCodeRaw: unknown,
+  playerIdRaw: unknown
+): { ok: true; room: RoomRecord; member: InternalMember } | { ok: false; status: number; code: string; message: string } {
+  const code = normalizeRoomCode(roomCodeRaw);
+  const room = rooms.get(code);
+  if (!room) return { ok: false, status: 404, code: 'ROOM_NOT_FOUND', message: 'Room code not found.' };
+  const playerId = typeof playerIdRaw === 'string' ? playerIdRaw : '';
+  const token = getBearerToken(req);
+  if (!playerId || !token) {
+    return { ok: false, status: 401, code: 'SESSION_INVALID', message: 'Missing session credentials.' };
+  }
+  const member = room.members.find((m) => m.id === playerId);
+  if (!member || !safeTokenEquals(member.sessionToken, token)) {
+    return { ok: false, status: 401, code: 'SESSION_INVALID', message: 'Could not verify your seat.' };
+  }
+  return { ok: true, room, member };
+}
+
 async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
 
+  const ipRateBuckets = new Map<string, { windowStart: number; count: number }>();
+  app.use('/api/rooms', (req, res, next) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    let bucket = ipRateBuckets.get(ip);
+    if (!bucket || now - bucket.windowStart > 1000) {
+      bucket = { windowStart: now, count: 0 };
+      ipRateBuckets.set(ip, bucket);
+    }
+    bucket.count += 1;
+    if (bucket.count > 60) {
+      res.status(429).json({ ok: false, code: 'RATE_LIMIT', message: 'Too many requests.' });
+      return;
+    }
+    next();
+  });
+
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, rooms: rooms.size });
+  });
+
+  app.post('/api/rooms/create', (req, res) => {
+    const body = (req.body ?? {}) as { playerName?: unknown; settings?: Partial<RoomSettings> };
+    const { room, host } = createRoomRecord(body.playerName, body.settings, null);
+    res.json({
+      ok: true,
+      roomCode: room.code,
+      playerId: host.id,
+      sessionToken: host.sessionToken,
+      snapshot: buildSnapshot(room),
+    });
+  });
+
+  app.post('/api/rooms/join', (req, res) => {
+    const body = (req.body ?? {}) as { roomCode?: unknown; playerName?: unknown };
+    const joined = joinRoomRecord(body.roomCode, body.playerName, null);
+    if (!joined.ok) {
+      res.status(joined.code === 'ROOM_NOT_FOUND' ? 404 : 409).json({
+        ok: false,
+        code: joined.code,
+        message: joined.message,
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      roomCode: joined.room.code,
+      playerId: joined.member.id,
+      sessionToken: joined.member.sessionToken,
+      snapshot: buildSnapshot(joined.room),
+    });
+  });
+
+  app.post('/api/rooms/rejoin', (req, res) => {
+    const body = (req.body ?? {}) as { roomCode?: unknown; playerId?: unknown; sessionToken?: unknown };
+    const code = normalizeRoomCode(body.roomCode);
+    const room = rooms.get(code);
+    if (!room || typeof body.playerId !== 'string' || typeof body.sessionToken !== 'string') {
+      res.status(404).json({ ok: false, code: 'SESSION_EXPIRED', message: 'Previous room is no longer available.' });
+      return;
+    }
+    const member = room.members.find((m) => m.id === body.playerId);
+    if (!member || !safeTokenEquals(member.sessionToken, body.sessionToken)) {
+      res.status(401).json({ ok: false, code: 'SESSION_INVALID', message: 'Could not restore your seat.' });
+      return;
+    }
+    markMemberConnected(room, member);
+    res.json({
+      ok: true,
+      roomCode: room.code,
+      playerId: member.id,
+      sessionToken: member.sessionToken,
+      snapshot: buildSnapshot(room),
+    });
+  });
+
+  app.post('/api/rooms/action', (req, res) => {
+    const body = (req.body ?? {}) as { roomCode?: unknown; playerId?: unknown; message?: ClientMessage };
+    const auth = authenticateHttpMember(req, body.roomCode, body.playerId);
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+    const msg = body.message;
+    if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') {
+      res.status(400).json({ ok: false, code: 'BAD_ACTION', message: 'Invalid action payload.' });
+      return;
+    }
+    markMemberConnected(auth.room, auth.member);
+
+    let errPayload: { code: string; message: string } | null = null;
+    let didLeave = false;
+    executeRoomCommand(
+      auth.room,
+      auth.member,
+      msg,
+      (code, message) => {
+        errPayload = { code, message };
+      },
+      () => {
+        didLeave = true;
+        removeMemberFromRoomExplicit(auth.room, auth.member.id);
+      }
+    );
+
+    if (errPayload) {
+      res.status(400).json({ ok: false, ...(errPayload as { code: string; message: string }) });
+      return;
+    }
+    if (didLeave) {
+      res.json({ ok: true, left: true });
+      return;
+    }
+    res.json({ ok: true, snapshot: buildSnapshot(auth.room) });
+  });
+
+  app.get('/api/rooms/:code/state', (req, res) => {
+    const playerId = req.headers['x-player-id'];
+    const auth = authenticateHttpMember(req, req.params.code, playerId);
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+    markMemberConnected(auth.room, auth.member);
+    const since = Number(req.query.since);
+    if (Number.isFinite(since) && since === auth.room.rev) {
+      res.json({ ok: true, unchanged: true, rev: auth.room.rev });
+      return;
+    }
+    res.json({ ok: true, snapshot: buildSnapshot(auth.room) });
+  });
+
+  app.get('/api/rooms/:code/stream', (req, res) => {
+    const playerId = req.headers['x-player-id'];
+    const auth = authenticateHttpMember(req, req.params.code, playerId);
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const { room, member } = auth;
+    const entry = { memberId: member.id, res };
+    room.sseClients.add(entry);
+    member.sseCount += 1;
+    markMemberConnected(room, member);
+
+    res.write(': connected\n\n');
+    sendSse(res, { type: 'room:state', snapshot: buildSnapshot(room) });
+
+    const keepAlive = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(keepAlive);
+      }
+    }, 15_000);
+
+    const cleanup = () => {
+      clearInterval(keepAlive);
+      if (!room.sseClients.delete(entry)) return;
+      member.sseCount = Math.max(0, member.sseCount - 1);
+      scheduleMemberOffline(room, member);
+    };
+
+    req.on('close', cleanup);
+    res.on('close', cleanup);
   });
 
   if (!isProduction) {
