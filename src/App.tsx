@@ -6,9 +6,14 @@ import { AuctionStage } from './components/AuctionStage';
 import { RevealCeremony } from './components/RevealCeremony';
 import { ResultsView } from './components/ResultsView';
 import { RulesModal } from './components/RulesModal';
+import { SpaceGlobeScene } from './components/SpaceGlobeScene';
+import { StarCursorTracer } from './components/StarCursorTracer';
+import { LogoSplash } from './components/MeridianLogo';
+import { GlassPanel, JellyButton, LiquidGlassDefs } from './components/LiquidGlass';
 import {
   AuctionGameState,
   CITIES_PER_PLAYER,
+  GameMode,
   MIN_BID,
   MIN_INCREMENT,
   Player,
@@ -26,12 +31,17 @@ import { audio } from './utils/sound';
 const INITIAL_NAMES = ['Aarav', 'Maya', 'Julian', 'Sora'];
 
 export default function App() {
+  const [showSplash, setShowSplash] = useState(true);
+  const [mode, setMode] = useState<GameMode>('cities');
   const [savedNames, setSavedNames] = useState<string[]>(INITIAL_NAMES);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
+  const [pulseKey, setPulseKey] = useState(0);
+
   const [state, setState] = useState<AuctionGameState>(() => ({
-    ...createNewGameState(INITIAL_NAMES, true),
+    ...createNewGameState(INITIAL_NAMES, 'cities', true, true),
     phase: 'SETUP',
   }));
 
@@ -39,7 +49,12 @@ export default function App() {
     audio.setEnabled(soundEnabled);
   }, [soundEnabled]);
 
-  // Close a lot as SOLD to winnerId at finalPrice
+  useEffect(() => {
+    audio.setVoiceEnabled(voiceEnabled);
+  }, [voiceEnabled]);
+
+  const bumpPulse = () => setPulseKey((k) => k + 1);
+
   const closeLotAsSold = useCallback(
     (
       prev: AuctionGameState,
@@ -71,7 +86,8 @@ export default function App() {
           : p
       );
 
-      audio.playSold();
+      audio.playSold(winner.name, finalPrice, city.name);
+      bumpPulse();
 
       return {
         ...prev,
@@ -97,25 +113,25 @@ export default function App() {
     []
   );
 
-  // Start a brand-new game from Setup
   const handleStartGame = useCallback(
-    (names: string[]) => {
+    (names: string[], selectedMode: GameMode) => {
       setSavedNames(names);
-      const next = createNewGameState(names, soundEnabled);
+      setMode(selectedMode);
+      const next = createNewGameState(names, selectedMode, soundEnabled, voiceEnabled);
       setState(next);
       audio.playReveal();
+      bumpPulse();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [soundEnabled]
+    [soundEnabled, voiceEnabled]
   );
 
-  // Trigger start from the top bar when on Setup
   const handleStartFromHeader = () => {
     const form = document.getElementById('setup-form') as HTMLFormElement | null;
     if (form) {
       form.requestSubmit();
     } else {
-      handleStartGame(savedNames);
+      handleStartGame(savedNames, mode);
     }
   };
 
@@ -127,6 +143,13 @@ export default function App() {
   const handleRevealComplete = useCallback(() => {
     setState((prev) => (prev.phase === 'REVEALING' ? { ...prev, phase: 'BIDDING' } : prev));
   }, []);
+
+  const handleForceHammerSold = useCallback(() => {
+    setState((prev) => {
+      if (prev.phase !== 'BIDDING' || !prev.highestBidderId) return prev;
+      return closeLotAsSold(prev, prev.highestBidderId, prev.currentBid, prev.bidHistory);
+    });
+  }, [closeLotAsSold]);
 
   const handlePlaceBid = useCallback(
     (amount: number) => {
@@ -155,7 +178,6 @@ export default function App() {
         let searchFrom = bidder.id;
         let nextActive: string | null = null;
 
-        // Auto-skip players who cannot afford amount + MIN_INCREMENT so the auction stays crisp
         for (let guard = 0; guard < prev.players.length; guard++) {
           const candidateId = getNextEligiblePlayerId(
             prev.players,
@@ -190,6 +212,7 @@ export default function App() {
 
         const bidCount = nextHistory.filter((b) => b.type === 'bid').length;
         audio.playBid(bidCount);
+        bumpPulse();
 
         return {
           ...prev,
@@ -225,7 +248,6 @@ export default function App() {
         { playerId: passer.id, playerName: passer.name, amount: 0, type: 'pass' },
       ];
 
-      // If someone holds the high bid, check if anyone else remains active
       if (prev.highestBidderId) {
         const nextActive = getNextEligiblePlayerId(
           prev.players,
@@ -246,7 +268,6 @@ export default function App() {
         };
       }
 
-      // No bids placed yet: check if anyone left can act
       const nextActive = getNextEligiblePlayerId(
         prev.players,
         passer.id,
@@ -301,7 +322,6 @@ export default function App() {
     });
   }, []);
 
-  // Helper to transition from completed lot or auto-award into next lot / auto-award / finale
   const advanceAfterResolution = useCallback(
     (
       prev: AuctionGameState,
@@ -314,7 +334,6 @@ export default function App() {
     ): AuctionGameState => {
       const eligible = getEligiblePlayers(players, prev.citiesPerPlayer);
 
-      // Everyone reached 6 cities!
       if (eligible.length === 0) {
         audio.playScoreReveal(true);
         return {
@@ -330,7 +349,6 @@ export default function App() {
         };
       }
 
-      // Only 1 eligible player remains -> receives all remaining cities free!
       if (eligible.length === 1) {
         const sole = eligible[0];
         const needed = prev.citiesPerPlayer - sole.cities.length;
@@ -358,10 +376,8 @@ export default function App() {
         };
       }
 
-      // Edge case: all remaining eligible players have < $10 (cannot legally open bidding)
       const anyoneCanOpen = eligible.some((p) => p.balance >= MIN_BID);
       if (!anyoneCanOpen) {
-        // Assign 1 free city to the eligible player with fewest cities (fair rotation)
         const target = [...eligible].sort((a, b) => a.cities.length - b.cities.length)[0];
         const collected = collectCitiesForAutoAward(1, null, deck, reserveDeck);
         audio.playReveal();
@@ -387,7 +403,6 @@ export default function App() {
         };
       }
 
-      // Normal draw for next auction lot
       const drawn = drawNextCity(deck, reserveDeck);
       if (!drawn.city) {
         return {
@@ -404,6 +419,7 @@ export default function App() {
       const openingPlayerId = getOpeningPlayerId(players, preferredOpener, prev.citiesPerPlayer);
 
       audio.playReveal();
+      bumpPulse();
 
       return {
         ...prev,
@@ -489,6 +505,7 @@ export default function App() {
   }, []);
 
   const handleRevealCityIds = useCallback((ids: string[]) => {
+    bumpPulse();
     setState((prev) => ({ ...prev, revealedCityIds: ids }));
   }, []);
 
@@ -500,10 +517,10 @@ export default function App() {
 
   const handleRequestRestart = () => {
     if (state.phase === 'SETUP' || state.phase === 'RESULTS') {
-      setState((prev) => ({
-        ...createNewGameState(savedNames, soundEnabled),
+      setState({
+        ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled),
         phase: 'SETUP',
-      }));
+      });
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -513,120 +530,155 @@ export default function App() {
   const handleConfirmRestart = () => {
     setConfirmRestartOpen(false);
     setState({
-      ...createNewGameState(savedNames, soundEnabled),
+      ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled),
       phase: 'SETUP',
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handlePlayAgainSamePlayers = () => {
-    handleStartGame(state.players.map((p) => p.name));
+    handleStartGame(
+      state.players.map((p) => p.name),
+      state.mode
+    );
   };
+
+  const activeMode = state.phase === 'SETUP' ? mode : state.mode;
+  const sceneVariant =
+    state.phase === 'SETUP'
+      ? 'hero'
+      : state.phase === 'RESULTS' || state.phase === 'REVEAL_CEREMONY'
+        ? 'results'
+        : 'stage';
 
   const lotProgressText =
     state.phase === 'REVEAL_CEREMONY'
-      ? 'Score Reveal Ceremony'
+      ? `${activeMode === 'countries' ? 'Countries' : 'Cities'} · Reveal Ceremony`
       : state.phase === 'RESULTS'
-        ? 'Final Results'
-        : `${state.soldCount} / ${state.totalTargetLots} Sold · Lot ${state.lotNumber} · ${CITIES_PER_PLAYER} per team`;
+        ? `${activeMode === 'countries' ? 'Countries' : 'Cities'} · Final Results`
+        : `${activeMode === 'countries' ? 'Countries' : 'Cities'} · ${state.soldCount}/${state.totalTargetLots} Sold · Lot ${state.lotNumber} · ${CITIES_PER_PLAYER} each`;
 
   return (
-    <div className="min-h-screen bg-[#090C11] text-[#F5F2EB] flex flex-col">
-      <TopBar
-        phase={state.phase}
-        soundEnabled={soundEnabled}
-        onToggleSound={() => setSoundEnabled((v) => !v)}
-        onOpenRules={() => setRulesOpen(true)}
-        onRequestRestart={handleRequestRestart}
-        lotProgressText={lotProgressText}
-        onStartFromHeader={handleStartFromHeader}
-        onScrollToSection={handleScrollToSection}
-      />
+    <div className="relative min-h-screen bg-black text-[#F5F2EB] flex flex-col">
+      {/* Hidden SVG refraction filter definitions for Liquid Glass optics */}
+      <LiquidGlassDefs />
 
-      <main className="flex-1">
-        {state.phase === 'SETUP' && (
-          <SetupView initialNames={savedNames} onStart={handleStartGame} />
-        )}
+      {/* Pitch-Black 3D Three.js Meridian Globe & Twinkling Starfield */}
+      <SpaceGlobeScene pulseKey={pulseKey} mode={activeMode} variant={sceneVariant} />
 
-        {(state.phase === 'REVEALING' ||
-          state.phase === 'BIDDING' ||
-          state.phase === 'SOLD_BANNER' ||
-          state.phase === 'UNSOLD_BANNER' ||
-          state.phase === 'AUTO_AWARD') && (
-          <AuctionStage
-            state={state}
-            onPlaceBid={handlePlaceBid}
-            onPass={handlePass}
-            onUndo={handleUndo}
-            onRevealComplete={handleRevealComplete}
-            onNextLot={handleNextLot}
-            onConfirmAutoAward={handleConfirmAutoAward}
-            onStartRevealCeremony={handleStartRevealCeremony}
-          />
-        )}
+      {/* Twinkling Starlight Cursor Tracer */}
+      <StarCursorTracer mode={activeMode} />
 
-        {state.phase === 'REVEAL_CEREMONY' && (
-          <RevealCeremony
-            players={state.players}
-            citiesPerPlayer={state.citiesPerPlayer}
-            revealedCityIds={state.revealedCityIds}
-            onRevealCityIds={handleRevealCityIds}
-            onFinishToResults={handleFinishToResults}
-          />
-        )}
+      {/* Animated Meridian Logo Splash Intro */}
+      {showSplash && <LogoSplash onDone={() => setShowSplash(false)} />}
 
-        {state.phase === 'RESULTS' && (
-          <ResultsView
-            state={state}
-            onPlayAgain={handlePlayAgainSamePlayers}
-            onEditSetup={handleConfirmRestart}
-          />
-        )}
-      </main>
+      {/* Foreground App Shell */}
+      <div className="relative z-10 flex min-h-screen flex-col">
+        <TopBar
+          phase={state.phase}
+          mode={activeMode}
+          soundEnabled={soundEnabled}
+          voiceEnabled={voiceEnabled}
+          onToggleSound={() => setSoundEnabled((v) => !v)}
+          onToggleVoice={() => setVoiceEnabled((v) => !v)}
+          onOpenRules={() => setRulesOpen(true)}
+          onRequestRestart={handleRequestRestart}
+          lotProgressText={lotProgressText}
+          onStartFromHeader={handleStartFromHeader}
+          onScrollToSection={handleScrollToSection}
+        />
+
+        <main className="flex-1">
+          {state.phase === 'SETUP' && (
+            <SetupView
+              mode={mode}
+              onModeChange={setMode}
+              initialNames={savedNames}
+              onStart={handleStartGame}
+            />
+          )}
+
+          {(state.phase === 'REVEALING' ||
+            state.phase === 'BIDDING' ||
+            state.phase === 'SOLD_BANNER' ||
+            state.phase === 'UNSOLD_BANNER' ||
+            state.phase === 'AUTO_AWARD') && (
+            <AuctionStage
+              state={state}
+              onPlaceBid={handlePlaceBid}
+              onPass={handlePass}
+              onUndo={handleUndo}
+              onRevealComplete={handleRevealComplete}
+              onNextLot={handleNextLot}
+              onConfirmAutoAward={handleConfirmAutoAward}
+              onForceHammerSold={handleForceHammerSold}
+              onStartRevealCeremony={handleStartRevealCeremony}
+            />
+          )}
+
+          {state.phase === 'REVEAL_CEREMONY' && (
+            <RevealCeremony
+              mode={state.mode}
+              players={state.players}
+              citiesPerPlayer={state.citiesPerPlayer}
+              revealedCityIds={state.revealedCityIds}
+              onRevealCityIds={handleRevealCityIds}
+              onFinishToResults={handleFinishToResults}
+            />
+          )}
+
+          {state.phase === 'RESULTS' && (
+            <ResultsView
+              state={state}
+              onPlayAgain={handlePlayAgainSamePlayers}
+              onEditSetup={handleConfirmRestart}
+            />
+          )}
+        </main>
+      </div>
 
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
 
-      {/* Custom Restart Confirmation Modal (no window.confirm) */}
+      {/* Custom Restart Confirmation Modal */}
       <AnimatePresence>
         {confirmRestartOpen && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#090C11]/85 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4"
             onClick={() => setConfirmRestartOpen(false)}
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 8 }}
-              transition={{ duration: 0.18 }}
+              exit={{ opacity: 0, scale: 0.94, y: 8 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 26 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md rounded-xl bg-[#11161F] p-6 hairline-border shadow-2xl"
+              className="w-full max-w-md"
             >
-              <h3 className="font-display text-xl font-semibold text-[#F5F2EB]">
-                Leave current auction?
-              </h3>
-              <p className="mt-2 text-sm text-[#98A2B3]">
-                Your current bids and acquired cities will be cleared and you’ll return to table
-                setup.
-              </p>
-              <div className="mt-6 flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setConfirmRestartOpen(false)}
-                  className="rounded-md px-4 py-2 text-sm font-medium text-[#C7CDD8] hover:bg-[#F5F2EB]/6 transition-colors"
-                >
-                  Keep Playing
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmRestart}
-                  className="rounded-md bg-[#C9534F] px-4 py-2 text-sm font-semibold text-[#F5F2EB] hover:bg-[#D86561] transition-colors"
-                >
-                  Start Fresh
-                </button>
-              </div>
+              <GlassPanel className="p-6">
+                <h3 className="font-display text-xl font-semibold text-white">
+                  Leave current auction?
+                </h3>
+                <p className="mt-2 text-sm text-[#98A2B3]">
+                  Your current bids and acquired{' '}
+                  {state.mode === 'countries' ? 'countries' : 'cities'} will be cleared and you’ll
+                  return to table setup.
+                </p>
+                <div className="mt-6 flex items-center justify-end gap-3">
+                  <JellyButton
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setConfirmRestartOpen(false)}
+                  >
+                    Keep Playing
+                  </JellyButton>
+                  <JellyButton variant="danger" size="sm" onClick={handleConfirmRestart}>
+                    Start Fresh
+                  </JellyButton>
+                </div>
+              </GlassPanel>
             </motion.div>
           </motion.div>
         )}

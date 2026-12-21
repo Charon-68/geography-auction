@@ -1,5 +1,6 @@
 import { CITIES_PART_1 } from './citiesPart1';
 import { CITIES_PART_2 } from './citiesPart2';
+import { getCountryIsoCode } from './countryCodes';
 import type { City, CityTier, RawCityTuple } from '../types/game';
 
 function buildCityDatabase(): City[] {
@@ -22,10 +23,9 @@ function buildCityDatabase(): City[] {
     });
   }
 
-  // Sort by total to assign balanced percentile-based tiers:
   // Top ~25% = high, Middle ~45% = medium, Bottom ~30% = low
   const totalsSorted = [...uniqueRaw].map((x) => x.total).sort((a, b) => a - b);
-  const lowCutoff = totalsSorted[Math.floor(totalsSorted.length * 0.30)] ?? 290;
+  const lowCutoff = totalsSorted[Math.floor(totalsSorted.length * 0.3)] ?? 290;
   const highCutoff = totalsSorted[Math.floor(totalsSorted.length * 0.75)] ?? 370;
 
   return uniqueRaw.map((entry, idx) => {
@@ -48,6 +48,8 @@ function buildCityDatabase(): City[] {
       tier,
       scores,
       total: entry.total,
+      isoCode: getCountryIsoCode(country),
+      kind: 'city',
     };
   });
 }

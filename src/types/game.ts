@@ -1,3 +1,5 @@
+export type GameMode = 'cities' | 'countries';
+
 export type FactorKey =
   | 'economy'
   | 'infrastructure'
@@ -47,6 +49,8 @@ export interface City {
   tier: CityTier;
   scores: [number, number, number, number, number, number, number, number, number, number];
   total: number;
+  isoCode?: string;
+  kind?: 'city' | 'country';
 }
 
 export interface AcquiredCity {
@@ -86,6 +90,8 @@ export interface UnsoldCity {
   isReplacement: boolean;
 }
 
+export type GoingCall = null | 'going-once' | 'going-twice' | 'going-three';
+
 export type GamePhase =
   | 'SETUP'
   | 'REVEALING'
@@ -97,6 +103,7 @@ export type GamePhase =
   | 'RESULTS';
 
 export interface AuctionGameState {
+  mode: GameMode;
   phase: GamePhase;
   players: Player[];
   startingBudget: number;
@@ -137,7 +144,9 @@ export interface AuctionGameState {
   unsoldHistory: UnsoldCity[];
   // Endgame reveal tracking
   revealedCityIds: string[];
+  activeRevealCityId: string | null;
   soundEnabled: boolean;
+  voiceEnabled: boolean;
 }
 
 export interface CityValuation extends AcquiredCity {
@@ -182,13 +191,13 @@ export interface GameAnalytics {
 
 export const PLAYER_COLORS = [
   '#D4AF37', // Champagne Gold
-  '#5A9AD6', // Cerulean Slate
+  '#5AC8FA', // Glacier Cyan
   '#3BA682', // Jade Teal
-  '#D47A57', // Terracotta Copper
-  '#9C7EC4', // Amethyst Dusk
-  '#C9A26B', // Warm Brass
-  '#6AB0B8', // Glacial Teal
-  '#C76D7E', // Dusty Rose
+  '#E07A5F', // Coral Copper
+  '#A78BFA', // Soft Amethyst
+  '#E5C55C', // Warm Brass
+  '#64D2FF', // Sky Ice
+  '#F472B6', // Rose Quartz
 ];
 
 export const STARTING_BUDGET = 1000;

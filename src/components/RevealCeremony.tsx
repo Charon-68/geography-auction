@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Eye, FastForward, Pause, Play } from 'lucide-react';
-import type { Player } from '../types/game';
+import type { GameMode, Player } from '../types/game';
+import { computeGameAnalytics } from '../engine/auction';
+import { CountryFlag } from './CountryFlag';
+import { GlassPanel, JellyButton } from './LiquidGlass';
 import { audio } from '../utils/sound';
 
-const FINALE_IMG = '/src/assets/images/finale_ceremony_backdrop_1797846666611.jpg';
-
 interface RevealCeremonyProps {
+  mode: GameMode;
   players: Player[];
   citiesPerPlayer: number;
   revealedCityIds: string[];
@@ -15,33 +17,70 @@ interface RevealCeremonyProps {
 }
 
 export function RevealCeremony({
+  mode,
   players,
   citiesPerPlayer,
   revealedCityIds,
   onRevealCityIds,
   onFinishToResults,
 }: RevealCeremonyProps) {
-  const [imgError, setImgError] = useState(false);
+  const isCountries = mode === 'countries';
+  const accentHex = isCountries ? '#5AC8FA' : '#D4AF37';
   const [autoPlay, setAutoPlay] = useState(false);
 
-  // Build round-by-round reveal order (slot 0 of each player, then slot 1, etc.)
+  // Pre-calculate fair expected bid values for EVERY acquired lot so each reveal shows ($fairBid)
+  const analytics = useMemo(
+    () => computeGameAnalytics(players, citiesPerPlayer),
+    [players, citiesPerPlayer]
+  );
+
+  const valuationById = useMemo(() => {
+    const map = new Map<string, (typeof analytics.allValuations)[number]>();
+    analytics.allValuations.forEach((v) => map.set(v.city.id, v));
+    return map;
+  }, [analytics.allValuations]);
+
+  // Round-by-round reveal sequence (slot 0 of each player, then slot 1, etc.)
   const revealSequence = useMemo(() => {
-    const seq: { cityId: string; playerName: string; cityName: string; total: number }[] = [];
+    const seq: {
+      cityId: string;
+      playerId: string;
+      playerName: string;
+      playerColor: string;
+      cityName: string;
+      country: string;
+      isoCode?: string;
+      total: number;
+      price: number;
+      fairValue: number;
+      valueGap: number;
+      isFree: boolean;
+    }[] = [];
+
     for (let slot = 0; slot < citiesPerPlayer; slot++) {
       for (const player of players) {
         const ac = player.cities[slot];
         if (ac) {
+          const val = valuationById.get(ac.city.id);
           seq.push({
             cityId: ac.city.id,
+            playerId: player.id,
             playerName: player.name,
+            playerColor: player.color,
             cityName: ac.city.name,
+            country: ac.city.country,
+            isoCode: ac.city.isoCode,
             total: ac.city.total,
+            price: ac.price,
+            fairValue: val?.fairValue ?? 0,
+            valueGap: val?.valueGap ?? 0,
+            isFree: ac.isFreeAutoAward,
           });
         }
       }
     }
     return seq;
-  }, [players, citiesPerPlayer]);
+  }, [players, citiesPerPlayer, valuationById]);
 
   const revealedSet = useMemo(() => new Set(revealedCityIds), [revealedCityIds]);
   const unrevealed = useMemo(
@@ -50,6 +89,9 @@ export function RevealCeremony({
   );
 
   const allRevealed = unrevealed.length === 0;
+  // Explicitly highlight the exact item that WILL BE REVEALED NEXT!
+  const nextToReveal = unrevealed[0] ?? null;
+
   const lastRevealedItem = useMemo(() => {
     if (revealedCityIds.length === 0) return null;
     const lastId = revealedCityIds[revealedCityIds.length - 1];
@@ -57,17 +99,15 @@ export function RevealCeremony({
   }, [revealedCityIds, revealSequence]);
 
   const revealNextOne = () => {
-    if (unrevealed.length === 0) return;
-    const next = unrevealed[0];
-    audio.playScoreReveal(next.total >= 390);
-    onRevealCityIds([...revealedCityIds, next.cityId]);
+    if (!nextToReveal) return;
+    audio.playScoreReveal(nextToReveal.total >= 390);
+    onRevealCityIds([...revealedCityIds, nextToReveal.cityId]);
   };
 
   const revealNextRound = () => {
     if (unrevealed.length === 0) return;
     const batch = unrevealed.slice(0, players.length);
-    const hasBig = batch.some((b) => b.total >= 390);
-    audio.playScoreReveal(hasBig);
+    audio.playScoreReveal(batch.some((b) => b.total >= 390));
     onRevealCityIds([...revealedCityIds, ...batch.map((b) => b.cityId)]);
   };
 
@@ -77,7 +117,6 @@ export function RevealCeremony({
     onRevealCityIds(revealSequence.map((x) => x.cityId));
   };
 
-  // Auto-play timer
   useEffect(() => {
     if (!autoPlay || allRevealed) {
       if (allRevealed && autoPlay) {
@@ -88,12 +127,11 @@ export function RevealCeremony({
     }
     const timer = window.setTimeout(() => {
       revealNextOne();
-    }, 620);
+    }, 950);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoPlay, allRevealed, revealedCityIds]);
 
-  // Live sorted standings based on revealed cities so far
   const liveRows = useMemo(() => {
     return players
       .map((player) => {
@@ -109,108 +147,203 @@ export function RevealCeremony({
 
   const maxLiveScore = Math.max(...liveRows.map((r) => r.revealedScore), 1);
 
+  const spotlightItem = lastRevealedItem ?? nextToReveal;
+
   return (
-    <div className="relative min-h-[calc(100vh-4rem)] overflow-hidden">
-      {/* Dramatic Finale Gala Backdrop */}
-      <div className="pointer-events-none absolute inset-0 z-0">
-        {!imgError ? (
-          <img
-            src={FINALE_IMG}
-            alt="Luxury dark marble gala hall backdrop"
-            referrerPolicy="no-referrer"
-            onError={() => setImgError(true)}
-            className="h-full w-full object-cover object-center opacity-35"
-          />
-        ) : (
-          <div className="h-full w-full bg-gradient-to-b from-[#1A140A] via-[#090C11] to-[#090C11]" />
-        )}
-        <div className="absolute inset-0 bg-gradient-to-b from-[#090C11]/75 via-[#090C11]/88 to-[#090C11]" />
-      </div>
-
-      <div className="relative z-10 mx-auto max-w-[1440px] px-4 py-10 sm:px-6 lg:px-10 lg:py-14">
-        {/* Ceremony Header */}
-        <div className="flex flex-col gap-6 pb-8 hairline-b lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="text-xs font-medium tracking-[0.18em] text-[#D4AF37] uppercase">
-              Final Score Unsealing
-            </p>
-            <h1 className="font-display mt-2 text-4xl sm:text-5xl font-semibold text-[#F5F2EB]">
-              {allRevealed ? 'All Scores Revealed' : 'The Reveal Ceremony'}
-            </h1>
-            <p className="mt-2 text-sm text-[#98A2B3]">
-              {allRevealed
-                ? 'Every portfolio has been scored across all 10 factors. Ready for the official standings.'
-                : lastRevealedItem
-                  ? `Latest unsealed: ${lastRevealedItem.cityName} (${lastRevealedItem.playerName}) — ${lastRevealedItem.total} / 500`
-                  : `All ${revealSequence.length} acquired cities are sealed. Unveil them one by one to crown the champion.`}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {!allRevealed ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setAutoPlay((v) => !v)}
-                  className="inline-flex h-11 items-center gap-2 rounded-md hairline-border bg-[#11161F] px-4 text-sm font-medium text-[#F5F2EB] hover:bg-[#171D28] transition-colors whitespace-nowrap"
-                >
-                  {autoPlay ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                  <span>{autoPlay ? 'Pause' : 'Auto Reveal'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={revealNextOne}
-                  className="inline-flex h-11 items-center gap-2 rounded-md bg-[#D4AF37] px-5 text-sm font-semibold text-[#090C11] hover:bg-[#E5C55C] transition-colors whitespace-nowrap"
-                >
-                  <Eye className="h-4 w-4" />
-                  <span>Reveal Next ({unrevealed.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={revealNextRound}
-                  className="inline-flex h-11 items-center gap-2 rounded-md hairline-border bg-[#11161F] px-4 text-sm font-medium text-[#F5F2EB] hover:bg-[#171D28] transition-colors whitespace-nowrap"
-                >
-                  <span>Reveal Round</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={revealAll}
-                  className="inline-flex h-11 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-[#98A2B3] hover:text-[#F5F2EB] transition-colors whitespace-nowrap"
-                >
-                  <FastForward className="h-3.5 w-3.5" />
-                  <span>Reveal All</span>
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={onFinishToResults}
-                className="inline-flex h-12 items-center gap-2 rounded-md bg-[#D4AF37] px-6 text-sm font-semibold text-[#090C11] hover:bg-[#E5C55C] transition-colors whitespace-nowrap"
-              >
-                <span>View Full Results & Charts</span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            )}
-          </div>
+    <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-10 lg:py-12">
+      {/* Ceremony Header */}
+      <div className="flex flex-col gap-6 pb-8 hairline-b lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <p
+            className="text-xs font-medium tracking-[0.18em] uppercase"
+            style={{ color: accentHex }}
+          >
+            {isCountries ? 'Sovereign Value Reveal' : 'Final Score Unsealing'}
+          </p>
+          <h1 className="font-display mt-2 text-4xl sm:text-5xl font-semibold text-white">
+            {allRevealed ? 'All Values Unsealed' : 'The Reveal Ceremony'}
+          </h1>
+          <p className="mt-2 text-sm text-[#C7CDD8]">
+            Each value displays its pre-calculated expected fair bid in brackets{' '}
+            <span className="font-mono-tabular" style={{ color: accentHex }}>
+              ($est.)
+            </span>{' '}
+            right next to what was actually spent.
+          </p>
         </div>
 
-        {/* Live Leaderboard Progress Bars */}
-        <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {liveRows.map((row, rankIdx) => {
-            const pct = Math.min(100, (row.revealedScore / Math.max(maxLiveScore, 1)) * 100);
-            const isLeader = rankIdx === 0 && revealedCityIds.length > 0;
-            return (
-              <motion.div
-                layout
-                key={row.player.id}
-                transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                className={`rounded-xl bg-[#11161F]/92 p-5 sm:p-6 ${
-                  isLeader ? 'border border-[#D4AF37]/80' : 'hairline-border'
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {!allRevealed ? (
+            <>
+              <JellyButton
+                variant="glass"
+                size="md"
+                onClick={() => setAutoPlay((v) => !v)}
+              >
+                {autoPlay ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                <span>{autoPlay ? 'Pause' : 'Auto Reveal'}</span>
+              </JellyButton>
+              <JellyButton
+                variant={isCountries ? 'cyan' : 'primary'}
+                size="md"
+                onClick={revealNextOne}
+              >
+                <Eye className="h-4 w-4" />
+                <span>
+                  Reveal {nextToReveal?.cityName ?? 'Next'} ({unrevealed.length})
+                </span>
+              </JellyButton>
+              <JellyButton variant="glass" size="md" onClick={revealNextRound}>
+                Reveal Round
+              </JellyButton>
+              <JellyButton variant="ghost" size="sm" onClick={revealAll}>
+                <FastForward className="h-3.5 w-3.5" />
+                <span>Skip All</span>
+              </JellyButton>
+            </>
+          ) : (
+            <JellyButton
+              variant={isCountries ? 'cyan' : 'primary'}
+              size="lg"
+              onClick={onFinishToResults}
+            >
+              <span>View Full Standings & Charts</span>
+              <ArrowRight className="h-4 w-4" />
+            </JellyButton>
+          )}
+        </div>
+      </div>
+
+      {/* Dedicated Spotlight Banner: Highlights either Next Up or Just Revealed with Flag + ($FairBid) vs Paid */}
+      {spotlightItem && (
+        <GlassPanel
+          accent={isCountries ? 'cyan' : 'gold'}
+          className={`mt-7 p-6 sm:p-8 ${
+            lastRevealedItem
+              ? isCountries
+                ? 'reveal-spotlight-ring-cyan'
+                : 'reveal-spotlight-ring'
+              : ''
+          }`}
+        >
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={spotlightItem.cityId}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 0.28 }}
+              exit={{ opacity: 0 }}
+              className="pointer-events-none absolute inset-0 overflow-hidden"
+              aria-hidden="true"
+            >
+              <CountryFlag
+                country={spotlightItem.country}
+                isoCode={spotlightItem.isoCode}
+                className="h-full w-full object-cover scale-105"
+                preserveAspectRatio="xMidYMid slice"
+              />
+            </motion.div>
+          </AnimatePresence>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#05070C]/92 via-[#05070C]/78 to-[#05070C]/88"
+          />
+
+          <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-4 min-w-0">
+              <CountryFlag
+                country={spotlightItem.country}
+                isoCode={spotlightItem.isoCode}
+                className="h-10 w-14 rounded-md border border-white/25 shadow-lg shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-medium uppercase tracking-[0.16em]" style={{ color: accentHex }}>
+                  {lastRevealedItem ? 'Just Revealed' : 'Next Up on Spotlight'} · {spotlightItem.playerName}
+                </div>
+                <div className="font-display mt-1 text-2xl sm:text-4xl font-semibold text-white truncate">
+                  {spotlightItem.cityName}
+                </div>
+                {!isCountries && (
+                  <div className="text-sm text-[#C7CDD8]">{spotlightItem.country}</div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2 shrink-0 sm:text-right">
+              {lastRevealedItem ? (
+                <>
+                  <div>
+                    <div className="text-xs text-[#98A2B3]">Score (Expected Bid)</div>
+                    <div className="mt-1 font-mono-tabular flex items-baseline gap-2 sm:justify-end">
+                      <span className="text-3xl sm:text-4xl font-semibold text-white">
+                        {lastRevealedItem.total}
+                      </span>
+                      <span className="text-lg font-medium" style={{ color: accentHex }}>
+                        (${lastRevealedItem.fairValue})
+                      </span>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-[#98A2B3]">Actual Paid</div>
+                    <div className="mt-1 font-mono-tabular text-xl font-semibold text-[#F5F2EB]">
+                      {lastRevealedItem.isFree ? '$0 Free' : `$${lastRevealedItem.price}`}
+                    </div>
+                    <div
+                      className={`font-mono-tabular text-xs font-medium ${
+                        lastRevealedItem.valueGap > 0
+                          ? 'text-[#3BA682]'
+                          : lastRevealedItem.valueGap < 0
+                            ? 'text-[#F29C99]'
+                            : 'text-[#98A2B3]'
+                      }`}
+                    >
+                      {lastRevealedItem.valueGap >= 0
+                        ? `+$${lastRevealedItem.valueGap} steal`
+                        : `-$${Math.abs(lastRevealedItem.valueGap)} overpay`}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <div className="text-xs text-[#98A2B3]">Actual Paid</div>
+                  <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
+                    {spotlightItem.isFree ? '$0 Free' : `$${spotlightItem.price}`}
+                  </div>
+                  <div className="text-xs text-[#98A2B3]">Value & fair bid sealed</div>
+                </div>
+              )}
+            </div>
+          </div>
+        </GlassPanel>
+      )}
+
+      {/* Live Leaderboard with Highlighted Next-To-Reveal Tile */}
+      <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-2">
+        {liveRows.map((row, rankIdx) => {
+          const pct = Math.min(100, (row.revealedScore / Math.max(maxLiveScore, 1)) * 100);
+          const isLeader = rankIdx === 0 && revealedCityIds.length > 0;
+          const holdsNextReveal = nextToReveal?.playerId === row.player.id;
+
+          return (
+            <motion.div
+              layout
+              key={row.player.id}
+              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+            >
+              <GlassPanel
+                accent={holdsNextReveal ? (isCountries ? 'cyan' : 'gold') : 'neutral'}
+                className={`p-5 sm:p-6 ${
+                  holdsNextReveal
+                    ? isCountries
+                      ? 'reveal-spotlight-ring-cyan'
+                      : 'reveal-spotlight-ring'
+                    : isLeader && allRevealed
+                      ? 'ring-1 ring-[#D4AF37]/80'
+                      : ''
                 }`}
               >
                 <div className="flex items-baseline justify-between gap-4">
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="font-mono-tabular text-sm text-[#6B7685] w-6 shrink-0">
+                    <span className="font-mono-tabular text-sm text-[#7F8A9C] w-6 shrink-0">
                       #{rankIdx + 1}
                     </span>
                     <span
@@ -218,27 +351,35 @@ export function RevealCeremony({
                       style={{ backgroundColor: row.player.color }}
                       aria-hidden="true"
                     />
-                    <h2 className="font-display truncate text-xl font-semibold text-[#F5F2EB]">
+                    <h2 className="font-display truncate text-xl font-semibold text-white">
                       {row.player.name}
                     </h2>
                     {isLeader && allRevealed && (
-                      <span className="text-xs font-medium text-[#D4AF37] whitespace-nowrap">
+                      <span className="text-xs font-semibold" style={{ color: accentHex }}>
                         Champion
+                      </span>
+                    )}
+                    {holdsNextReveal && !allRevealed && (
+                      <span
+                        className="text-[11px] font-medium whitespace-nowrap"
+                        style={{ color: accentHex }}
+                      >
+                        Revealing next
                       </span>
                     )}
                   </div>
                   <div className="text-right shrink-0">
-                    <span className="font-mono-tabular text-2xl font-semibold text-[#F5F2EB]">
+                    <span className="font-mono-tabular text-2xl font-semibold text-white">
                       {row.revealedScore.toLocaleString()}
                     </span>
-                    <span className="ml-1.5 font-mono-tabular text-xs text-[#6B7685]">
+                    <span className="ml-1.5 font-mono-tabular text-xs text-[#7F8A9C]">
                       / 3,000
                     </span>
                   </div>
                 </div>
 
                 {/* Live relative score bar */}
-                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#F5F2EB]/8">
+                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                   <div
                     className="h-full rounded-full transition-all duration-500 ease-out"
                     style={{
@@ -248,66 +389,109 @@ export function RevealCeremony({
                   />
                 </div>
 
-                {/* Portfolio City Tiles */}
-                <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {/* Portfolio Tiles */}
+                <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {row.player.cities.map((ac) => {
                     const isOpen = revealedSet.has(ac.city.id);
+                    const isNextUp = nextToReveal?.cityId === ac.city.id;
                     const isLatest = lastRevealedItem?.cityId === ac.city.id;
+                    const val = valuationById.get(ac.city.id);
+                    const fairValue = val?.fairValue ?? 0;
+                    const gap = val?.valueGap ?? 0;
+
                     return (
                       <motion.div
                         key={ac.city.id}
                         initial={false}
                         animate={
-                          isLatest
-                            ? { scale: [1, 1.03, 1], transition: { duration: 0.35 } }
-                            : { scale: 1 }
+                          isNextUp
+                            ? {
+                                scale: [1, 1.025, 1],
+                                transition: { duration: 1.6, repeat: Infinity, ease: 'easeInOut' },
+                              }
+                            : isLatest
+                              ? { scale: [1.06, 1], transition: { type: 'spring', stiffness: 400, damping: 20 } }
+                              : { scale: 1 }
                         }
-                        className={`flex items-center justify-between gap-2 rounded-md px-3 py-2.5 text-xs ${
-                          isOpen
-                            ? isLatest
-                              ? 'bg-[#D4AF37]/15 border border-[#D4AF37]/70'
-                              : 'bg-[#090C11]/75 hairline-border'
-                            : 'bg-[#090C11]/45 border border-dashed border-[#F5F2EB]/12'
+                        className={`relative overflow-hidden rounded-xl px-3 py-2.5 text-xs ${
+                          isNextUp
+                            ? isCountries
+                              ? 'bg-[#5AC8FA]/18 border-2 border-[#5AC8FA]'
+                              : 'bg-[#D4AF37]/18 border-2 border-[#D4AF37]'
+                            : isOpen
+                              ? isLatest
+                                ? 'bg-white/[0.12] border border-white/40'
+                                : 'bg-black/55 border border-white/[0.12]'
+                              : 'bg-black/30 border border-dashed border-white/[0.12] opacity-65'
                         }`}
                       >
-                        <div className="min-w-0">
-                          <div className="truncate font-medium text-[#F5F2EB]">
-                            {ac.city.name}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <CountryFlag
+                              country={ac.city.country}
+                              isoCode={ac.city.isoCode}
+                              className="h-3.5 w-5 rounded-[2px] shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate font-semibold text-white">
+                                {ac.city.name}
+                              </div>
+                              <div className="font-mono-tabular text-[11px] text-[#98A2B3]">
+                                Paid: {ac.isFreeAutoAward ? '$0 Free' : `$${ac.price}`}
+                              </div>
+                            </div>
                           </div>
-                          <div className="font-mono-tabular text-[11px] text-[#6B7685]">
-                            {ac.isFreeAutoAward ? 'Free' : `$${ac.price}`}
+
+                          <div className="text-right shrink-0">
+                            {isOpen ? (
+                              <motion.div
+                                initial={{ opacity: 0, y: 6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ duration: 0.28 }}
+                              >
+                                <div className="font-mono-tabular text-sm font-semibold text-white whitespace-nowrap">
+                                  <span>{ac.city.total}</span>{' '}
+                                  <span
+                                    className="text-[11px] font-medium"
+                                    style={{ color: accentHex }}
+                                  >
+                                    (${fairValue})
+                                  </span>
+                                </div>
+                                <div
+                                  className={`font-mono-tabular text-[10px] font-medium ${
+                                    gap > 0
+                                      ? 'text-[#3BA682]'
+                                      : gap < 0
+                                        ? 'text-[#F29C99]'
+                                        : 'text-[#7F8A9C]'
+                                  }`}
+                                >
+                                  {gap >= 0 ? `+$${gap}` : `-$${Math.abs(gap)}`}
+                                </div>
+                              </motion.div>
+                            ) : isNextUp ? (
+                              <span
+                                className="font-mono-tabular text-[10px] font-semibold uppercase tracking-wide"
+                                style={{ color: accentHex }}
+                              >
+                                Next
+                              </span>
+                            ) : (
+                              <span className="font-mono-tabular text-[11px] text-[#5B6675]">
+                                Sealed
+                              </span>
+                            )}
                           </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          {isOpen ? (
-                            <motion.div
-                              initial={{ opacity: 0, y: 6 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={{ duration: 0.28 }}
-                              className={`font-mono-tabular text-sm font-semibold ${
-                                ac.city.total >= 400
-                                  ? 'text-[#D4AF37]'
-                                  : ac.city.total >= 330
-                                    ? 'text-[#F5F2EB]'
-                                    : 'text-[#98A2B3]'
-                              }`}
-                            >
-                              {ac.city.total}
-                            </motion.div>
-                          ) : (
-                            <span className="font-mono-tabular text-[11px] text-[#4F5967]">
-                              Sealed
-                            </span>
-                          )}
                         </div>
                       </motion.div>
                     );
                   })}
                 </div>
-              </motion.div>
-            );
-          })}
-        </div>
+              </GlassPanel>
+            </motion.div>
+          );
+        })}
       </div>
     </div>
   );

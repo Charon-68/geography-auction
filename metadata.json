@@ -1,6 +1,6 @@
 {
-  "name": "City Capital",
-  "description": "A sleek IPL-style local multiplayer world city auction game where players bid to build the highest-scoring portfolio of global cities across 10 hidden factors.",
+  "name": "Meridian",
+  "description": "A liquid-glass 3D local multiplayer auction arena where players bid blindly on 778 world cities or 195 sovereign countries across 10 hidden factors.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
