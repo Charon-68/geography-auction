@@ -2,6 +2,11 @@ class AuctionAudio {
   private ctx: AudioContext | null = null;
   private enabled = true;
   private voiceEnabled = true;
+  private onAnnouncementEnd: (() => void) | null = null;
+
+  public setAnnouncementEndHandler(fn: (() => void) | null): void {
+    this.onAnnouncementEnd = fn;
+  }
 
   public setEnabled(val: boolean): void {
     this.enabled = val;
@@ -33,18 +38,38 @@ class AuctionAudio {
     }
   }
 
-  public speak(phrase: string, rate = 1.08, pitch = 0.98): void {
-    if (!this.enabled || !this.voiceEnabled || typeof window === 'undefined') return;
-    if (!('speechSynthesis' in window)) return;
+  public speak(phrase: string, rate = 1.08, pitch = 0.98, onEnd?: () => void): void {
+    const fallbackMs = Math.max(1500, Math.min(4200, phrase.length * 68));
+    if (!this.enabled || !this.voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      if (onEnd) {
+        window.setTimeout(onEnd, 1450);
+      }
+      return;
+    }
+
+    let fired = false;
+    const finish = () => {
+      if (fired) return;
+      fired = true;
+      onEnd?.();
+    };
+
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(phrase);
       utter.rate = rate;
       utter.pitch = pitch;
       utter.volume = 0.85;
+      if (onEnd) {
+        utter.onend = () => window.setTimeout(finish, 320);
+        utter.onerror = () => window.setTimeout(finish, 320);
+        window.setTimeout(finish, fallbackMs + 600);
+      }
       window.speechSynthesis.speak(utter);
     } catch {
-      // ignore autoplay blocks
+      if (onEnd) {
+        window.setTimeout(finish, 1450);
+      }
     }
   }
 
@@ -250,8 +275,34 @@ class AuctionAudio {
     }
 
     if (winnerName && typeof price === 'number' && itemName) {
-      this.speak(`Sold! ${itemName} to ${winnerName} for ${price} dollars.`, 1.08, 1.0);
+      this.speak(
+        `Sold! ${itemName} to ${winnerName} for ${price} dollars.`,
+        1.08,
+        1.0,
+        () => {
+          this.onAnnouncementEnd?.();
+        }
+      );
     }
+  }
+
+  /** Subtle wood-block roulette tick for suspenseful auto-pick reveal */
+  public playRouletteTick(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(410, now + 0.032);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.032, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.05);
   }
 
   /** Plays a suspenseful drum-tick pulse during auto-pick countdown */
@@ -294,7 +345,9 @@ class AuctionAudio {
         osc.stop(now + i * 0.12 + 0.3);
       });
     }
-    this.speak('No bids. Passed!', 1.05, 0.92);
+    this.speak('No bids. Passed!', 1.05, 0.92, () => {
+      this.onAnnouncementEnd?.();
+    });
   }
 
   public playScoreReveal(highScore: boolean): void {

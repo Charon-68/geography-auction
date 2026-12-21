@@ -79,9 +79,13 @@ export function TopBar({
             onClick={onToggleVoice}
             aria-label={voiceEnabled ? 'Disable auctioneer voice' : 'Enable auctioneer voice'}
             title={voiceEnabled ? 'Auctioneer voice on' : 'Auctioneer voice off'}
-            className="h-9 w-9 px-0"
+            className="h-11 w-11 px-0"
           >
-            {voiceEnabled ? <Mic className="h-4 w-4 text-[#1F2922]" /> : <MicOff className="h-4 w-4 text-[#66614F]" />}
+            {voiceEnabled ? (
+              <Mic className="h-[22px] w-[22px] text-[#1F2922]" strokeWidth={2.2} />
+            ) : (
+              <MicOff className="h-[22px] w-[22px] text-[#66614F]" strokeWidth={2} />
+            )}
           </AtlasButton>
           <AtlasButton
             variant="ghost"
@@ -90,9 +94,13 @@ export function TopBar({
             onClick={onToggleSound}
             aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
             title={soundEnabled ? 'Sound effects on' : 'Sound effects off'}
-            className="h-9 w-9 px-0"
+            className="h-11 w-11 px-0"
           >
-            {soundEnabled ? <Volume2 className="h-4 w-4 text-[#1F2922]" /> : <VolumeX className="h-4 w-4 text-[#66614F]" />}
+            {soundEnabled ? (
+              <Volume2 className="h-[22px] w-[22px] text-[#1F2922]" strokeWidth={2.2} />
+            ) : (
+              <VolumeX className="h-[22px] w-[22px] text-[#66614F]" strokeWidth={2} />
+            )}
           </AtlasButton>
 
           {isSetup ? (

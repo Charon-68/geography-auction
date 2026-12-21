@@ -300,28 +300,28 @@ export function ResultsView({ state, onPlayAgain, onEditSetup }: ResultsViewProp
       {/* Awards Row (Asymmetric Feature: MVP with Real Postcard Photo + 3 Award Plates) */}
       <section className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-12">
         {analytics.mvpCity && (
-          <div className="lg:col-span-5 atlas-plate rounded-xl p-5 flex flex-col justify-between">
+          <div className="lg:col-span-5 atlas-plate rounded-xl p-4 sm:p-5 flex flex-col justify-between">
             <div>
-              <div className="text-xs font-bold text-[#B84A35] mb-3">
-                MVP {unitSingular} · Highest Score
-              </div>
               <LocationPostcard
                 name={analytics.mvpCity.city.name}
                 country={analytics.mvpCity.city.country}
+                region={analytics.mvpCity.city.region}
                 isoCode={analytics.mvpCity.city.isoCode}
                 kind={isCountries ? 'country' : 'city'}
                 aspectClass="aspect-[16/9]"
+                showCaption={false}
+                overlayTitle
+                overlayEyebrow={
+                  <span className="text-xs font-bold text-[#E2B857]">
+                    MVP {unitSingular}
+                  </span>
+                }
               />
             </div>
-            <div className="mt-4 pt-3 atlas-rule-t flex items-end justify-between gap-4">
-              <div>
-                <div className="font-display-soft text-2xl font-bold text-[#1F2922]">
-                  {analytics.mvpCity.city.name}
-                </div>
-                <div className="text-xs text-[#66614F]">
-                  {analytics.mvpCity.ownerName} · Paid{' '}
-                  {analytics.mvpCity.isFreeAutoAward ? '$0 Free' : `$${analytics.mvpCity.price}`}
-                </div>
+            <div className="mt-4 pt-3 atlas-rule-t flex items-center justify-between gap-4">
+              <div className="text-sm font-medium text-[#434B3E]">
+                {analytics.mvpCity.ownerName} ·{' '}
+                {analytics.mvpCity.isFreeAutoAward ? '$0 Free' : `$${analytics.mvpCity.price}`}
               </div>
               <div className="font-mono-tabular text-right">
                 <span className="text-xl font-bold text-[#1F2922]">

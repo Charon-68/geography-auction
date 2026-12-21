@@ -452,6 +452,26 @@ export default function App() {
     });
   }, [advanceAfterResolution]);
 
+  useEffect(() => {
+    audio.setAnnouncementEndHandler(() => {
+      setState((prev) => {
+        if (prev.phase !== 'SOLD_BANNER' && prev.phase !== 'UNSOLD_BANNER') return prev;
+        return advanceAfterResolution(
+          prev,
+          prev.players,
+          prev.deck,
+          prev.reserveDeck,
+          prev.soldCount,
+          prev.lotNumber,
+          prev.phase === 'UNSOLD_BANNER'
+        );
+      });
+    });
+    return () => {
+      audio.setAnnouncementEndHandler(null);
+    };
+  }, [advanceAfterResolution]);
+
   const handleConfirmAutoAward = useCallback(() => {
     setState((prev) => {
       if (!prev.autoAwardQueue) return prev;

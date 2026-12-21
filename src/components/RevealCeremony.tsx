@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Eye, FastForward, Pause, Play } from 'lucide-react';
 import type { GameMode, Player } from '../types/game';
 import { computeGameAnalytics } from '../engine/auction';
@@ -18,6 +18,36 @@ interface RevealCeremonyProps {
   onFinishToResults: () => void;
 }
 
+/** Smoothly counts a numeric display value up/down for suspenseful score unsealing. */
+function useCountUp(target: number, durationMs = 460, triggerKey?: string): number {
+  const [display, setDisplay] = useState(target);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    const start = performance.now();
+    const from = 0;
+
+    const tick = (now: number) => {
+      const elapsed = now - start;
+      const t = Math.min(1, elapsed / durationMs);
+      // Crisp ease-out cubic
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplay(Math.round(from + (target - from) * eased));
+      if (t < 1) {
+        rafRef.current = requestAnimationFrame(tick);
+      }
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, [target, durationMs, triggerKey]);
+
+  return display;
+}
+
 export function RevealCeremony({
   mode,
   players,
@@ -30,6 +60,16 @@ export function RevealCeremony({
   const primaryVariant = isCountries ? 'ocean' : 'forest';
   const accentHex = isCountries ? '#1E4D6B' : '#B84A35';
   const [autoPlay, setAutoPlay] = useState(false);
+  // Staged beat after revealing a lot: 'settling' holds focus slightly before inviting the next reveal
+  const [beat, setBeat] = useState<'idle' | 'counting' | 'verdict' | 'ready'>('idle');
+  const beatTimersRef = useRef<number[]>([]);
+
+  const clearBeatTimers = () => {
+    beatTimersRef.current.forEach((id) => window.clearTimeout(id));
+    beatTimersRef.current = [];
+  };
+
+  useEffect(() => () => clearBeatTimers(), []);
 
   const analytics = useMemo(
     () => computeGameAnalytics(players, citiesPerPlayer),
@@ -42,6 +82,7 @@ export function RevealCeremony({
     return map;
   }, [analytics.allValuations]);
 
+  // Round-by-round reveal sequence (slot 0 for each player, then slot 1, etc.)
   const revealSequence = useMemo(() => {
     const seq: {
       cityId: string;
@@ -50,12 +91,14 @@ export function RevealCeremony({
       playerColor: string;
       cityName: string;
       country: string;
+      region: string;
       isoCode?: string;
       total: number;
       price: number;
       fairValue: number;
       valueGap: number;
       isFree: boolean;
+      slotIndex: number;
     }[] = [];
 
     for (let slot = 0; slot < citiesPerPlayer; slot++) {
@@ -70,12 +113,14 @@ export function RevealCeremony({
             playerColor: player.color,
             cityName: ac.city.name,
             country: ac.city.country,
+            region: ac.city.region,
             isoCode: ac.city.isoCode,
             total: ac.city.total,
             price: ac.price,
             fairValue: val?.fairValue ?? 0,
             valueGap: val?.valueGap ?? 0,
             isFree: ac.isFreeAutoAward,
+            slotIndex: slot,
           });
         }
       }
@@ -98,25 +143,39 @@ export function RevealCeremony({
     return revealSequence.find((x) => x.cityId === lastId) ?? null;
   }, [revealedCityIds, revealSequence]);
 
+  const triggerRevealChoreography = () => {
+    clearBeatTimers();
+    setBeat('counting');
+    const t1 = window.setTimeout(() => setBeat('verdict'), 520);
+    const t2 = window.setTimeout(() => setBeat('ready'), 1250);
+    beatTimersRef.current = [t1, t2];
+  };
+
   const revealNextOne = () => {
     if (!nextToReveal) return;
     audio.playScoreReveal(nextToReveal.total >= 390);
+    triggerRevealChoreography();
     onRevealCityIds([...revealedCityIds, nextToReveal.cityId]);
   };
 
   const revealNextRound = () => {
     if (unrevealed.length === 0) return;
-    const batch = unrevealed.slice(0, players.length);
+    const currentSlot = unrevealed[0].slotIndex;
+    const batch = unrevealed.filter((item) => item.slotIndex === currentSlot);
     audio.playScoreReveal(batch.some((b) => b.total >= 390));
+    triggerRevealChoreography();
     onRevealCityIds([...revealedCityIds, ...batch.map((b) => b.cityId)]);
   };
 
   const revealAll = () => {
+    clearBeatTimers();
     setAutoPlay(false);
+    setBeat('ready');
     audio.playVictory();
     onRevealCityIds(revealSequence.map((x) => x.cityId));
   };
 
+  // Auto-play pauses thoughtfully so the room absorbs each score & verdict before moving on
   useEffect(() => {
     if (!autoPlay || allRevealed) {
       if (allRevealed && autoPlay) {
@@ -127,35 +186,78 @@ export function RevealCeremony({
     }
     const timer = window.setTimeout(() => {
       revealNextOne();
-    }, 1050);
+    }, 2050);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoPlay, allRevealed, revealedCityIds]);
 
-  const liveRows = useMemo(() => {
-    return players
-      .map((player) => {
-        const revealedScore = player.cities.reduce(
-          (sum, ac) => sum + (revealedSet.has(ac.city.id) ? ac.city.total : 0),
-          0
-        );
-        const revealedCount = player.cities.filter((ac) => revealedSet.has(ac.city.id)).length;
-        return { player, revealedScore, revealedCount };
-      })
-      .sort((a, b) => b.revealedScore - a.revealedScore);
+  // Keyboard flow: Space / Enter smoothly reveals next pick or opens final standings
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        if (allRevealed) {
+          onFinishToResults();
+        } else {
+          revealNextOne();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allRevealed, nextToReveal?.cityId, revealedCityIds]);
+
+  // Compute live ranks WITHOUT shuffling player card positions!
+  const fixedPlayerData = useMemo(() => {
+    const rows = players.map((player) => {
+      const revealedScore = player.cities.reduce(
+        (sum, ac) => sum + (revealedSet.has(ac.city.id) ? ac.city.total : 0),
+        0
+      );
+      const revealedCount = player.cities.filter((ac) => revealedSet.has(ac.city.id)).length;
+      return { player, revealedScore, revealedCount };
+    });
+
+    const sortedScores = [...rows].sort((a, b) => b.revealedScore - a.revealedScore);
+    const rankById = new Map<string, number>();
+    sortedScores.forEach((r, idx) => {
+      const prev = sortedScores[idx - 1];
+      const rank =
+        idx > 0 && r.revealedScore === prev.revealedScore
+          ? rankById.get(prev.player.id) ?? idx + 1
+          : idx + 1;
+      rankById.set(r.player.id, rank);
+    });
+
+    return rows.map((row) => ({
+      ...row,
+      rank: rankById.get(row.player.id) ?? 1,
+    }));
   }, [players, revealedSet]);
 
-  const maxLiveScore = Math.max(...liveRows.map((r) => r.revealedScore), 1);
+  const maxLiveScore = Math.max(...fixedPlayerData.map((r) => r.revealedScore), 1);
   const spotlightItem = lastRevealedItem ?? nextToReveal;
+  const animatedScore = useCountUp(
+    lastRevealedItem?.total ?? 0,
+    460,
+    lastRevealedItem?.cityId
+  );
+
+  const showVerdict = beat === 'verdict' || beat === 'ready' || allRevealed;
+  const showNextPrompt = beat === 'ready' || beat === 'idle' || allRevealed;
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-10 lg:py-10">
-      {/* Header Row */}
-      <div className="flex flex-col gap-5 pb-7 atlas-rule-b lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <h1 className="font-display-soft text-4xl sm:text-5xl font-bold text-[#1F2922]">
-            {allRevealed ? 'All Revealed' : 'Reveal Ceremony'}
+    <div className="mx-auto max-w-[1440px] px-4 py-7 sm:px-6 lg:px-10 lg:py-9">
+      {/* Clean Sticky-Free Header Control Strip */}
+      <div className="flex flex-col gap-4 pb-6 atlas-rule-b lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-baseline gap-4">
+          <h1 className="font-display-soft text-3xl sm:text-4xl font-bold text-[#1F2922]">
+            {allRevealed ? 'Final Tally' : 'Reveal Ceremony'}
           </h1>
+          <span className="font-mono-tabular text-xs font-semibold text-[#66614F]">
+            {revealedCityIds.length} / {revealSequence.length}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -163,89 +265,117 @@ export function RevealCeremony({
             <>
               <AtlasButton variant="paper" size="md" onClick={() => setAutoPlay((v) => !v)}>
                 {autoPlay ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                <span>{autoPlay ? 'Pause' : 'Auto Reveal'}</span>
+                <span>{autoPlay ? 'Pause' : 'Auto'}</span>
               </AtlasButton>
-              <AtlasButton variant={primaryVariant} size="md" onClick={revealNextOne}>
-                <Eye className="h-4 w-4" />
-                <span>
-                  Reveal {nextToReveal?.cityName ?? 'Next'} ({unrevealed.length})
-                </span>
-              </AtlasButton>
+              <motion.div
+                animate={
+                  showNextPrompt && revealedCityIds.length > 0 && !autoPlay
+                    ? { scale: [1, 1.03, 1] }
+                    : { scale: 1 }
+                }
+                transition={{ duration: 0.35 }}
+              >
+                <AtlasButton
+                  variant={primaryVariant}
+                  size="md"
+                  onClick={revealNextOne}
+                >
+                  <Eye className="h-4 w-4" />
+                  <span>Reveal {nextToReveal?.cityName ?? 'Next'}</span>
+                </AtlasButton>
+              </motion.div>
               <AtlasButton variant="mustard" size="md" onClick={revealNextRound}>
-                Reveal Round
+                Next Round
               </AtlasButton>
               <AtlasButton variant="ghost" size="sm" onClick={revealAll}>
                 <FastForward className="h-3.5 w-3.5" />
-                <span>Skip All</span>
+                <span>All</span>
               </AtlasButton>
             </>
           ) : (
             <AtlasButton variant={primaryVariant} size="lg" onClick={onFinishToResults}>
-              <span>View Standings & Full Atlas</span>
+              <span>View Full Standings</span>
               <ArrowRight className="h-4 w-4" />
             </AtlasButton>
           )}
         </div>
       </div>
 
-      {/* Asymmetric Spotlight Table: Postcard + Expected Value (Left) & Synchronized World Map (Right) */}
+      {/* EYE FOCUS #1: Spotlight Card + Synchronized World Map */}
       {spotlightItem && (
         <div className="mt-7 grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
-          <div
-            className={`lg:col-span-6 rounded-xl p-5 sm:p-6 flex flex-col justify-between ${
-              isCountries ? 'atlas-spotlight-ocean' : 'atlas-spotlight'
-            }`}
+          <motion.div
+            key={`spot-shell-${spotlightItem.playerId}`}
+            layout={false}
+            className="lg:col-span-6 rounded-2xl border-2 p-4 sm:p-5 flex flex-col justify-between shadow-[4px_5px_0_rgba(31,41,34,0.14)] transition-colors duration-300"
+            style={{
+              backgroundColor: `color-mix(in srgb, ${spotlightItem.playerColor} 12%, #FAF4E6)`,
+              borderColor: spotlightItem.playerColor,
+            }}
           >
-            <div>
-              <div className="flex items-center justify-between gap-3 text-xs font-semibold mb-3">
-                <span style={{ color: accentHex }}>
-                  {lastRevealedItem ? 'Just unsealed' : 'Next up on spotlight'} ·{' '}
-                  {spotlightItem.playerName}
-                </span>
-                <span className="font-mono-tabular text-[#66614F]">
-                  {revealedCityIds.length} / {revealSequence.length} shown
-                </span>
-              </div>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={`spot-card-${spotlightItem.cityId}-${lastRevealedItem ? 'open' : 'preview'}`}
+                initial={{ opacity: 0, y: 8, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <LocationPostcard
+                  name={spotlightItem.cityName}
+                  country={spotlightItem.country}
+                  region={spotlightItem.region}
+                  isoCode={spotlightItem.isoCode}
+                  kind={isCountries ? 'country' : 'city'}
+                  aspectClass="aspect-[16/9]"
+                  showCaption={false}
+                  overlayTitle
+                  overlayEyebrow={
+                    <span className="inline-flex items-center gap-2 text-xs font-bold text-[#FAF4E6]">
+                      <span
+                        className="h-2.5 w-2.5 rounded-sm border border-[#FAF4E6]"
+                        style={{ backgroundColor: spotlightItem.playerColor }}
+                      />
+                      <span>
+                        {lastRevealedItem ? spotlightItem.playerName : `Next · ${spotlightItem.playerName}`}
+                      </span>
+                    </span>
+                  }
+                />
+              </motion.div>
+            </AnimatePresence>
 
-              <LocationPostcard
-                name={spotlightItem.cityName}
-                country={spotlightItem.country}
-                isoCode={spotlightItem.isoCode}
-                kind={isCountries ? 'country' : 'city'}
-                aspectClass="aspect-[16/8.5]"
-              />
-            </div>
-
-            <div className="mt-5 pt-4 atlas-rule-t flex flex-wrap items-end justify-between gap-4">
-              <div className="min-w-0">
-                <h2 className="font-display-soft text-3xl sm:text-4xl font-bold text-[#1F2922] leading-tight">
-                  {spotlightItem.cityName}
-                </h2>
-                {!isCountries && (
-                  <p className="text-sm text-[#434B3E]">{spotlightItem.country}</p>
-                )}
-              </div>
-
+            {/* Score & Fair Bid Reveal Strip */}
+            <div className="mt-4 rounded-xl border border-[#1F2922]/15 bg-[#FCF8EE] px-5 py-4 flex flex-wrap items-center justify-between gap-4 min-h-[82px]">
               {lastRevealedItem ? (
-                <div className="flex flex-wrap items-end gap-x-6 gap-y-2 text-right shrink-0">
-                  <div>
-                    <div className="text-xs text-[#66614F]">Score (Expected bid)</div>
-                    <div className="font-mono-tabular flex items-baseline gap-2 justify-end">
-                      <span className="text-3xl sm:text-4xl font-bold text-[#1F2922]">
-                        {lastRevealedItem.total}
-                      </span>
-                      <span className="text-lg font-bold" style={{ color: accentHex }}>
-                        (${lastRevealedItem.fairValue})
-                      </span>
-                    </div>
+                <>
+                  <div className="flex items-baseline gap-2.5">
+                    <span className="font-mono-tabular text-4xl sm:text-5xl font-bold text-[#1F2922]">
+                      {animatedScore}
+                    </span>
+                    <motion.span
+                      initial={{ opacity: 0, x: -6 }}
+                      animate={{ opacity: showVerdict ? 1 : 0, x: showVerdict ? 0 : -6 }}
+                      transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+                      className="font-mono-tabular text-xl font-bold"
+                      style={{ color: accentHex }}
+                    >
+                      (${lastRevealedItem.fairValue})
+                    </motion.span>
                   </div>
-                  <div>
-                    <div className="text-xs text-[#66614F]">Paid</div>
-                    <div className="font-mono-tabular text-xl font-bold text-[#1F2922]">
-                      {lastRevealedItem.isFree ? '$0 Free' : `$${lastRevealedItem.price}`}
+
+                  <div className="text-right">
+                    <div className="font-mono-tabular text-lg font-bold text-[#1F2922]">
+                      Paid {lastRevealedItem.isFree ? '$0' : `$${lastRevealedItem.price}`}
                     </div>
-                    <div
-                      className={`font-mono-tabular text-xs font-semibold ${
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.85 }}
+                      animate={{
+                        opacity: showVerdict ? 1 : 0,
+                        scale: showVerdict ? 1 : 0.85,
+                      }}
+                      transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+                      className={`font-mono-tabular text-xs font-bold ${
                         lastRevealedItem.valueGap > 0
                           ? 'text-[#2E5A3E]'
                           : lastRevealedItem.valueGap < 0
@@ -254,28 +384,25 @@ export function RevealCeremony({
                       }`}
                     >
                       {lastRevealedItem.valueGap >= 0
-                        ? `+$${lastRevealedItem.valueGap} bargain`
+                        ? `+$${lastRevealedItem.valueGap} steal`
                         : `-$${Math.abs(lastRevealedItem.valueGap)} overpay`}
-                    </div>
+                    </motion.div>
                   </div>
-                </div>
+                </>
               ) : (
-                <div className="text-right shrink-0">
-                  <div className="text-xs text-[#66614F]">Paid</div>
-                  <div className="font-mono-tabular text-2xl font-bold text-[#1F2922]">
-                    {spotlightItem.isFree ? '$0 Free' : `$${spotlightItem.price}`}
+                <>
+                  <span className="font-display-soft text-lg font-semibold text-[#434B3E]">
+                    Ready to unseal
+                  </span>
+                  <div className="font-mono-tabular text-xl font-bold text-[#1F2922]">
+                    Paid {spotlightItem.isFree ? '$0' : `$${spotlightItem.price}`}
                   </div>
-                  <div className="text-xs text-[#66614F]">Score & fair bid sealed</div>
-                </div>
+                </>
               )}
             </div>
-          </div>
+          </motion.div>
 
-          <div className="lg:col-span-6 atlas-plate rounded-xl p-4 sm:p-5 flex flex-col justify-between">
-            <div className="mb-2.5 flex items-baseline justify-between gap-2 text-xs text-[#66614F]">
-              <span className="font-semibold text-[#1F2922]">Live Reveal Map</span>
-              <span>Spotlighted: {spotlightItem.country}</span>
-            </div>
+          <div className="lg:col-span-6 atlas-plate rounded-2xl p-4 sm:p-5 flex flex-col">
             <WorldAtlasMap
               highlightIsoCode={spotlightItem.isoCode}
               highlightCountryName={spotlightItem.country}
@@ -287,32 +414,46 @@ export function RevealCeremony({
         </div>
       )}
 
-      {/* Player Stamp Albums & Live Leaderboard */}
-      <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-2">
-        {liveRows.map((row, rankIdx) => {
+      {/* EYE FOCUS #2: Anchored Fixed-Position Player Cards (NEVER shuffle!) */}
+      <div
+        className={`mt-8 grid grid-cols-1 gap-5 ${
+          players.length === 3
+            ? 'lg:grid-cols-3'
+            : players.length <= 2
+              ? 'lg:grid-cols-2'
+              : 'lg:grid-cols-2 xl:grid-cols-2'
+        }`}
+      >
+        {fixedPlayerData.map((row) => {
           const pct = Math.min(100, (row.revealedScore / Math.max(maxLiveScore, 1)) * 100);
-          const isLeader = rankIdx === 0 && revealedCityIds.length > 0;
+          const isLeader = row.rank === 1 && revealedCityIds.length > 0;
+          const isJustScored = lastRevealedItem?.playerId === row.player.id;
           const holdsNextReveal = nextToReveal?.playerId === row.player.id;
 
           return (
-            <motion.div
-              layout
+            <div
               key={row.player.id}
-              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-              className={`rounded-xl p-5 sm:p-6 ${
-                holdsNextReveal
-                  ? isCountries
-                    ? 'atlas-spotlight-ocean'
-                    : 'atlas-spotlight'
-                  : isLeader && allRevealed
-                    ? 'atlas-plate border-[#C6922C] border-2'
-                    : 'atlas-plate-soft'
-              }`}
+              className="rounded-xl p-5 sm:p-6 transition-colors duration-300"
+              style={{
+                backgroundColor: isJustScored
+                  ? `color-mix(in srgb, ${row.player.color} 11%, #FAF4E6)`
+                  : '#F7EFE0',
+                border: holdsNextReveal
+                  ? `2px solid ${row.player.color}`
+                  : isJustScored
+                    ? `1.5px solid ${row.player.color}`
+                    : isLeader && allRevealed
+                      ? `2px solid ${row.player.color}`
+                      : '1px solid #CBBBA0',
+                boxShadow: holdsNextReveal
+                  ? '3px 4px 0 rgba(31,41,34,0.16)'
+                  : 'none',
+              }}
             >
               <div className="flex items-baseline justify-between gap-4">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="font-mono-tabular text-sm font-semibold text-[#66614F] w-6 shrink-0">
-                    #{rankIdx + 1}
+                  <span className="font-mono-tabular text-sm font-bold text-[#66614F] w-6 shrink-0">
+                    #{revealedCityIds.length > 0 ? row.rank : '—'}
                   </span>
                   <span
                     className="h-3.5 w-3.5 rounded-sm border border-[#1F2922]/50 shrink-0"
@@ -323,17 +464,23 @@ export function RevealCeremony({
                     {row.player.name}
                   </h2>
                   {isLeader && allRevealed && (
-                    <span className="text-xs font-bold text-[#B84A35]">Champion</span>
+                    <span
+                      className="text-xs font-bold shrink-0"
+                      style={{ color: row.player.color }}
+                    >
+                      Champion
+                    </span>
                   )}
                   {holdsNextReveal && !allRevealed && (
                     <span
-                      className="text-xs font-semibold whitespace-nowrap"
-                      style={{ color: accentHex }}
+                      className="text-xs font-bold shrink-0"
+                      style={{ color: row.player.color }}
                     >
-                      Revealing next
+                      Next
                     </span>
                   )}
                 </div>
+
                 <div className="text-right shrink-0">
                   <span className="font-mono-tabular text-2xl font-bold text-[#1F2922]">
                     {row.revealedScore.toLocaleString()}
@@ -342,7 +489,7 @@ export function RevealCeremony({
                 </div>
               </div>
 
-              <div className="mt-3 h-2 w-full overflow-hidden rounded-full border border-[#383226]/30 bg-[#E5D7BA]">
+              <div className="mt-3 h-2 w-full overflow-hidden rounded-full border border-[#383226]/25 bg-[#E5D7BA]">
                 <div
                   className="h-full transition-all duration-500 ease-out"
                   style={{
@@ -352,7 +499,7 @@ export function RevealCeremony({
                 />
               </div>
 
-              <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {row.player.cities.map((ac) => {
                   const isOpen = revealedSet.has(ac.city.id);
                   const isNextUp = nextToReveal?.cityId === ac.city.id;
@@ -367,18 +514,22 @@ export function RevealCeremony({
                       initial={false}
                       animate={
                         isLatest
-                          ? { scale: [1.05, 1], transition: { type: 'spring', stiffness: 400, damping: 20 } }
+                          ? {
+                              scale: [1.04, 1],
+                              transition: { type: 'spring', stiffness: 360, damping: 22 },
+                            }
                           : { scale: 1 }
                       }
-                      className={`rounded-lg px-3 py-2.5 text-xs ${
+                      className={`rounded-lg px-3 py-2.5 text-xs transition-colors ${
                         isNextUp
-                          ? 'bg-[#FFF3CC] border-2 border-[#B84A35]'
+                          ? 'bg-[#FFF5D6] border-2'
                           : isOpen
                             ? isLatest
                               ? 'bg-[#FCF8EE] border-[1.5px] border-[#1F2922]'
                               : 'bg-[#FCF8EE] border border-[#CBBBA0]'
                             : 'bg-[#EDE2CA]/70 atlas-crosshatch border border-dashed border-[#A69577]'
                       }`}
+                      style={isNextUp ? { borderColor: row.player.color } : undefined}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
@@ -392,7 +543,7 @@ export function RevealCeremony({
                               {ac.city.name}
                             </div>
                             <div className="font-mono-tabular text-[11px] text-[#66614F]">
-                              Paid: {ac.isFreeAutoAward ? '$0 Free' : `$${ac.price}`}
+                              {ac.isFreeAutoAward ? '$0 Free' : `$${ac.price}`}
                             </div>
                           </div>
                         </div>
@@ -402,11 +553,14 @@ export function RevealCeremony({
                             <motion.div
                               initial={{ opacity: 0, y: 4 }}
                               animate={{ opacity: 1, y: 0 }}
-                              transition={{ duration: 0.24 }}
+                              transition={{ duration: 0.25 }}
                             >
                               <div className="font-mono-tabular text-sm font-bold text-[#1F2922] whitespace-nowrap">
                                 <span>{ac.city.total}</span>{' '}
-                                <span className="text-[11px] font-semibold" style={{ color: accentHex }}>
+                                <span
+                                  className="text-[11px] font-semibold"
+                                  style={{ color: accentHex }}
+                                >
                                   (${fairValue})
                                 </span>
                               </div>
@@ -423,8 +577,11 @@ export function RevealCeremony({
                               </div>
                             </motion.div>
                           ) : isNextUp ? (
-                            <span className="font-mono-tabular text-[10px] font-bold text-[#B84A35]">
-                              Next up
+                            <span
+                              className="font-mono-tabular text-[10px] font-bold"
+                              style={{ color: row.player.color }}
+                            >
+                              Next
                             </span>
                           ) : (
                             <span className="font-mono-tabular text-[11px] text-[#8F7F63]">
@@ -437,7 +594,7 @@ export function RevealCeremony({
                   );
                 })}
               </div>
-            </motion.div>
+            </div>
           );
         })}
       </div>
