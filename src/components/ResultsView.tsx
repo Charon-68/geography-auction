@@ -47,9 +47,12 @@ export function ResultsView({ state, onPlayAgain, onRematchShuffled, onEditSetup
   const unitSingular = isCountries ? 'Country' : 'City';
   const unitPlural = isCountries ? 'Countries' : 'Cities';
 
+  const maxPossibleScore = state.citiesPerPlayer * 500;
+  const maxFactorScore = state.citiesPerPlayer * 50;
+
   const analytics = useMemo(
-    () => computeGameAnalytics(state.players, state.citiesPerPlayer),
-    [state.players, state.citiesPerPlayer]
+    () => computeGameAnalytics(state.players, state.citiesPerPlayer, state.startingBudget),
+    [state.players, state.citiesPerPlayer, state.startingBudget]
   );
 
   const [activeTab, setActiveTab] = useState<ExplorerTab>('cities');
@@ -177,7 +180,7 @@ export function ResultsView({ state, onPlayAgain, onRematchShuffled, onEditSetup
               <strong className="text-xl text-[#1F2922]">
                 {champion?.totalScore.toLocaleString()}
               </strong>{' '}
-              / 3,000 pts
+              / {maxPossibleScore.toLocaleString()} pts
             </span>
             <span aria-hidden="true" className="text-[#A69577]">·</span>
             <span className="font-mono-tabular">
@@ -404,7 +407,7 @@ export function ResultsView({ state, onPlayAgain, onRematchShuffled, onEditSetup
                   tickLine={false}
                 />
                 <YAxis
-                  domain={[0, 3000]}
+                  domain={[0, maxPossibleScore]}
                   tick={{ fill: '#66614F', fontSize: 11 }}
                   axisLine={false}
                   tickLine={false}
@@ -771,7 +774,7 @@ export function ResultsView({ state, onPlayAgain, onRematchShuffled, onEditSetup
             <table className="w-full min-w-[680px] text-left text-sm">
               <thead className="atlas-rule-b bg-[#EFE5CE]/60 text-xs font-semibold text-[#434B3E]">
                 <tr>
-                  <th className="px-5 py-3.5">Factor (max 300 / team)</th>
+                  <th className="px-5 py-3.5">Factor (max {maxFactorScore} / team)</th>
                   {analytics.standings.map((s) => (
                     <th key={s.player.id} className="px-5 py-3.5 text-right">
                       <span className="inline-flex items-center gap-2">

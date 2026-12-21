@@ -30,40 +30,48 @@ export function getPoolForMode(mode: GameMode): City[] {
 }
 
 /**
- * Selects 6 * playerCount cities or countries with a balanced yet variable mix of High / Medium / Low tiers.
+ * Selects citiesPerPlayer * playerCount cities or countries with a balanced yet variable mix of High / Medium / Low tiers.
  */
 export function buildBalancedGameDeck(
   playerCount: number,
-  mode: GameMode = 'cities'
+  mode: GameMode = 'cities',
+  citiesPerPlayer = CITIES_PER_PLAYER
 ): {
   deck: City[];
   reserveDeck: City[];
 } {
   const sourcePool = getPoolForMode(mode);
-  const totalNeeded = playerCount * CITIES_PER_PLAYER;
+  const totalNeeded = Math.max(1, Math.min(sourcePool.length, playerCount * citiesPerPlayer));
   const highPool = shuffle(sourcePool.filter((c) => c.tier === 'high'));
   const medPool = shuffle(sourcePool.filter((c) => c.tier === 'medium'));
   const lowPool = shuffle(sourcePool.filter((c) => c.tier === 'low'));
 
   const baseThird = Math.floor(totalNeeded / 3);
   const remainder = totalNeeded - baseThird * 3;
-  const maxSwing = Math.max(1, Math.min(3, Math.floor(totalNeeded * 0.1)));
+  const maxSwing = totalNeeded >= 9 ? Math.max(1, Math.min(3, Math.floor(totalNeeded * 0.1))) : 0;
 
   let highCount =
-    baseThird + (Math.random() < 0.5 ? 1 : -1) * Math.floor(Math.random() * (maxSwing + 1));
+    baseThird + (maxSwing > 0 ? (Math.random() < 0.5 ? 1 : -1) * Math.floor(Math.random() * (maxSwing + 1)) : 0);
   let lowCount =
-    baseThird + (Math.random() < 0.5 ? 1 : -1) * Math.floor(Math.random() * (maxSwing + 1));
+    baseThird + (maxSwing > 0 ? (Math.random() < 0.5 ? 1 : -1) * Math.floor(Math.random() * (maxSwing + 1)) : 0);
   let medCount = totalNeeded - highCount - lowCount + remainder;
 
-  const minTier = Math.max(2, Math.floor(totalNeeded * 0.2));
+  const minTier = Math.max(1, Math.min(Math.floor(totalNeeded / 3), Math.floor(totalNeeded * 0.2)));
   highCount = Math.max(minTier, Math.min(highPool.length, highCount));
   lowCount = Math.max(minTier, Math.min(lowPool.length, lowCount));
   medCount = totalNeeded - highCount - lowCount;
   if (medCount < minTier) {
     const diff = minTier - medCount;
-    medCount = minTier;
+    medCount = Math.min(medPool.length, minTier);
     highCount = Math.max(minTier, highCount - Math.ceil(diff / 2));
-    lowCount = totalNeeded - highCount - medCount;
+    lowCount = Math.max(0, totalNeeded - highCount - medCount);
+  }
+  if (medCount > medPool.length) {
+    const overflow = medCount - medPool.length;
+    medCount = medPool.length;
+    const addHigh = Math.min(highPool.length - highCount, overflow);
+    highCount += addHigh;
+    lowCount = Math.min(lowPool.length, lowCount + (overflow - addHigh));
   }
 
   const chosenHigh = highPool.slice(0, highCount);
@@ -132,25 +140,29 @@ export function createNewGameState(
   playerNames: string[],
   mode: GameMode = 'cities',
   soundEnabled = true,
-  voiceEnabled = true
+  voiceEnabled = true,
+  startingBudget = STARTING_BUDGET,
+  citiesPerPlayer = CITIES_PER_PLAYER
 ): AuctionGameState {
-  const players = createInitialPlayers(playerNames, STARTING_BUDGET);
-  const { deck, reserveDeck } = buildBalancedGameDeck(players.length, mode);
+  const safeBudget = Math.max(MIN_BID, Math.round(startingBudget / 10) * 10);
+  const safePicks = Math.max(2, Math.min(12, Math.round(citiesPerPlayer)));
+  const players = createInitialPlayers(playerNames, safeBudget);
+  const { deck, reserveDeck } = buildBalancedGameDeck(players.length, mode, safePicks);
   const firstCity = deck[0] ?? null;
   const remainingDeck = deck.slice(1);
-  const openingPlayerId = getOpeningPlayerId(players, null, CITIES_PER_PLAYER);
+  const openingPlayerId = getOpeningPlayerId(players, null, safePicks);
 
   return {
     mode,
     phase: 'REVEALING',
     players,
-    startingBudget: STARTING_BUDGET,
-    citiesPerPlayer: CITIES_PER_PLAYER,
+    startingBudget: safeBudget,
+    citiesPerPlayer: safePicks,
     deck: remainingDeck,
     reserveDeck,
     currentCity: firstCity,
     lotNumber: 1,
-    totalTargetLots: players.length * CITIES_PER_PLAYER,
+    totalTargetLots: players.length * safePicks,
     soldCount: 0,
     isReplacementLot: false,
     openingPlayerId,
@@ -236,7 +248,8 @@ export function collectCitiesForAutoAward(
 
 export function computeGameAnalytics(
   players: Player[],
-  citiesPerPlayer = CITIES_PER_PLAYER
+  citiesPerPlayer = CITIES_PER_PLAYER,
+  startingBudget = STARTING_BUDGET
 ): GameAnalytics {
   const maxPossible = citiesPerPlayer * 500;
   const rawStandings: PlayerStanding[] = players.map((player) => {
@@ -301,7 +314,8 @@ export function computeGameAnalytics(
     (s, c) => s + Math.max(10, c.city.total - baseline),
     0
   );
-  const effectiveBudgetPool = totalMoneySpent > 0 ? totalMoneySpent : players.length * STARTING_BUDGET;
+  const effectiveBudgetPool =
+    totalMoneySpent > 0 ? totalMoneySpent : players.length * startingBudget;
 
   const allValuations: CityValuation[] = allAcquired.map((item) => {
     const relativeWeight = Math.max(10, item.city.total - baseline) / Math.max(totalAboveBaseline, 1);

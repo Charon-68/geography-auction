@@ -1,31 +1,50 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Shuffle } from 'lucide-react';
+import { ArrowRight, Minus, Plus, Shuffle } from 'lucide-react';
 import { CITY_STATS } from '../data/cities';
 import { COUNTRY_STATS } from '../data/countries';
 import {
-  CITIES_PER_PLAYER,
   FACTORS,
   GameMode,
   PLAYER_COLORS,
-  STARTING_BUDGET,
 } from '../types/game';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { audio } from '../utils/sound';
 
 const DEFAULT_NAMES = ['Aarav', 'Maya', 'Julian', 'Sora', 'Elena', 'Marcus', 'Nadia', 'Leo'];
+const BUDGET_PRESETS = [500, 1000, 1500, 2000];
+const MIN_PICKS = 2;
+const MAX_PICKS = 12;
 
 interface SetupViewProps {
   mode: GameMode;
   onModeChange: (mode: GameMode) => void;
   initialNames: string[];
-  onStart: (names: string[], mode: GameMode) => void;
+  initialBudget: number;
+  initialPicksPerPlayer: number;
+  onStart: (
+    names: string[],
+    mode: GameMode,
+    startingBudget: number,
+    picksPerPlayer: number
+  ) => void;
 }
 
-export function SetupView({ mode, onModeChange, initialNames, onStart }: SetupViewProps) {
+export function SetupView({
+  mode,
+  onModeChange,
+  initialNames,
+  initialBudget,
+  initialPicksPerPlayer,
+  onStart,
+}: SetupViewProps) {
   const [playerCount, setPlayerCount] = useState<number>(
     initialNames.length >= 2 && initialNames.length <= 8 ? initialNames.length : 4
+  );
+  const [budgetInput, setBudgetInput] = useState<string>(String(initialBudget));
+  const [picksPerPlayer, setPicksPerPlayer] = useState<number>(
+    Math.max(MIN_PICKS, Math.min(MAX_PICKS, initialPicksPerPlayer))
   );
   const [names, setNames] = useState<string[]>(() => {
     const base = [...initialNames];
@@ -38,7 +57,12 @@ export function SetupView({ mode, onModeChange, initialNames, onStart }: SetupVi
   const isCountries = mode === 'countries';
   const stats = isCountries ? COUNTRY_STATS : CITY_STATS;
   const unitLabel = isCountries ? 'countries' : 'cities';
-  const totalLots = playerCount * CITIES_PER_PLAYER;
+  const parsedBudget = Number(budgetInput);
+  const effectiveBudget = Number.isFinite(parsedBudget) && parsedBudget >= 50
+    ? Math.max(50, Math.min(50000, Math.round(parsedBudget / 10) * 10))
+    : 1000;
+  const totalLots = playerCount * picksPerPlayer;
+  const maxScore = picksPerPlayer * 500;
 
   const handleNameChange = (idx: number, val: string) => {
     setNames((prev) => {
@@ -64,7 +88,8 @@ export function SetupView({ mode, onModeChange, initialNames, onStart }: SetupVi
     const finalNames = names
       .slice(0, playerCount)
       .map((n, i) => n.trim() || `Player ${i + 1}`);
-    onStart(finalNames, mode);
+    const safeMinBudget = Math.max(picksPerPlayer * 10, effectiveBudget);
+    onStart(finalNames, mode, safeMinBudget, picksPerPlayer);
   };
 
   return (
@@ -198,6 +223,91 @@ export function SetupView({ mode, onModeChange, initialNames, onStart }: SetupVi
                       ))}
                     </div>
                   </div>
+
+                  {/* Shared Buy-in & Picks Per Player */}
+                  <div className="mt-6 pt-5 atlas-rule-t grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="buy-in-input" className="block text-xs font-semibold text-[#1F2922] mb-1.5">
+                        Buy-in each
+                      </label>
+                      <div className="flex items-center rounded-lg border-[1.5px] border-[#BFA988] bg-[#FCF8EE] focus-within:border-[#1F2922] transition-colors">
+                        <span className="pl-3 font-mono-tabular text-sm font-semibold text-[#66614F]">
+                          $
+                        </span>
+                        <input
+                          id="buy-in-input"
+                          type="number"
+                          min={Math.max(100, picksPerPlayer * 10)}
+                          max={50000}
+                          step={50}
+                          value={budgetInput}
+                          onChange={(e) => setBudgetInput(e.target.value)}
+                          onBlur={() => setBudgetInput(String(Math.max(picksPerPlayer * 10, effectiveBudget)))}
+                          className="h-10 w-full bg-transparent px-2 font-mono-tabular text-sm font-bold text-[#1F2922] focus:outline-none"
+                        />
+                      </div>
+                      <div className="mt-1.5 flex items-center gap-1">
+                        {BUDGET_PRESETS.map((amt) => {
+                          const active = effectiveBudget === amt;
+                          return (
+                            <button
+                              key={amt}
+                              type="button"
+                              onClick={() => {
+                                audio.playClick();
+                                setBudgetInput(String(amt));
+                              }}
+                              className={`flex-1 rounded-md py-1 font-mono-tabular text-[11px] font-semibold transition-colors ${
+                                active
+                                  ? 'bg-[#1F2922] text-[#FAF4E6]'
+                                  : 'bg-[#E8DCC2] text-[#434B3E] hover:bg-[#DECDA8]'
+                              }`}
+                            >
+                              ${amt >= 1000 ? `${amt / 1000}k` : amt}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="block text-xs font-semibold text-[#1F2922] mb-1.5">
+                        {isCountries ? 'Countries each' : 'Cities each'}
+                      </span>
+                      <div className="flex items-center justify-between rounded-lg border-[1.5px] border-[#BFA988] bg-[#FCF8EE] p-1 h-[43px]">
+                        <button
+                          type="button"
+                          disabled={picksPerPlayer <= MIN_PICKS}
+                          onClick={() => {
+                            audio.playClick();
+                            setPicksPerPlayer((p) => Math.max(MIN_PICKS, p - 1));
+                          }}
+                          aria-label="Decrease picks per player"
+                          className="inline-flex h-8 w-9 items-center justify-center rounded-md bg-[#E8DCC2] text-[#1F2922] hover:bg-[#DECDA8] disabled:opacity-35 transition-colors"
+                        >
+                          <Minus className="h-3.5 w-3.5" strokeWidth={2.5} />
+                        </button>
+                        <span className="font-mono-tabular text-base font-bold text-[#1F2922]">
+                          {picksPerPlayer}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={picksPerPlayer >= MAX_PICKS}
+                          onClick={() => {
+                            audio.playClick();
+                            setPicksPerPlayer((p) => Math.min(MAX_PICKS, p + 1));
+                          }}
+                          aria-label="Increase picks per player"
+                          className="inline-flex h-8 w-9 items-center justify-center rounded-md bg-[#E8DCC2] text-[#1F2922] hover:bg-[#DECDA8] disabled:opacity-35 transition-colors"
+                        >
+                          <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
+                        </button>
+                      </div>
+                      <div className="mt-1.5 text-center font-mono-tabular text-[11px] text-[#66614F]">
+                        {totalLots} total {unitLabel}
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="mt-8 pt-5 atlas-rule-t">
@@ -228,19 +338,19 @@ export function SetupView({ mode, onModeChange, initialNames, onStart }: SetupVi
           </div>
           <div>
             <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922]">
-              ${STARTING_BUDGET.toLocaleString()}
+              ${effectiveBudget.toLocaleString()}
             </div>
-            <div className="mt-1 text-xs text-[#66614F]">Budget</div>
+            <div className="mt-1 text-xs text-[#66614F]">Buy-in</div>
           </div>
           <div>
             <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922]">
-              {CITIES_PER_PLAYER}
+              {picksPerPlayer}
             </div>
             <div className="mt-1 text-xs text-[#66614F]">Per player</div>
           </div>
           <div>
             <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922]">
-              3,000
+              {maxScore.toLocaleString()}
             </div>
             <div className="mt-1 text-xs text-[#66614F]">Max score</div>
           </div>

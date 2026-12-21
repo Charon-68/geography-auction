@@ -644,7 +644,9 @@ export function RevealCeremony({
                   <span className="font-mono-tabular text-2xl font-bold text-[#1F2922]">
                     {row.revealedScore.toLocaleString()}
                   </span>
-                  <span className="ml-1 font-mono-tabular text-xs text-[#66614F]">/ 3,000</span>
+                  <span className="ml-1 font-mono-tabular text-xs text-[#66614F]">
+                    / {(citiesPerPlayer * 500).toLocaleString()}
+                  </span>
                 </div>
               </div>
 

@@ -156,24 +156,53 @@ export function AuctionStage({
     return pool.length > 0 ? pool : ['Mystery', 'Atlas', 'Hidden', 'Secret'];
   }, [state.deck, state.reserveDeck]);
 
+  const onConfirmAutoAwardRef = useRef(onConfirmAutoAward);
+  const autoConfirmedRef = useRef(false);
+
+  useEffect(() => {
+    onConfirmAutoAwardRef.current = onConfirmAutoAward;
+  }, [onConfirmAutoAward]);
+
+  const finishAutoAwardNow = () => {
+    if (autoConfirmedRef.current) return;
+    autoConfirmedRef.current = true;
+    clearAutoTimers();
+    audio.cancelSpeech();
+    onConfirmAutoAwardRef.current();
+  };
+
   const revealAutoPickSlot = (slotIdx: number, onSpeechDone?: () => void) => {
     if (!state.autoAwardQueue) {
       onSpeechDone?.();
       return;
     }
-    const city = state.autoAwardQueue.cities[slotIdx];
+    const cities = state.autoAwardQueue.cities;
+    const city = cities[slotIdx];
     if (!city || revealedIdsRef.current.has(city.id)) {
       onSpeechDone?.();
       return;
     }
     revealedIdsRef.current.add(city.id);
+    const isNowAllRevealed = revealedIdsRef.current.size >= cities.length;
+    const token = autoRunTokenRef.current;
     const pickNum = autoBaseOwned + slotIdx + 1;
     audio.playAutoPickTick(pickNum);
     audio.speak(
       `Your ${ordinal(pickNum)} pick is... ${city.name}!`,
       1.0,
       1.02,
-      onSpeechDone
+      () => {
+        if (onSpeechDone) {
+          onSpeechDone();
+        } else if (isNowAllRevealed && autoRunTokenRef.current === token) {
+          const id = window.setTimeout(() => {
+            if (autoRunTokenRef.current !== token || autoConfirmedRef.current) return;
+            autoConfirmedRef.current = true;
+            onConfirmAutoAwardRef.current();
+          }, 1150);
+          autoTimersRef.current.push(id);
+        }
+      }
     );
     setLatestAutoCity(city);
     setRouletteIdx(null);
@@ -195,6 +224,7 @@ export function AuctionStage({
 
     const cities = state.autoAwardQueue.cities;
     const token = autoRunTokenRef.current;
+    autoConfirmedRef.current = false;
     revealedIdsRef.current = new Set();
     setAutoRevealedIds([]);
     setLatestAutoCity(null);
@@ -213,7 +243,15 @@ export function AuctionStage({
 
     const runSlot = (idx: number) => {
       if (autoRunTokenRef.current !== token) return;
-      if (idx >= cities.length) return;
+      if (idx >= cities.length) {
+        // Every free pick has been unveiled and recited — automatically advance to Reveal Ceremony
+        schedule(() => {
+          if (autoConfirmedRef.current) return;
+          autoConfirmedRef.current = true;
+          onConfirmAutoAwardRef.current();
+        }, 1150);
+        return;
+      }
       const city = cities[idx];
       if (!city || revealedIdsRef.current.has(city.id)) {
         runSlot(idx + 1);
@@ -249,7 +287,16 @@ export function AuctionStage({
         }
         revealAutoPickSlot(idx, () => {
           if (autoRunTokenRef.current !== token) return;
-          schedule(() => runSlot(idx + 1), 950);
+          const isFinal = revealedIdsRef.current.size >= cities.length;
+          if (isFinal) {
+            schedule(() => {
+              if (autoConfirmedRef.current) return;
+              autoConfirmedRef.current = true;
+              onConfirmAutoAwardRef.current();
+            }, 1150);
+          } else {
+            schedule(() => runSlot(idx + 1), 950);
+          }
         });
       }, elapsed + 780);
     };
@@ -294,7 +341,7 @@ export function AuctionStage({
       if (state.phase === 'AUTO_AWARD' && state.autoAwardQueue && autoFinished) {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onConfirmAutoAward();
+          finishAutoAwardNow();
         }
         return;
       }
@@ -583,10 +630,10 @@ export function AuctionStage({
               variant={primaryVariant}
               size="lg"
               disabled={!autoFinished}
-              onClick={onConfirmAutoAward}
+              onClick={finishAutoAwardNow}
               className="min-w-[240px] text-base"
             >
-              <span>{autoFinished ? 'Continue' : 'Flipping…'}</span>
+              <span>{autoFinished ? 'Opening Reveal…' : 'Flipping…'}</span>
               <ArrowRight className="h-4 w-4" />
             </AtlasButton>
           </div>
@@ -1064,8 +1111,11 @@ export function AuctionStage({
                   </div>
                 </div>
 
-                {/* 6 Collectible Slot Ticks */}
-                <div className="my-3 grid grid-cols-6 gap-1">
+                {/* Dynamic Collectible Slot Ticks */}
+                <div
+                  className="my-3 grid gap-1"
+                  style={{ gridTemplateColumns: `repeat(${state.citiesPerPlayer}, minmax(0, 1fr))` }}
+                >
                   {Array.from({ length: state.citiesPerPlayer }).map((_, sIdx) => (
                     <div
                       key={sIdx}

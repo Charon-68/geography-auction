@@ -10,10 +10,12 @@ import { LogoSplash } from './components/MeridianLogo';
 import { AtlasButton } from './components/AtlasControls';
 import {
   AuctionGameState,
+  CITIES_PER_PLAYER,
   GameMode,
   MIN_BID,
   MIN_INCREMENT,
   Player,
+  STARTING_BUDGET,
 } from './types/game';
 import {
   collectCitiesForAutoAward,
@@ -33,13 +35,15 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [mode, setMode] = useState<GameMode>('cities');
   const [savedNames, setSavedNames] = useState<string[]>(INITIAL_NAMES);
+  const [savedBudget, setSavedBudget] = useState<number>(STARTING_BUDGET);
+  const [savedPicks, setSavedPicks] = useState<number>(CITIES_PER_PLAYER);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
 
   const [state, setState] = useState<AuctionGameState>(() => ({
-    ...createNewGameState(INITIAL_NAMES, 'cities', true, true),
+    ...createNewGameState(INITIAL_NAMES, 'cities', true, true, STARTING_BUDGET, CITIES_PER_PLAYER),
     phase: 'SETUP',
   }));
 
@@ -109,15 +113,29 @@ export default function App() {
   );
 
   const handleStartGame = useCallback(
-    (names: string[], selectedMode: GameMode) => {
+    (
+      names: string[],
+      selectedMode: GameMode,
+      startingBudget = savedBudget,
+      picksPerPlayer = savedPicks
+    ) => {
       setSavedNames(names);
       setMode(selectedMode);
-      const next = createNewGameState(names, selectedMode, soundEnabled, voiceEnabled);
+      setSavedBudget(startingBudget);
+      setSavedPicks(picksPerPlayer);
+      const next = createNewGameState(
+        names,
+        selectedMode,
+        soundEnabled,
+        voiceEnabled,
+        startingBudget,
+        picksPerPlayer
+      );
       setState(next);
       audio.playReveal();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [soundEnabled, voiceEnabled]
+    [soundEnabled, voiceEnabled, savedBudget, savedPicks]
   );
 
   const handleStartFromHeader = () => {
@@ -125,7 +143,7 @@ export default function App() {
     if (form) {
       form.requestSubmit();
     } else {
-      handleStartGame(savedNames, mode);
+      handleStartGame(savedNames, mode, savedBudget, savedPicks);
     }
   };
 
@@ -516,7 +534,11 @@ export default function App() {
   const handleFinishToResults = useCallback(() => {
     audio.playVictory();
     setState((prev) => {
-      const analytics = computeGameAnalytics(prev.players, prev.citiesPerPlayer);
+      const analytics = computeGameAnalytics(
+        prev.players,
+        prev.citiesPerPlayer,
+        prev.startingBudget
+      );
       const champ = analytics.standings[0];
       if (champ) {
         saveMatchRecord({
@@ -541,7 +563,7 @@ export default function App() {
   const handleRequestRestart = () => {
     if (state.phase === 'SETUP' || state.phase === 'RESULTS') {
       setState({
-        ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled),
+        ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks),
         phase: 'SETUP',
       });
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -553,7 +575,7 @@ export default function App() {
   const handleConfirmRestart = () => {
     setConfirmRestartOpen(false);
     setState({
-      ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled),
+      ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks),
       phase: 'SETUP',
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -562,7 +584,9 @@ export default function App() {
   const handlePlayAgainSamePlayers = () => {
     handleStartGame(
       state.players.map((p) => p.name),
-      state.mode
+      state.mode,
+      state.startingBudget,
+      state.citiesPerPlayer
     );
   };
 
@@ -572,7 +596,7 @@ export default function App() {
       const j = Math.floor(Math.random() * (i + 1));
       [names[i], names[j]] = [names[j], names[i]];
     }
-    handleStartGame(names, state.mode);
+    handleStartGame(names, state.mode, state.startingBudget, state.citiesPerPlayer);
   };
 
   const activeMode = state.phase === 'SETUP' ? mode : state.mode;
@@ -613,6 +637,8 @@ export default function App() {
               mode={mode}
               onModeChange={setMode}
               initialNames={savedNames}
+              initialBudget={savedBudget}
+              initialPicksPerPlayer={savedPicks}
               onStart={handleStartGame}
             />
           )}
