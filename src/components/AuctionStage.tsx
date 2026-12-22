@@ -608,7 +608,7 @@ export function AuctionStage({
       : state.highestBidderId === me.id
         ? hotPotato ? `You pushed it for $${state.currentBid}.` : `You lead with $${state.currentBid}.`
         : me.balance < minRequired
-          ? hotPotato ? 'Too little cash to push. If it reaches you, it is yours.' : state.currentBid > 0 ? `You cannot top $${state.currentBid}.` : 'You are out of cash.'
+          ? hotPotato ? 'Too little cash left to push.' : state.currentBid > 0 ? `You cannot top $${state.currentBid}.` : 'You are out of cash.'
           : passedSet.has(me.id)
             ? 'You passed this lot.'
             : activePlayer === me
@@ -1002,7 +1002,7 @@ export function AuctionStage({
                 </p>
                 {!onlineMode && (
                   <AtlasButton variant="paper" size="sm" onClick={onRevealComplete} className="mt-5">
-                    Open Bidding
+                    {hotPotato ? 'Start' : 'Open Bidding'}
                   </AtlasButton>
                 )}
               </div>
@@ -1013,7 +1013,7 @@ export function AuctionStage({
                     {state.phase === 'SOLD_BANNER' && state.lastSold
                       ? !hotPotato
                         ? `${state.lastSold.playerName} wins!`
-                        : `${state.lastSold.playerName} ${state.currentBid > 0 ? 'is stuck with it' : 'keeps it'}`
+                        : `${state.lastSold.playerName} ${state.currentBid > 0 ? 'is stuck' : 'keeps it'}`
                       : 'All Passed'}
                   </h3>
                   {state.phase === 'SOLD_BANNER' && state.lastSold && (

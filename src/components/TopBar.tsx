@@ -19,6 +19,7 @@ interface TopBarProps {
   lotProgressText?: string;
   hideHeaderStart?: boolean;
   restartLabel?: string;
+  startLabel?: string;
   onStartFromHeader?: () => void;
   onScrollToSection?: (id: string) => void;
 }
@@ -39,6 +40,7 @@ export function TopBar({
   lotProgressText,
   hideHeaderStart = false,
   restartLabel = 'New Game',
+  startLabel = 'Start Auction',
   onStartFromHeader,
   onScrollToSection,
 }: TopBarProps) {
@@ -154,7 +156,7 @@ export function TopBar({
                 size="sm"
                 onClick={onStartFromHeader}
               >
-                Start Auction
+                {startLabel}
               </AtlasButton>
             ) : (
               <AtlasButton variant="ghost" size="sm" onClick={onOpenRules} className="max-sm:hidden!">

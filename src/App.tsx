@@ -869,6 +869,7 @@ export default function App() {
           lotProgressText={showDaily ? (daily.play === 'daily' ? 'Daily' : 'Practice') : lotProgressText}
           hideHeaderStart={!inOnlineRoom && playFormat !== 'local'}
           restartLabel={inOnlineRoom ? 'Leave Room' : showDaily ? 'Back' : 'New Game'}
+          startLabel={hotPotato ? 'Start Game' : undefined}
           onStartFromHeader={handleStartFromHeader}
           onScrollToSection={handleScrollToSection}
         />

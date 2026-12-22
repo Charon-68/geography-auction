@@ -477,7 +477,7 @@ export function ResultsView({
               tone="terracotta"
               valuation={weakest}
               metric={`${formatPoints(weakest.city.total)} / 100`}
-              subtext={`The lowest score, stuck with ${weakest.ownerName}`}
+              subtext={`${weakest.ownerName} got the lowest score of all`}
             />
             <AwardPlate
               label="Most Pushed"

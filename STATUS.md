@@ -11,6 +11,7 @@ Updated 2026-12-22.
 - Gameplay plan phase 3: Daily Meridian (same lots for everyone each UTC day, against three bots) with its own leaderboard and streak, and practice with random lots. Streaks count Daily only; Pass & Play no longer advances them.
 - Gameplay plan phase 4: two online options the host can switch on, both off by default. Sealed lots (one in every six, settled by secret maximums) and field notes (one private factor per lot, Classic only). Built before any playtests, so whether they are fun is still open.
 - Scores shown out of 100 a place (stored out of 500 as before). Online, Bid and Pass stay in place and switch on for your turn, with the reason shown while you wait; Skip is Pass & Play only. Daily shows each sale and what everyone offered, then the reveal. "How to play" (bulb) on the start screen and in Daily.
+- Hot Potato, a second game for Pass & Play and online rooms: pay to push weak places away, or get stuck with them. Saved to history, not ranked. Rules, sources and simulation are in [its plan](docs/plans/2026-12-22-hot-potato-plan.md). Balanced with simple bots only, so whether it is fun is still open.
 
 ## Before production is fully live
 - [x] `VITE_FIREBASE_*` variables are in the live build; Google sign-in is offered (checked 2026-12-22)
@@ -29,7 +30,7 @@ Updated 2026-12-22.
 - The first download is 1.6 MB (490 kB gzipped). The results screen and its charts (137 kB gzipped) follow in the background.
 - GitHub may not offer branch protection for a private repository on a free plan, so "no direct pushes to `main`" is a convention.
 
-- Pass & Play matches saved to an account do not say which commission was played: `firestore.rules` would have to allow the field first.
+- Pass & Play matches saved to an account do not say which commission or game was played: `firestore.rules` would have to allow the fields first.
 
 ## Roadmap (all free)
 See [the gameplay plan](docs/plans/2026-12-22-gameplay-plan.md). In order:
@@ -38,6 +39,6 @@ See [the gameplay plan](docs/plans/2026-12-22-gameplay-plan.md). In order:
 3. Done: Daily Meridian and practice against bots
 4. Done: hidden information, off by default
 
-Next: play real matches with and without the phase 4 options before adding anything else.
+Next: play real matches with and without the phase 4 options, and of Hot Potato, before adding anything else.
 
 Maintenance done on 2026-12-22: charts split from the first download, Express 5, lucide-react 1.x.

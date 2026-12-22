@@ -50,16 +50,16 @@ These are simple bots, not people. Playtests decide whether it is fun.
 
 One boolean, `hotPotato`, on `RoomSettings` and `AuctionGameState`. The existing slots, free picks, reveal, results and receipts stay as they are.
 
-- [ ] **Engine** (`src/engine/hotPotato.ts`, tests in `tests/hotPotato.test.ts`)
+- [x] **Engine** (`src/engine/hotPotato.ts`, tests in `tests/hotPotato.test.ts`)
   - `buildWeakDeck(playerCount, mode, picks, commission)` returns the same shape as `buildBalancedGameDeck`
   - `pushLot(state, amount)` and `takeLot(state)` return the next state; a finished round is `SOLD_BANNER` with `lastSold.price` 0
   - `lastPushes(bidHistory)` maps each player to the push they stand to pay
   - `nextOpenerId(state, players, wasUnsold)` is shared by both modes
   - `computeGameAnalytics` counts spending as starting cash minus balance, because in this mode no place has a price
-- [ ] **Server**: `performBidServer` and `performPassServer` hand over to the engine; settings switch sealed lots off; the receipt carries `hotPotato`; no leaderboard write
-- [ ] **Pass & Play**: the same two engine calls, with undo
-- [ ] **Screens**: mode picker on the start screen and in the lobby; desk wording (Push, Take it); who paid what after each round; results without prices and bargains; How to play and Rules
-- [ ] **Checks**: full online match through the API, refund and payment amounts, forced take, no leaderboard entry, browser check at desktop and phone width
+- [x] **Server**: `performBidServer` and `performPassServer` hand over to the engine; settings switch sealed lots off; the receipt carries `hotPotato`; no leaderboard write
+- [x] **Pass & Play**: the same two engine calls, with undo
+- [x] **Screens**: mode picker on the start screen and in the lobby; desk wording (Push, Take it); who paid what after each round; results without prices and bargains; How to play and Rules
+- [x] **Checks**: full online match through the API, refund and payment amounts, forced take, no leaderboard entry, browser check at desktop and phone width
 
 ## Review focus
 
