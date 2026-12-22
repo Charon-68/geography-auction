@@ -164,6 +164,7 @@ export function OnlineEntryCard({
           <div className="pt-2">
             <AtlasButton
               type="submit"
+              aria-keyshortcuts="Enter"
               variant={isCountries ? 'ocean' : 'forest'}
               size="lg"
               disabled={busy || (subTab === 'join' && roomCode.length !== 4)}
@@ -380,6 +381,7 @@ export function OnlineLobbyView({
                 size="lg"
                 disabled={!canStart}
                 onClick={onStartGame}
+                aria-keyshortcuts="Enter"
                 className="min-w-[190px]"
               >
                 <span>{members.length < 2 ? 'Need 2+ Players' : race ? 'Start Race' : settings.hotPotato ? 'Start Game' : 'Start Auction'}</span>

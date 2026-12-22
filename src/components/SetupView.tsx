@@ -493,6 +493,7 @@ export function SetupView({
                 <div className="mt-8 pt-5 atlas-rule-t">
                   <AtlasButton
                     type="submit"
+                    aria-keyshortcuts="Enter"
                     variant={isCountries ? 'ocean' : 'forest'}
                     size="lg"
                     className="w-full text-base"

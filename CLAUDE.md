@@ -30,10 +30,13 @@ Use npm (`package-lock.json` is the only lockfile). Node 22.9 or newer.
 - The server cuts an absent player's turn to 3 seconds and stops the clock when nobody is connected. Call `presenceChanged` wherever `connected` changes.
 - Firebase loads with `import()` after the first screen, Firestore only for a signed-in player. Import from `lib/firebaseConfig.ts` statically, never from `lib/firebase.ts` or `lib/firestore.ts`.
 - `src/sw.js` keeps each build in the browser for offline play and slow server starts. The build fills in its file list (`vite.config.ts`). It never touches `/api`.
-- Dialogs use `components/Modal.tsx`. Key handlers on `window` start with `isNotShortcut(e)`. A player's colour as text goes through `playerInk`.
+- A player's colour as text goes through `playerInk`.
 - Mapple (`src/engine/mapple.ts`, `src/components/mapple/`, `server/mapple.ts`) is a separate quiz. A quiz is rebuilt from its board name plus a seed, and answers are country codes. `/api/mapple/start` signs a ticket and `/api/mapple/finish` replays the answers, so never trust a score from the client. Scores sit in `mappleBoards/{board}/scores/{uid}`, sorted by the single field `sort`, so no index or rules deploy is needed. Changing the question order in `buildDailyQuiz` changes the daily being played that day.
 - A Mapple race is a room with `settings.quiz` set: it has `race` instead of `gameState` on the snapshot. Racers' answers go only to their owner (`myAnswers`).
 - Clients never read or write `/leaderboard`, `/dailyEntries` or `/mappleBoards` directly. Pass & Play matches go to `/matches` and `/users` under `firestore.rules`.
 - A new Firestore query with a filter plus a sort needs an entry in `firestore.indexes.json`. The emulator does not enforce indexes, so tests will not catch a missing one.
 - `VITE_*` values are baked in at build time: changing one on Render needs a rebuild, not a restart.
 - The build writes the client to `dist/client` (public) and the server to `dist/server.mjs` (not public). Keep them apart.
+- Keyboard: a key works because a button carries it in `aria-keyshortcuts` (`src/utils/shortcuts.ts` clicks that button). Add keys that way, not with new listeners, and list them in `ShortcutsModal.tsx`. Dialogs use `Modal.tsx`, which gives them Esc and focus handling.
+- Back never leaves by surprise: `src/hooks/useBackGuard.ts` keeps one extra history entry. Change the address only with its `setAddress`, never `history.replaceState`.
+- `README.md` is a pitch for players. Its art is drawn by `node docs/readme/build.mjs`; developer detail belongs here or in `STATUS.md`.

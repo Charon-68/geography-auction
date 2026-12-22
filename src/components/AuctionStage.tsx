@@ -15,7 +15,6 @@ import type { FieldNote } from '../engine/hidden';
 import { BidLimit, FieldNoteCard, StampBar } from './OnlineDesk';
 import { fetchLocationPhoto } from '../utils/locationPhoto';
 import { playerInk } from '../utils/ink';
-import { isNotShortcut } from '../utils/keyboard';
 import { audio } from '../utils/sound';
 
 import type { AutoAwardSyncState, StampEvent, StampKind } from '../types/multiplayer';
@@ -489,103 +488,6 @@ export function AuctionStage({
       : effectiveAutoRevealedIds.length >= state.autoAwardQueue.cities.length
     : true;
 
-  // Hot-seat laptop keyboard shortcuts
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (isNotShortcut(e)) return;
-      const target = e.target as HTMLElement | null;
-      const isTyping =
-        target?.tagName === 'INPUT' ||
-        target?.tagName === 'TEXTAREA' ||
-        target?.isContentEditable;
-
-      if (state.phase === 'SOLD_BANNER' || state.phase === 'UNSOLD_BANNER') {
-        if (!onlineMode && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault();
-          onNextLot();
-        }
-        return;
-      }
-
-      if (state.phase === 'AUTO_AWARD' && state.autoAwardQueue && autoFinished && canControlAutoAward) {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          finishAutoAwardNow();
-        }
-        return;
-      }
-
-      if (state.phase !== 'BIDDING' || !activePlayer) return;
-      if (e.key.toLowerCase() === 'z' && !isTyping && !onlineMode) {
-        e.preventDefault();
-        onUndo();
-        return;
-      }
-      if (!isMyTurn) return;
-
-      if (isTyping) {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          const parsed = Number(bidInput);
-          const check = validateBidAmount(activePlayer, parsed, state.currentBid);
-          if (check.valid) {
-            onPlaceBid(parsed);
-          } else {
-            setInputError(check.reason ?? 'Invalid bid');
-          }
-        }
-        return;
-      }
-
-      const key = e.key.toLowerCase();
-      if (key === 'p') {
-        e.preventDefault();
-        onPass();
-      } else if (key === 'b' || key === 'enter') {
-        e.preventDefault();
-        const parsed = Number(bidInput);
-        const check = validateBidAmount(activePlayer, parsed, state.currentBid);
-        if (check.valid) {
-          onPlaceBid(parsed);
-        } else {
-          setInputError(check.reason ?? 'Invalid bid');
-        }
-      } else if (['1', '2', '3', '4'].includes(key)) {
-        const jumps = [10, 20, 50, 100];
-        const inc = jumps[Number(key) - 1];
-        const proposed = state.currentBid === 0 ? inc : state.currentBid + inc;
-        const check = validateBidAmount(activePlayer, proposed, state.currentBid);
-        if (check.valid) {
-          e.preventDefault();
-          audio.playClick();
-          clearAutoTimers();
-          setBidInput(String(proposed));
-          setInputError(null);
-          onPlaceBid(proposed);
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [
-    state.phase,
-    state.currentBid,
-    state.lotUndoStack.length,
-    state.autoAwardQueue,
-    autoFinished,
-    activePlayer,
-    bidInput,
-    onPlaceBid,
-    onPass,
-    onUndo,
-    onNextLot,
-    onConfirmAutoAward,
-    onlineMode,
-    isMyTurn,
-    canControlAutoAward,
-  ]);
-
   const parsedBid = Number(bidInput);
   const canAffordMin = deskPlayer ? deskPlayer.balance >= minRequired : false;
   const bidValidation =
@@ -624,6 +526,7 @@ export function AuctionStage({
     }
     clearAutoTimers();
     setInputError(null);
+    inputRef.current?.blur(); // the next player's keys must not land in this box
     onPlaceBid(parsedBid);
   };
 
@@ -892,6 +795,7 @@ export function AuctionStage({
                 size="lg"
                 disabled={!autoFinished}
                 onClick={finishAutoAwardNow}
+                aria-keyshortcuts="Enter Space"
                 className="min-w-[240px] text-base"
               >
                 <span>{autoFinished ? 'Opening Reveal…' : 'Flipping…'}</span>
@@ -1108,6 +1012,7 @@ export function AuctionStage({
                       variant="paper"
                       size="sm"
                       onClick={allCompleted ? onStartRevealCeremony : onNextLot}
+                      aria-keyshortcuts="Enter Space"
                     >
                       <span>{allCompleted ? 'Reveal Now' : 'Skip'}</span>
                       <ArrowRight className="h-3.5 w-3.5" />
@@ -1142,7 +1047,7 @@ export function AuctionStage({
               </div>
             ) : activePlayer && deskPlayer ? (
               <>
-              <form onSubmit={handleSubmitBid} className="flex flex-1 flex-col justify-between">
+              <form noValidate onSubmit={handleSubmitBid} className="flex flex-1 flex-col justify-between">
                 <div>
                   {/* Active Bidder Header + 10s Turn Clock */}
                   <div className="pb-4 atlas-rule-b">
@@ -1200,13 +1105,14 @@ export function AuctionStage({
                   {/* One-Tap Instant Quick Raise Buttons */}
                   <div className="mt-5">
                     <div className="grid grid-cols-4 gap-2">
-                      {quickAmounts.map((amt) => {
+                      {quickAmounts.map((amt, i) => {
                         const disabled = !isMyTurn || amt > deskPlayer.balance;
                         const selected = parsedBid === amt;
                         return (
                           <button
                             key={amt}
                             type="button"
+                            aria-keyshortcuts={String(i + 1)}
                             disabled={disabled}
                             onClick={() => {
                               if (!isMyTurn || amt > deskPlayer.balance) return;
@@ -1274,6 +1180,7 @@ export function AuctionStage({
                       <input
                         ref={inputRef}
                         id="custom-bid"
+                        aria-keyshortcuts="C"
                         type="number"
                         min={minRequired}
                         max={deskPlayer.balance}
@@ -1283,6 +1190,10 @@ export function AuctionStage({
                         onChange={(e) => {
                           setBidInput(e.target.value);
                           setInputError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          // The Bid button is off for a wrong amount, so say what is wrong.
+                          if (e.key === 'Enter' && !bidValidation.valid) setInputError(bidValidation.reason ?? 'Invalid bid');
                         }}
                         className="h-12 w-full bg-transparent px-2 font-mono-tabular text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2] focus:outline-none disabled:opacity-40"
                       />
@@ -1311,6 +1222,7 @@ export function AuctionStage({
                     <div className="grid grid-cols-12 gap-2.5">
                       <AtlasButton
                         type="submit"
+                        aria-keyshortcuts="Enter B"
                         variant={primaryVariant}
                         size="lg"
                         silent={!isMyTurn}
@@ -1334,6 +1246,7 @@ export function AuctionStage({
                         size="lg"
                         silent={!isMyTurn}
                         onClick={isMyTurn ? onPass : undefined}
+                        aria-keyshortcuts="P"
                         aria-disabled={!isMyTurn}
                         aria-describedby="desk-status"
                         className="col-span-4 w-full px-3"
@@ -1355,6 +1268,7 @@ export function AuctionStage({
                         <button
                           type="button"
                           disabled={!canUndo(state)}
+                          aria-keyshortcuts="Z"
                           onClick={() => {
                             audio.playClick();
                             onUndo();

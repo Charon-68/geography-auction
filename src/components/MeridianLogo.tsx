@@ -52,15 +52,18 @@ interface LogoSplashProps {
 
 export function LogoSplash({ onDone }: LogoSplashProps) {
   const [visible, setVisible] = useState(true);
+  const handleDismiss = () => setVisible(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setVisible(false);
     }, 1250);
-    return () => window.clearTimeout(timer);
+    window.addEventListener('keydown', handleDismiss);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', handleDismiss);
+    };
   }, []);
-
-  const handleDismiss = () => setVisible(false);
 
   return (
     <AnimatePresence onExitComplete={onDone}>
@@ -73,7 +76,6 @@ export function LogoSplash({ onDone }: LogoSplashProps) {
           onClick={handleDismiss}
           role="button"
           tabIndex={0}
-          onKeyDown={handleDismiss}
           aria-label="Enter Meridian"
           className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#F2E9D5] dark:bg-[#0E141B] p-6 cursor-pointer select-none"
         >

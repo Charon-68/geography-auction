@@ -6,11 +6,6 @@ import { FACTORS, type Player } from '../types/game';
 import { STAMPS, type StampEvent, type StampKind } from '../types/multiplayer';
 import { AtlasButton } from './AtlasControls';
 
-/** The auction desk listens for Enter and Space on the window; keep them for the focused control here. */
-const keepActivationKeys = (e: React.KeyboardEvent) => {
-  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
-};
-
 interface BidLimitProps {
   limit: number | null;
   minBid: number;
@@ -30,7 +25,7 @@ export function BidLimit({ limit, minBid, balance, onSetLimit, sealed = false, h
 
   if (limit !== null) {
     return (
-      <div onKeyDown={keepActivationKeys} className="mt-4 flex items-center justify-between gap-3 pt-4 atlas-rule-t">
+      <div className="mt-4 flex items-center justify-between gap-3 pt-4 atlas-rule-t">
         <p role="status" className="text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
           {!sealed ? `Auto-${hotPotato ? 'pushing' : 'bidding'} up to $${limit}` : limit === 0 ? 'Passing this lot' : `Your envelope: $${limit}`}
         </p>
@@ -43,7 +38,6 @@ export function BidLimit({ limit, minBid, balance, onSetLimit, sealed = false, h
 
   const form = (
     <form
-      onKeyDown={keepActivationKeys}
       onSubmit={(e) => {
         e.preventDefault();
         onSetLimit(Number(draft));
@@ -83,7 +77,7 @@ export function BidLimit({ limit, minBid, balance, onSetLimit, sealed = false, h
   );
   if (sealed) return form;
   return (
-    <details onKeyDown={keepActivationKeys} className="mt-3 pt-3 atlas-rule-t">
+    <details className="mt-3 pt-3 atlas-rule-t">
       <summary className="cursor-pointer text-xs font-semibold text-[#434B3E] dark:text-[#B8B09E]">
         Auto-{hotPotato ? 'push' : 'bid'} for me
       </summary>
@@ -129,7 +123,7 @@ export function StampBar({ stamp, players, onStamp }: StampBarProps) {
   const sender = players.find((p) => p.id === shown?.playerId);
 
   return (
-    <div onKeyDown={keepActivationKeys} className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <div role="group" aria-label="Reactions" className="flex flex-wrap gap-1.5">
         {(Object.keys(STAMPS) as StampKind[]).map((kind) => (
           <button

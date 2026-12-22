@@ -95,6 +95,7 @@ export function DailyPanel({ onPlay }: { onPlay: (play: DailyPlay) => void }) {
           size="lg"
           className="w-full text-base"
           onClick={() => onPlay('daily')}
+          aria-keyshortcuts="Enter"
         >
           <span>{finished ? 'See your result' : limits.length > 0 ? 'Continue Daily' : 'Play Daily'}</span>
           <ArrowRight className="h-4 w-4" />
@@ -327,7 +328,7 @@ function LotDesk({ players, lotNumber, city, sale, isOver, mode, draft, onDraft,
                     </output>
                   </div>
                   <div className="mt-2 flex items-center gap-3">
-                    <button type="button" aria-label="Lower by $10" disabled={limit <= 10} onClick={() => onDraft(limit - 10)} className={stepClass}>
+                    <button type="button" aria-label="Lower by $10" aria-keyshortcuts="-" disabled={limit <= 10} onClick={() => onDraft(limit - 10)} className={stepClass}>
                       <Minus className="h-4 w-4" strokeWidth={2.5} />
                     </button>
                     <input
@@ -341,16 +342,17 @@ function LotDesk({ players, lotNumber, city, sale, isOver, mode, draft, onDraft,
                       onChange={(e) => onDraft(Number(e.target.value))}
                       className={`h-11 w-full min-w-0 ${mode === 'countries' ? 'accent-[#1E4D6B]' : 'accent-[#2E5A3E]'} dark:accent-[#D9A744]`}
                     />
-                    <button type="button" aria-label="Raise by $10" disabled={limit >= max} onClick={() => onDraft(limit + 10)} className={stepClass}>
+                    <button type="button" aria-label="Raise by $10" aria-keyshortcuts="+" disabled={limit >= max} onClick={() => onDraft(limit + 10)} className={stepClass}>
                       <Plus className="h-4 w-4" strokeWidth={2.5} />
                     </button>
                   </div>
                   <div className="mt-2 grid grid-cols-4 gap-2">
-                    {quickAmounts.map(({ label, amount }) => (
+                    {quickAmounts.map(({ label, amount }, i) => (
                       <button
                         key={label}
                         type="button"
                         aria-pressed={amount === limit}
+                        aria-keyshortcuts={String(i + 1)}
                         onClick={() => {
                           audio.playClick();
                           onDraft(amount);
@@ -370,7 +372,7 @@ function LotDesk({ players, lotNumber, city, sale, isOver, mode, draft, onDraft,
               )}
             </div>
             <div className="mt-4 flex gap-2.5">
-              <AtlasButton type="submit" silent size="lg" variant={accent} className="flex-1">
+              <AtlasButton type="submit" silent size="lg" variant={accent} aria-keyshortcuts="Enter B" className="flex-1">
                 {sale ? (
                   <>
                     <span>{isOver ? 'Reveal the scores' : 'Next place'}</span>
@@ -380,7 +382,7 @@ function LotDesk({ players, lotNumber, city, sale, isOver, mode, draft, onDraft,
                   <span>Bid up to ${limit}</span>
                 )}
               </AtlasButton>
-              <AtlasButton silent size="lg" variant="terracotta" aria-disabled={Boolean(sale)} onClick={sale ? undefined : () => onBid(0)}>
+              <AtlasButton silent size="lg" variant="terracotta" aria-keyshortcuts="P" aria-disabled={Boolean(sale)} onClick={sale ? undefined : () => onBid(0)}>
                 Pass
               </AtlasButton>
             </div>

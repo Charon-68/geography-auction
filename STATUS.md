@@ -17,6 +17,7 @@ Updated 2026-12-23.
 - An unfinished Pass & Play match, a closed tab's online seat, player names and settings are remembered in the browser.
 - Offline play and installing after one visit. Checked in Chrome only.
 - Browser tests: a whole match against the computer, keyboard, offline, rejoining, and WCAG AA checks of the main screens in both themes at phone width.
+- Keyboard play everywhere: Esc closes or goes back, Enter presses the main button, `?` lists every key and can switch the letter keys off. The Mapple map works with the arrow keys. The browser's Back button asks before it leaves a game or the site.
 
 ## Before production is fully live
 - [x] `VITE_FIREBASE_*` variables are in the live build; Google sign-in is offered (checked 2026-12-22)
