@@ -279,9 +279,10 @@ class AuctionAudio {
       });
     }
 
-    if (winnerName && typeof price === 'number' && itemName) {
+    if (winnerName && itemName) {
       this.speak(
-        `Sold! ${itemName} to ${winnerName} for ${price} dollars.`,
+        // No price in Hot Potato: whoever receives the place pays nothing
+        price === undefined ? `${itemName} goes to ${winnerName}.` : `Sold! ${itemName} to ${winnerName} for ${price} dollars.`,
         1.08,
         1.0,
         () => {

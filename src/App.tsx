@@ -4,6 +4,7 @@ import { TopBar } from './components/TopBar';
 import { SetupView } from './components/SetupView';
 import { DailyView, type DailyPlay } from './components/DailyView';
 import { OnlineLobbyView } from './components/OnlineLobby';
+import { nextOpenerId, pushLot, takeLot } from './engine/hotPotato';
 import { AuctionStage } from './components/AuctionStage';
 import { RevealCeremony } from './components/RevealCeremony';
 import { RulesModal } from './components/RulesModal';
@@ -28,7 +29,6 @@ import {
   drawNextCity,
   getEligiblePlayers,
   getNextEligiblePlayerId,
-  getOpeningPlayerId,
 } from './engine/auction';
 import { audio } from './utils/sound';
 import { saveMatchRecord } from './utils/history';
@@ -56,6 +56,19 @@ function readRoomCodeFromUrl(): string {
   }
 }
 
+/** Hot Potato: the sound and the undo step for a push or a take. */
+function settlePotato(prev: AuctionGameState, next: AuctionGameState): AuctionGameState {
+  if (next === prev) return prev;
+  if (next.phase === 'SOLD_BANNER') {
+    audio.playSold(next.lastSold?.playerName, undefined, next.lastSold?.city.name);
+    return next;
+  }
+  audio.playBid(next.bidHistory.length);
+  const { currentBid, highestBidderId, passedPlayerIds, activePlayerId, bidHistory } = prev;
+  const step = { currentBid, highestBidderId, passedPlayerIds, activePlayerId, bidHistory };
+  return { ...next, lotUndoStack: [...prev.lotUndoStack, step] };
+}
+
 export default function App() {
   const initialUrlRoom = useMemo(() => readRoomCodeFromUrl(), []);
   const [showSplash, setShowSplash] = useState(true);
@@ -68,6 +81,7 @@ export default function App() {
   );
   const [daily, setDaily] = useState<{ play: DailyPlay; round: number } | null>(null);
   const [commission, setCommission] = useState<CommissionId>('classic');
+  const [hotPotato, setHotPotato] = useState(false);
   const [mode, setMode] = useState<GameMode>('cities');
   const [savedNames, setSavedNames] = useState<string[]>(INITIAL_NAMES);
   const [savedBudget, setSavedBudget] = useState<number>(STARTING_BUDGET);
@@ -165,6 +179,7 @@ export default function App() {
       playedAt,
       mode: gs.mode,
       commission: gs.commission,
+      hotPotato: gs.hotPotato,
       championName: champ.player.name,
       championScore: champ.totalScore,
       playerCount: gs.players.length,
@@ -262,13 +277,14 @@ export default function App() {
         voiceEnabled,
         startingBudget,
         picksPerPlayer,
-        commission
+        commission,
+        hotPotato
       );
       setState(next);
       audio.playReveal();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [soundEnabled, voiceEnabled, savedBudget, savedPicks, commission]
+    [soundEnabled, voiceEnabled, savedBudget, savedPicks, commission, hotPotato]
   );
 
   const handleStartFromHeader = () => {
@@ -293,6 +309,7 @@ export default function App() {
     (amount: number) => {
       setState((prev) => {
         if (prev.phase !== 'BIDDING' || !prev.currentCity) return prev;
+        if (prev.hotPotato) return settlePotato(prev, pushLot(prev, amount));
         const bidder = prev.players.find((p) => p.id === prev.activePlayerId);
         if (!bidder) return prev;
 
@@ -368,6 +385,7 @@ export default function App() {
   const handlePass = useCallback(() => {
     setState((prev) => {
       if (prev.phase !== 'BIDDING' || !prev.currentCity) return prev;
+      if (prev.hotPotato) return settlePotato(prev, takeLot(prev));
       const passer = prev.players.find((p) => p.id === prev.activePlayerId);
       if (!passer) return prev;
 
@@ -552,8 +570,7 @@ export default function App() {
         };
       }
 
-      const preferredOpener = wasUnsold ? prev.openingPlayerId : prev.previousWinnerId;
-      const openingPlayerId = getOpeningPlayerId(players, preferredOpener, prev.citiesPerPlayer);
+      const openingPlayerId = nextOpenerId(prev, players, wasUnsold);
 
       audio.playReveal();
 
@@ -698,6 +715,7 @@ export default function App() {
       playedAt,
       mode: state.mode,
       commission: state.commission,
+      hotPotato: state.hotPotato,
       championName: champ.player.name,
       championScore: champ.totalScore,
       playerCount: state.players.length,
@@ -710,6 +728,7 @@ export default function App() {
         matchId: `loc_${Date.now()}_${user.uid.slice(0, 8)}`,
         mode: state.mode,
         commission: state.commission,
+        hotPotato: state.hotPotato,
         championName: champ.player.name,
         championScore: champ.totalScore,
         playerScore: champ.totalScore,
@@ -750,7 +769,7 @@ export default function App() {
     }
     if (state.phase === 'SETUP' || state.phase === 'RESULTS') {
       setState({
-        ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks, commission),
+        ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks, commission, hotPotato),
         phase: 'SETUP',
       });
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -769,7 +788,7 @@ export default function App() {
       return;
     }
     setState({
-      ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks, commission),
+      ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks, commission, hotPotato),
       phase: 'SETUP',
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -888,6 +907,8 @@ export default function App() {
                   onModeChange={setMode}
                   commission={commission}
                   onCommissionChange={setCommission}
+                  hotPotato={hotPotato}
+                  onHotPotatoChange={setHotPotato}
                   initialNames={savedNames}
                   initialBudget={savedBudget}
                   initialPicksPerPlayer={savedPicks}
@@ -959,6 +980,7 @@ export default function App() {
                 <RevealCeremony
                   mode={displayState.mode}
                   commission={displayState.commission}
+                  hotPotato={displayState.hotPotato}
                   players={displayState.players}
                   citiesPerPlayer={displayState.citiesPerPlayer}
                   revealedCityIds={displayState.revealedCityIds}

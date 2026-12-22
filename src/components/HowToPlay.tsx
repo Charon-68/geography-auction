@@ -22,6 +22,17 @@ const GUIDES = {
     ],
     tip: 'Leftover cash is worth nothing. Watch your cash per slot, and spend it.',
   },
+  hotPotato: {
+    title: 'Hot Potato',
+    goal: 'Dodge the worst places. The highest total score still wins.',
+    steps: [
+      { title: 'See the place', text: 'Every place comes from the weaker part of the atlas. Its score stays hidden until the end.' },
+      { title: 'Push it or take it', text: 'You have 10 seconds. To push it to the next player, name at least $10 more than the last push.' },
+      { title: 'The first to stop is stuck', text: 'They get the place and pay nothing. Everyone else pays their own last push.' },
+      { title: 'Fill every slot', text: 'Everyone ends with the same number of places. Then all scores are revealed.' },
+    ],
+    tip: 'You must take some places anyway, so accept the decent ones and save your cash for the terrible ones. If you cannot afford the next push, the place is yours.',
+  },
   daily: {
     title: 'Daily Meridian',
     goal: `Collect ${DAILY_PICKS} places with a higher total score than your three rivals.`,

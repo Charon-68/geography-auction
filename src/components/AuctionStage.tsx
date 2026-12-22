@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Undo2, AlertCircle } from 'lucide-react';
 import type { AuctionGameState, City, Player } from '../types/game';
 import { cashPerSlot, getMinRequiredBid, validateBidAmount } from '../engine/auction';
+import { lastPushes } from '../engine/hotPotato';
 import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
 import { WorldAtlasMap } from './WorldAtlasMap';
@@ -108,6 +109,7 @@ export function AuctionStage({
     isHost ||
     (Boolean(myPlayerId) && state.autoAwardQueue?.playerId === myPlayerId);
   const isCountries = state.mode === 'countries';
+  const { hotPotato } = state;
   const primaryVariant = isCountries ? 'ocean' : 'forest';
   const minRequired = getMinRequiredBid(state.currentBid);
   const [bidInput, setBidInput] = useState<string>(String(minRequired));
@@ -563,6 +565,7 @@ export function AuctionStage({
   const balanceAfterProposed =
     deskPlayer && Number.isFinite(parsedBid) ? deskPlayer.balance - parsedBid : 0;
   const isRiskyAllIn =
+    !hotPotato &&
     bidValidation.valid &&
     remainingSlotsAfterThis > 0 &&
     balanceAfterProposed < remainingSlotsAfterThis * 10;
@@ -592,7 +595,9 @@ export function AuctionStage({
 
   const allCompleted = state.players.every((p) => p.cities.length >= state.citiesPerPlayer);
   const passedSet = new Set(state.passedPlayerIds);
-  const deskCashPerSlot = deskPlayer ? cashPerSlot(deskPlayer, state.citiesPerPlayer) : null;
+  const pushes = lastPushes(state.bidHistory);
+  const deskStake = hotPotato && deskPlayer ? pushes.get(deskPlayer.id) : undefined;
+  const deskCashPerSlot = deskPlayer && !hotPotato ? cashPerSlot(deskPlayer, state.citiesPerPlayer) : null;
   const lastEntry = state.bidHistory.at(-1);
   const lastEntryText = lastEntry && `${lastEntry.playerName}: ${lastEntry.type === 'bid' ? `$${lastEntry.amount}` : 'pass'}`;
   // Why the buttons are inactive: a greyed-out control needs its reason on screen.
@@ -601,13 +606,13 @@ export function AuctionStage({
     : me.cities.length >= state.citiesPerPlayer
       ? 'Your collection is complete.'
       : state.highestBidderId === me.id
-        ? `You lead with $${state.currentBid}.`
+        ? hotPotato ? `You pushed it for $${state.currentBid}.` : `You lead with $${state.currentBid}.`
         : me.balance < minRequired
-          ? state.currentBid > 0 ? `You cannot top $${state.currentBid}.` : 'You are out of cash.'
+          ? hotPotato ? 'Too little cash to push. If it reaches you, it is yours.' : state.currentBid > 0 ? `You cannot top $${state.currentBid}.` : 'You are out of cash.'
           : passedSet.has(me.id)
             ? 'You passed this lot.'
             : activePlayer === me
-              ? 'You open this lot.'
+              ? hotPotato ? 'You start this one.' : 'You open this lot.'
               : `Waiting for ${activePlayer?.name ?? 'the next lot'}.`;
 
   const focalLot =
@@ -676,6 +681,7 @@ export function AuctionStage({
         balance={me.balance}
         onSetLimit={onSetLimit}
         sealed={state.isSealedLot}
+        hotPotato={hotPotato}
       />
     ) : null;
 
@@ -903,7 +909,7 @@ export function AuctionStage({
                         transition={{ delay: 0.14, type: 'spring', stiffness: 400, damping: 18 }}
                         className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 atlas-stamp px-6 py-2.5 text-xl sm:text-2xl text-[#B84A35] dark:text-[#E5836B] shadow-md"
                       >
-                        Sold · ${state.lastSold.price}
+                        {!hotPotato ? `Sold · $${state.lastSold.price}` : state.currentBid > 0 ? 'Stuck!' : 'Kept'}
                       </motion.div>
                     )}
 
@@ -929,7 +935,9 @@ export function AuctionStage({
             <div className="atlas-plate rounded-xl px-5 py-4 flex items-center justify-between gap-4">
               <div>
                 <div className="text-xs text-[#66614F] dark:text-[#8A96A3]">
-                  {state.phase === 'SOLD_BANNER'
+                  {hotPotato
+                    ? state.currentBid > 0 || state.phase === 'SOLD_BANNER' ? 'Last push' : 'First push from'
+                    : state.phase === 'SOLD_BANNER'
                     ? 'Hammer price'
                     : state.currentBid > 0
                       ? 'Highest bid'
@@ -941,7 +949,7 @@ export function AuctionStage({
                   <RollingCurrency
                     value={
                       state.phase === 'SOLD_BANNER' && state.lastSold
-                        ? state.lastSold.price
+                        ? hotPotato ? state.currentBid : state.lastSold.price
                         : state.currentBid > 0
                           ? state.currentBid
                           : 10
@@ -952,7 +960,9 @@ export function AuctionStage({
 
               <div className="text-right">
                 <div className="text-xs text-[#66614F] dark:text-[#8A96A3]">
-                  {state.phase === 'SOLD_BANNER' ? 'Winner' : 'Leader'}
+                  {hotPotato
+                    ? state.phase === 'SOLD_BANNER' ? 'Goes to' : 'Pushed by'
+                    : state.phase === 'SOLD_BANNER' ? 'Winner' : 'Leader'}
                 </div>
                 <div className="mt-0.5 flex items-center justify-end gap-2">
                   {state.phase === 'SOLD_BANNER' && state.lastSold ? (
@@ -1001,19 +1011,36 @@ export function AuctionStage({
                 <div>
                   <h3 className="font-display-soft text-3xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                     {state.phase === 'SOLD_BANNER' && state.lastSold
-                      ? `${state.lastSold.playerName} wins!`
+                      ? !hotPotato
+                        ? `${state.lastSold.playerName} wins!`
+                        : `${state.lastSold.playerName} ${state.currentBid > 0 ? 'is stuck with it' : 'keeps it'}`
                       : 'All Passed'}
                   </h3>
                   {state.phase === 'SOLD_BANNER' && state.lastSold && (
                     <p className="mt-1.5 font-mono-tabular text-sm font-semibold text-[#434B3E] dark:text-[#B8B09E]">
-                      ${state.lastSold.price} ·{' '}
+                      {hotPotato ? 'Pays nothing' : `$${state.lastSold.price}`} ·{' '}
                       {state.players.find((p) => p.id === state.lastSold?.playerId)?.cities.length ??
                         0}
                       /{state.citiesPerPlayer}
                     </p>
                   )}
 
-                  {state.bidHistory.length > 0 && (
+                  {hotPotato && pushes.size > 0 && (
+                    <ul className="mt-6 pt-4 atlas-rule-t text-sm">
+                      {state.players
+                        .filter((p) => pushes.has(p.id) && p.id !== state.lastSold?.playerId)
+                        .map((p) => (
+                          <li key={p.id} className="flex items-center justify-between py-1.5 atlas-rule-b">
+                            <span className="font-medium text-[#1F2922] dark:text-[#EAE3D2]">{p.name} pays</span>
+                            <span className="font-mono-tabular font-semibold text-[#B84A35] dark:text-[#E5836B]">
+                              ${pushes.get(p.id)}
+                            </span>
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+
+                  {!hotPotato && state.bidHistory.length > 0 && (
                     <div className="mt-6 pt-4 atlas-rule-t">
                       <div className="max-h-52 space-y-1 overflow-y-auto pr-1 text-xs">
                         {[...state.bidHistory].reverse().slice(0, 10).map((entry, i) => (
@@ -1091,13 +1118,13 @@ export function AuctionStage({
                             className="text-xs font-bold"
                             style={{ color: isBiddingWar ? '#D96953' : activePlayer.color }}
                           >
-                            {isMyTurn ? 'On the clock' : 'Now bidding'}
+                            {isMyTurn || hotPotato ? 'On the clock' : 'Now bidding'}
                           </span>
                           {isBiddingWar && (
                             <>
                               <span aria-hidden="true" className="text-[#A69577] dark:text-[#556372]">·</span>
                               <span className="text-xs font-bold text-[#B84A35] dark:text-[#E5836B]">
-                                {bidCountOnLot >= 4 ? `Bidding war · ${bidCountOnLot} bids` : 'High stakes'}
+                                {bidCountOnLot >= 4 ? hotPotato ? `Too hot · ${bidCountOnLot} pushes` : `Bidding war · ${bidCountOnLot} bids` : 'High stakes'}
                               </span>
                             </>
                           )}
@@ -1126,6 +1153,7 @@ export function AuctionStage({
                         </div>
                         <div className="text-[11px] font-mono-tabular font-semibold text-[#434B3E] dark:text-[#B8B09E]">
                           {deskPlayer.cities.length}/{state.citiesPerPlayer}
+                          {deskStake !== undefined && <div className="text-[#B84A35] dark:text-[#E5836B]">${deskStake} at stake</div>}
                           {deskCashPerSlot !== null && <div>${deskCashPerSlot}/slot</div>}
                         </div>
                       </div>
@@ -1188,7 +1216,7 @@ export function AuctionStage({
                   <div className="mt-4">
                     <div className="flex items-center justify-between mb-1.5">
                       <label htmlFor="custom-bid" className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-                        Custom bid
+                        Custom {hotPotato ? 'push' : 'bid'}
                       </label>
                       {canAffordMin && isMyTurn && (
                         <button
@@ -1258,7 +1286,9 @@ export function AuctionStage({
                       >
                         <BrassGavelIcon size={17} />
                         <span>
-                          {state.currentBid === 0
+                          {hotPotato
+                            ? `Push for $${Number.isFinite(parsedBid) ? parsedBid : minRequired}`
+                            : state.currentBid === 0
                             ? `Open $${Number.isFinite(parsedBid) ? parsedBid : minRequired}`
                             : `Bid $${Number.isFinite(parsedBid) ? parsedBid : minRequired}`}
                         </span>
@@ -1273,18 +1303,18 @@ export function AuctionStage({
                         aria-describedby="desk-status"
                         className="col-span-4 w-full px-3"
                       >
-                        Pass
+                        {hotPotato ? 'Take it' : 'Pass'}
                       </AtlasButton>
                     </div>
 
                     <div className="flex items-center justify-between pt-1 text-xs text-[#434B3E] dark:text-[#B8B09E]">
                       {onlineMode && (
                         <span id="desk-status" role="status" className="shrink-0 pr-3 text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-                          {isMyTurn ? 'Bid or pass.' : waitReason}
+                          {!isMyTurn ? waitReason : hotPotato ? 'Push it or take it.' : 'Bid or pass.'}
                         </span>
                       )}
                       <span className="truncate pr-2 font-mono-tabular text-[11px] text-[#66614F] dark:text-[#8A96A3]">
-                        {lastEntryText ?? 'B Bid · P Pass · 1–4 Instant Bid'}
+                        {lastEntryText ?? (hotPotato ? 'B Push · P Take it · 1–4 Instant Push' : 'B Bid · P Pass · 1–4 Instant Bid')}
                       </span>
                       {!onlineMode && (
                         <button
@@ -1332,7 +1362,7 @@ export function AuctionStage({
               (state.phase === 'BIDDING' || state.phase === 'REVEALING') &&
               passedSet.has(player.id);
             const isFull = player.cities.length >= state.citiesPerPlayer;
-            const slotCash = cashPerSlot(player, state.citiesPerPlayer);
+            const slotCash = hotPotato ? null : cashPerSlot(player, state.citiesPerPlayer);
 
             const statusText = isFull
               ? 'Complete'
@@ -1341,7 +1371,7 @@ export function AuctionStage({
                 : isActive
                   ? 'On the clock'
                   : isLeading
-                    ? 'Leading'
+                    ? hotPotato ? 'Pushed last' : 'Leading'
                     : isPassed
                       ? 'Passed'
                       : 'Waiting';
@@ -1447,9 +1477,11 @@ export function AuctionStage({
                             {ac.city.name}
                           </span>
                         </div>
-                        <span className="font-mono-tabular text-[#66614F] dark:text-[#8A96A3] shrink-0">
-                          {ac.isFreeAutoAward ? 'Free' : `$${ac.price}`}
-                        </span>
+                        {!hotPotato && (
+                          <span className="font-mono-tabular text-[#66614F] dark:text-[#8A96A3] shrink-0">
+                            {ac.isFreeAutoAward ? 'Free' : `$${ac.price}`}
+                          </span>
+                        )}
                       </div>
                     ))
                   )}

@@ -14,6 +14,7 @@ import {
 } from '../types/game';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
+import { GamePicker } from './GamePicker';
 import { DailyPanel, type DailyPlay } from './DailyView';
 import { HowToPlay } from './HowToPlay';
 import { OnlineEntryCard } from './OnlineLobby';
@@ -31,6 +32,8 @@ interface SetupViewProps {
   onModeChange: (mode: GameMode) => void;
   commission: CommissionId;
   onCommissionChange: (id: CommissionId) => void;
+  hotPotato: boolean;
+  onHotPotatoChange: (hotPotato: boolean) => void;
   initialNames: string[];
   initialBudget: number;
   initialPicksPerPlayer: number;
@@ -56,6 +59,8 @@ export function SetupView({
   onModeChange,
   commission,
   onCommissionChange,
+  hotPotato,
+  onHotPotatoChange,
   initialNames,
   initialBudget,
   initialPicksPerPlayer,
@@ -141,11 +146,15 @@ export function SetupView({
                 className="font-display-soft font-bold tracking-tight text-[#1F2922] dark:text-[#EAE3D2] leading-[1.03]"
                 style={{ fontSize: 'clamp(2.5rem, 4.9vw, 4.15rem)', textWrap: 'balance' }}
               >
-                {isDaily ? 'Daily Meridian.' : isCountries ? 'World Countries Auction.' : 'World Cities Auction.'}
+                {isDaily ? 'Daily Meridian.' : `World ${isCountries ? 'Countries' : 'Cities'} ${hotPotato ? 'Hot Potato' : 'Auction'}.`}
               </h1>
 
               {!isDaily && <>
               <div className="mt-6">
+                <GamePicker hotPotato={hotPotato} onChange={onHotPotatoChange} accent={isCountries ? 'ocean' : 'forest'} />
+              </div>
+
+              <div className="mt-5">
                 <AtlasSegmented<GameMode>
                   value={mode}
                   onChange={onModeChange}
@@ -201,7 +210,7 @@ export function SetupView({
                 />
               </div>
 
-              {!isDaily && <HowToPlay guide="auction" className="mb-5 self-start" />}
+              {!isDaily && <HowToPlay guide={hotPotato ? 'hotPotato' : 'auction'} className="mb-5 self-start" />}
 
               {isDaily ? (
                 <DailyPanel onPlay={onPlayDaily} />
@@ -209,6 +218,7 @@ export function SetupView({
                 <OnlineEntryCard
                   mode={mode}
                   commission={commission}
+                  hotPotato={hotPotato}
                   defaultName={names[0] || ''}
                   initialBudget={effectiveBudget}
                   initialPicksPerPlayer={picksPerPlayer}
@@ -396,7 +406,7 @@ export function SetupView({
                     size="lg"
                     className="w-full text-base"
                   >
-                    <span>Start Auction</span>
+                    <span>{hotPotato ? 'Start Game' : 'Start Auction'}</span>
                     <ArrowRight className="h-4 w-4" />
                   </AtlasButton>
                 </div>

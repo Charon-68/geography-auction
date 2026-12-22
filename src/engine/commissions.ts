@@ -16,9 +16,9 @@ export function isCommissionId(raw: unknown): raw is CommissionId {
   return COMMISSION_IDS.includes(raw as CommissionId);
 }
 
-/** " · Heritage" after a match's mode; nothing for Classic or for records saved before commissions. */
-export function commissionTag(id: CommissionId = 'classic'): string {
-  return id === 'classic' ? '' : ` · ${COMMISSIONS[id].label}`;
+/** " · Hot Potato · Heritage" after a match's deck; nothing for a Classic auction or for older records. */
+export function matchTag({ commission = 'classic', hotPotato }: { commission?: CommissionId; hotPotato?: boolean }): string {
+  return `${hotPotato ? ' · Hot Potato' : ''}${commission === 'classic' ? '' : ` · ${COMMISSIONS[commission].label}`}`;
 }
 
 /** Rescores the pool out of 500 on the client's factors and re-tiers it (top 25% high, bottom 30% low). */

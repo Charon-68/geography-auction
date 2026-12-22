@@ -20,6 +20,7 @@ import {
 import { isCommissionId } from './src/engine/commissions';
 import { dailyMode, dailySeed, dailyStandings, isLimitList, isOpenDay, playDaily, resolveSealedLot } from './src/engine/daily';
 import { dealFieldNotes, SEALED_EVERY, type FieldNote } from './src/engine/hidden';
+import { nextOpenerId, pushLot, takeLot } from './src/engine/hotPotato';
 import {
   CITIES_PER_PLAYER,
   MIN_BID,
@@ -146,6 +147,7 @@ function computeReceiptSignature(payload: Omit<SignedMatchReceipt, 'sig'>): stri
     roomCode: payload.roomCode,
     mode: payload.mode,
     commission: payload.commission,
+    ...(payload.hotPotato && { hotPotato: true }), // left out otherwise, so older receipts still verify
     championName: payload.championName,
     championScore: payload.championScore,
     maxScore: payload.maxScore,
@@ -210,6 +212,7 @@ function validateReceiptStructure(raw: unknown): SignedMatchReceipt | null {
     roomCode: raw.roomCode,
     mode: raw.mode,
     commission: raw.commission,
+    ...(raw.hotPotato === true && { hotPotato: true }),
     championName: raw.championName,
     championScore: raw.championScore,
     maxScore: raw.maxScore,
@@ -260,6 +263,7 @@ function mintMatchReceiptOnce(room: RoomRecord): SignedMatchReceipt | null {
     roomCode: room.code,
     mode: gs.mode,
     commission: gs.commission,
+    ...(gs.hotPotato && { hotPotato: true }),
     championName: champ.player.name.slice(0, 40),
     championScore: champ.totalScore,
     maxScore: gs.citiesPerPlayer * 500,
@@ -316,10 +320,11 @@ function sanitizeSettings(
   const minBudget = Math.max(50, citiesPerPlayer * MIN_BID);
   const startingBudget = Math.max(minBudget, Math.min(50_000, rawBudget));
   const commission = isCommissionId(patch.commission) ? patch.commission : current.commission;
-  const sealedLots = typeof patch.sealedLots === 'boolean' ? patch.sealedLots : current.sealedLots;
+  const hotPotato = typeof patch.hotPotato === 'boolean' ? patch.hotPotato : current.hotPotato;
+  const sealedLots = !hotPotato && (typeof patch.sealedLots === 'boolean' ? patch.sealedLots : current.sealedLots);
   const fieldNotes =
     commission === 'classic' && (typeof patch.fieldNotes === 'boolean' ? patch.fieldNotes : current.fieldNotes);
-  return { mode, commission, startingBudget, citiesPerPlayer, sealedLots, fieldNotes };
+  return { mode, commission, startingBudget, citiesPerPlayer, hotPotato, sealedLots, fieldNotes };
 }
 
 function generateRoomCode(): string {
@@ -559,6 +564,7 @@ function refreshTeasers(room: RoomRecord): void {
 function performBidServer(room: RoomRecord, bidderId: string, amount: number): void {
   const prev = room.gameState;
   if (!prev || prev.phase !== 'BIDDING' || prev.activePlayerId !== bidderId) return;
+  if (prev.hotPotato) return settlePotato(room, pushLot(prev, amount));
   const bidder = prev.players.find((p) => p.id === bidderId);
   if (!bidder) return;
 
@@ -618,10 +624,29 @@ function performBidServer(room: RoomRecord, bidderId: string, amount: number): v
   broadcastRoom(room, { type: 'bid', intensity: bidCount });
 }
 
+/** Hot Potato: puts a push or a take on the table. */
+function settlePotato(room: RoomRecord, next: AuctionGameState): void {
+  if (next === room.gameState) return;
+  room.gameState = next;
+  if (next.phase === 'BIDDING') {
+    startTurnTimer(room);
+    broadcastRoom(room, { type: 'bid', intensity: next.bidHistory.length });
+    return;
+  }
+  const { playerName, city } = next.lastSold!;
+  room.bidLimits.clear();
+  clearRoomTimers(room);
+  broadcastRoom(room, { type: 'sold', winnerName: playerName, itemName: city.name });
+  scheduleRoomTimer(room, 4000, () => {
+    if (room.gameState?.phase === 'SOLD_BANNER') advanceAfterResolutionServer(room, false);
+  });
+}
+
 function performPassServer(room: RoomRecord, passerId: string): void {
   const prev = room.gameState;
   if (!prev || prev.phase !== 'BIDDING' || !prev.currentCity) return;
   if (prev.activePlayerId !== passerId) return;
+  if (prev.hotPotato) return settlePotato(room, takeLot(prev));
   const passer = prev.players.find((p) => p.id === passerId);
   if (!passer) return;
 
@@ -766,7 +791,8 @@ function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_
   const histLenAtStart = gs.bidHistory.length;
   room.turnDeadlineAt = deadline;
   const msLeft = Math.max(0, deadline - Date.now());
-  const delay = room.bidLimits.has(activeIdAtStart) ? Math.min(LIMIT_BID_DELAY_MS, msLeft) : msLeft;
+  const isStuck = gs.hotPotato && !gs.players.some((p) => p.id === activeIdAtStart && p.balance >= MIN_BID); // cannot open
+  const delay = isStuck || room.bidLimits.has(activeIdAtStart) ? Math.min(LIMIT_BID_DELAY_MS, msLeft) : msLeft;
   scheduleRoomTimer(room, delay, () => {
     const curr = room.gameState;
     if (
@@ -987,8 +1013,7 @@ function advanceAfterResolutionServer(room: RoomRecord, wasUnsold: boolean): voi
     return;
   }
 
-  const preferredOpener = wasUnsold ? prev.openingPlayerId : prev.previousWinnerId;
-  const openingPlayerId = getOpeningPlayerId(prev.players, preferredOpener, prev.citiesPerPlayer);
+  const openingPlayerId = nextOpenerId(prev, prev.players, wasUnsold);
 
   room.gameState = {
     ...prev,
@@ -1268,7 +1293,8 @@ function startNewMatchInRoom(room: RoomRecord, shuffleOrder: boolean): void {
     true,
     room.settings.startingBudget,
     room.settings.citiesPerPlayer,
-    room.settings.commission
+    room.settings.commission,
+    room.settings.hotPotato
   );
 
   // Align game player IDs & colors strictly to authoritative room member IDs
@@ -1401,6 +1427,7 @@ function createRoomRecord(
       commission: 'classic',
       startingBudget: STARTING_BUDGET,
       citiesPerPlayer: CITIES_PER_PLAYER,
+      hotPotato: false,
       sealedLots: false,
       fieldNotes: false,
     },
@@ -2234,6 +2261,7 @@ async function startServer(): Promise<void> {
         displayName: submittedName(body.displayName, verifiedUser.displayName),
         mode: receipt.mode,
         commission: receipt.commission,
+        hotPotato: receipt.hotPotato,
         championName: receipt.championName,
         championScore: receipt.championScore,
         playerScore,

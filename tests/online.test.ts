@@ -71,6 +71,7 @@ function sign(receipt: SignedMatchReceipt): SignedMatchReceipt {
   const sorted = (rec: object) => Object.fromEntries(Object.entries(rec).sort(([a], [b]) => (a < b ? -1 : 1)));
   const canonical = JSON.stringify({
     v: 3, receiptId: r.receiptId, nonce: r.nonce, roomCode: r.roomCode, mode: r.mode, commission: r.commission,
+    ...(r.hotPotato && { hotPotato: true }),
     championName: r.championName, championScore: r.championScore, maxScore: r.maxScore,
     playerCount: r.playerCount, citiesPerPlayer: r.citiesPerPlayer, mvpName: r.mvpName, mvpScore: r.mvpScore,
     playerScores: sorted(r.playerScores), seatOwners: sorted(r.seatOwners), issuedAt: r.issuedAt, expiresAt: r.expiresAt,
@@ -100,12 +101,12 @@ test('serves the app but not the server bundle', async () => {
 });
 
 /** Two signed-in players bid through a whole match. */
-async function playSignedMatch(names: [string, string], commission: RoomSettings['commission']) {
+async function playSignedMatch(names: [string, string], commission: RoomSettings['commission'], hotPotato = false) {
   const [alice, bob] = [await signInTestUser(names[0]), await signInTestUser(names[1])];
 
   const created = await call(
     '/api/rooms/create',
-    { playerName: 'Alice', settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100, commission } },
+    { playerName: 'Alice', settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100, commission, hotPotato } },
     { 'X-Firebase-Id-Token': alice.idToken }
   );
   assert.equal(created.status, 200);
@@ -213,6 +214,24 @@ test('a commission match is recorded once but stays off the leaderboard', async 
   );
   const board = await call('/api/leaderboard?limit=50');
   assert.equal(board.status, 200);
+  assert.ok(!board.data.items.some((i: { receiptId: string }) => i.receiptId === receipt.receiptId));
+});
+
+test('a Hot Potato match is recorded once, says so, and stays off the leaderboard', async () => {
+  const { alice, host, snap, receipt, submit } = await playSignedMatch(['hana', 'ivan'], 'classic', true);
+  assert.ok(snap.gameState!.hotPotato && receipt.hotPotato);
+  assert.ok(snap.gameState!.players.every((p) => p.cities.length === 2 && p.cities.every((c) => c.price === 0)));
+
+  const { hotPotato: _flag, ...asAuction } = receipt;
+  assert.equal((await submit(alice.idToken, host.playerId, asAuction)).data.code, 'INVALID_SIGNATURE');
+  const saved = await submit(alice.idToken, host.playerId);
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.leaderboardEntry, null);
+  assert.equal((await submit(alice.idToken, host.playerId)).data.code, 'RECEIPT_REPLAYED');
+
+  const mine = await call('/api/matches/mine', undefined, bearer(alice.idToken));
+  assert.deepEqual(mine.data.items.map((m: { hotPotato?: boolean }) => m.hotPotato), [true]);
+  const board = await call('/api/leaderboard?limit=50');
   assert.ok(!board.data.items.some((i: { receiptId: string }) => i.receiptId === receipt.receiptId));
 });
 
@@ -448,4 +467,45 @@ test('stamps reach the table, are throttled and leave the clock alone', async ()
   assert.equal(seen.turnDeadlineAt, before.turnDeadlineAt);
   await send(guest, { type: 'room:stamp', stamp: 'trap' });
   assert.equal((await view(host)).stamp?.stamp, 'bluff', 'second stamp within 1.5s is ignored');
+});
+
+test('Hot Potato online: the taker pays nothing, the other pays the last push, then the start moves on', async () => {
+  const { host, guest, send, view, until } = await startRoom({ hotPotato: true, sealedLots: true });
+  assert.equal((await view(host)).settings.sealedLots, false, 'Hot Potato has no sealed lots');
+  let gs = (await until('BIDDING')).gameState!;
+  const [first, second] = gs.activePlayerId === host.playerId ? [host, guest] : [guest, host];
+  const cash = (seat: Seat) => gs.players.find((p) => p.id === seat.playerId)!.balance;
+  const push = async (seat: Seat, amount: number) => {
+    await send(seat, { type: 'auction:bid', amount }); // a refused push answers with an error, not a snapshot
+    gs = (await view(seat)).gameState!;
+  };
+
+  await push(second, 10);
+  assert.equal(gs.currentBid, 0, 'only the player on the clock may push');
+  await push(first, 10);
+  await push(second, 15);
+  assert.equal(gs.currentBid, 10, 'a push must beat the last by $10');
+  await push(second, 30);
+  await push(first, 40);
+  assert.deepEqual([cash(first), cash(second)], [100, 100]);
+  gs = (await send(second, { type: 'auction:pass' })).data.snapshot.gameState;
+  assert.deepEqual([gs.phase, gs.lastSold!.playerId, cash(first), cash(second)], ['SOLD_BANNER', second.playerId, 60, 100]);
+
+  gs = (await until('BIDDING')).gameState!; // moves on by itself
+  assert.equal(gs.openingPlayerId, second.playerId, 'the start moves to the next player');
+  await push(second, 60);
+  assert.deepEqual([gs.phase, gs.lastSold!.playerId, cash(first), cash(second)], ['SOLD_BANNER', first.playerId, 60, 40],
+    'a player who cannot top the push receives the place at once');
+});
+
+test('Hot Potato online: auto-push pushes up to its limit, then takes the place', async () => {
+  const { host, guest, send, view, until } = await startRoom({ hotPotato: true });
+  await send(host, { type: 'auction:setLimit', limit: 40 });
+  await send(guest, { type: 'auction:setLimit', limit: 20 });
+  const gs = (await until('SOLD_BANNER')).gameState!;
+  assert.equal(gs.lastSold!.playerId, guest.playerId, 'the lower limit gets stuck');
+  const [hostCash, guestCash] = [host, guest].map((s) => gs.players.find((p) => p.id === s.playerId)!.balance);
+  assert.equal(guestCash, 100);
+  assert.ok([70, 80].includes(hostCash), `host paid ${100 - hostCash}`); // depends on who starts
+  assert.deepEqual([(await view(host)).myLimit, (await view(guest)).myLimit], [null, null]);
 });

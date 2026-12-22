@@ -108,6 +108,8 @@ export type GamePhase =
 export interface AuctionGameState {
   mode: GameMode;
   commission: CommissionId;
+  /** Players pay to push each place away; the first to stop receives it. See `engine/hotPotato.ts`. */
+  hotPotato: boolean;
   phase: GamePhase;
   players: Player[];
   startingBudget: number;

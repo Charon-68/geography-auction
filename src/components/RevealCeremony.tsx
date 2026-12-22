@@ -14,6 +14,8 @@ import type { RevealSyncState } from '../types/multiplayer';
 interface RevealCeremonyProps {
   mode: GameMode;
   commission: CommissionId;
+  /** No place has a price in Hot Potato, so prices and bargains are left out. */
+  hotPotato?: boolean;
   players: Player[];
   citiesPerPlayer: number;
   revealedCityIds: string[];
@@ -72,6 +74,7 @@ function useCountUp(
 export function RevealCeremony({
   mode,
   commission,
+  hotPotato = false,
   players,
   citiesPerPlayer,
   revealedCityIds,
@@ -309,7 +312,7 @@ export function RevealCeremony({
     const verdictAt = isFast ? 380 : 540;
     schedule(() => {
       setBeat('verdict');
-      if (Math.abs(item.valueGap) >= 45) {
+      if (!hotPotato && Math.abs(item.valueGap) >= 45) {
         audio.playStampSlam(item.valueGap > 0);
       }
     }, verdictAt, token);
@@ -773,9 +776,11 @@ export function RevealCeremony({
                             <div className="truncate font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
                               {ac.city.name}
                             </div>
-                            <div className="font-mono-tabular text-[11px] text-[#66614F] dark:text-[#8A96A3]">
-                              {ac.isFreeAutoAward ? '$0 Free' : `$${ac.price}`}
-                            </div>
+                            {!hotPotato && (
+                              <div className="font-mono-tabular text-[11px] text-[#66614F] dark:text-[#8A96A3]">
+                                {ac.isFreeAutoAward ? '$0 Free' : `$${ac.price}`}
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -788,11 +793,13 @@ export function RevealCeremony({
                             >
                               <div className="font-mono-tabular text-sm font-bold text-[#1F2922] dark:text-[#EAE3D2] whitespace-nowrap">
                                 <span>{formatPoints(ac.city.total)}</span>{' '}
-                                <span className={`text-[11px] font-semibold ${accentTextClass}`}>
-                                  (${fairValue})
-                                </span>
+                                {!hotPotato && (
+                                  <span className={`text-[11px] font-semibold ${accentTextClass}`}>
+                                    (${fairValue})
+                                  </span>
+                                )}
                               </div>
-                              <div
+                              {!hotPotato && <div
                                 className={`font-mono-tabular text-[10px] font-semibold ${
                                   gap > 0
                                     ? 'text-[#2E5A3E] dark:text-[#52A875]'
@@ -802,7 +809,7 @@ export function RevealCeremony({
                                 }`}
                               >
                                 {gap >= 0 ? `+$${gap}` : `-$${Math.abs(gap)}`}
-                              </div>
+                              </div>}
                             </motion.div>
                           ) : isFocusedSlot ? (
                             <span
@@ -879,14 +886,14 @@ export function RevealCeremony({
                     <span className="font-mono-tabular text-4xl sm:text-5xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                       {formatPoints(animatedScore)}
                     </span>
-                    <motion.span
+                    {!hotPotato && <motion.span
                       initial={{ opacity: 0, x: -6 }}
                       animate={{ opacity: showVerdict ? 1 : 0, x: showVerdict ? 0 : -6 }}
                       transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
                       className={`font-mono-tabular text-xl font-bold ${accentTextClass}`}
                     >
                       (${displayItem.fairValue})
-                    </motion.span>
+                    </motion.span>}
                     {showVerdict && displayItem.total >= 380 && (
                       <motion.span
                         initial={{ opacity: 0, scale: 0.85 }}
@@ -898,7 +905,7 @@ export function RevealCeremony({
                     )}
                   </div>
 
-                  <div className="text-right">
+                  {!hotPotato && <div className="text-right">
                     <div className="font-mono-tabular text-lg font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                       Paid {displayItem.isFree ? '$0' : `$${displayItem.price}`}
                     </div>
@@ -921,7 +928,7 @@ export function RevealCeremony({
                         ? `+$${displayItem.valueGap} steal`
                         : `-$${Math.abs(displayItem.valueGap)} overpay`}
                     </motion.div>
-                  </div>
+                  </div>}
 
                   <motion.p
                     initial={{ opacity: 0 }}
@@ -937,9 +944,11 @@ export function RevealCeremony({
                   <span className="font-display-soft text-lg font-semibold text-[#434B3E] dark:text-[#B8B09E]">
                     Ready to unseal
                   </span>
-                  <div className="font-mono-tabular text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-                    Paid {displayItem.isFree ? '$0' : `$${displayItem.price}`}
-                  </div>
+                  {!hotPotato && (
+                    <div className="font-mono-tabular text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
+                      Paid {displayItem.isFree ? '$0' : `$${displayItem.price}`}
+                    </div>
+                  )}
                 </>
               )}
             </div>

@@ -1,6 +1,7 @@
 import { CITIES } from '../data/cities';
 import { COUNTRIES } from '../data/countries';
 import { applyCommission, COMMISSIONS } from './commissions';
+import { buildWeakDeck } from './hotPotato';
 import {
   AuctionGameState,
   CITIES_PER_PLAYER,
@@ -146,12 +147,14 @@ export function createNewGameState(
   voiceEnabled = true,
   startingBudget = STARTING_BUDGET,
   citiesPerPlayer = CITIES_PER_PLAYER,
-  commission: CommissionId = 'classic'
+  commission: CommissionId = 'classic',
+  hotPotato = false
 ): AuctionGameState {
   const safeBudget = Math.max(MIN_BID, Math.round(startingBudget / 10) * 10);
   const safePicks = Math.max(2, Math.min(12, Math.round(citiesPerPlayer)));
   const players = createInitialPlayers(playerNames, safeBudget);
-  const { deck, reserveDeck } = buildBalancedGameDeck(players.length, mode, safePicks, commission);
+  const buildDeck = hotPotato ? buildWeakDeck : buildBalancedGameDeck;
+  const { deck, reserveDeck } = buildDeck(players.length, mode, safePicks, commission);
   const firstCity = deck[0] ?? null;
   const remainingDeck = deck.slice(1);
   const openingPlayerId = getOpeningPlayerId(players, null, safePicks);
@@ -159,6 +162,7 @@ export function createNewGameState(
   return {
     mode,
     commission,
+    hotPotato,
     phase: 'REVEALING',
     players,
     startingBudget: safeBudget,
@@ -296,7 +300,7 @@ export function computeGameAnalytics(
   const maxPossible = citiesPerPlayer * 500;
   const rawStandings: PlayerStanding[] = players.map((player) => {
     const totalScore = player.cities.reduce((sum, ac) => sum + ac.city.total, 0);
-    const totalSpent = player.cities.reduce((sum, ac) => sum + ac.price, 0);
+    const totalSpent = startingBudget - player.balance; // not the sum of prices: in Hot Potato only the others pay
     const factorSums = FACTORS.map((f) =>
       player.cities.reduce((sum, ac) => sum + ac.city.scores[f.index], 0)
     );
