@@ -1,5 +1,5 @@
 import { computeGameAnalytics, createInitialPlayers, getPoolForMode } from './auction';
-import { MIN_BID, MIN_INCREMENT, type City, type GameMode, type Player, type PlayerStanding } from '../types/game';
+import { MIN_BID, MIN_INCREMENT, type BotPersona, type City, type GameMode, type Player, type PlayerStanding } from '../types/game';
 
 /** Returns the current UTC day key in YYYY-MM-DD format for zero-cost global daily challenges. */
 export function getUtcDayKey(date = new Date()): string {
@@ -45,15 +45,13 @@ export const DAILY_LOTS = DECK_MIX.high + DECK_MIX.medium + DECK_MIX.low;
 /** How long yesterday's match is still accepted, for games played across UTC midnight. */
 const GRACE_MS = 10 * 60_000;
 
-export type BotPersona = 'shark' | 'bargain' | 'wildcard';
-
 /** `nerve` scales what a bot pays; `blur` is how far it can misjudge a score. Tuned by simulation (tests/daily.test.ts). */
-const BOTS: Record<BotPersona, { name: string; style: string; nerve: number; blur: number }> = {
+export const BOTS: Record<BotPersona, { name: string; style: string; nerve: number; blur: number }> = {
   shark: { name: 'Max', style: 'Bids high', nerve: 1.25, blur: 280 },
   bargain: { name: 'Mia', style: 'Waits for bargains', nerve: 1, blur: 240 },
   wildcard: { name: 'Sam', style: 'Hard to read', nerve: 1.1, blur: 320 },
 };
-const PERSONAS = Object.keys(BOTS) as BotPersona[];
+export const PERSONAS = Object.keys(BOTS) as BotPersona[];
 /** The three bots in seat order, after the player. */
 export const DAILY_RIVALS = PERSONAS.map((p) => ({ name: BOTS[p].name, style: BOTS[p].style }));
 

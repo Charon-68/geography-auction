@@ -1,5 +1,4 @@
-import * as FlagIcons from 'country-flag-icons/react/3x2';
-import type { ComponentType, SVGProps } from 'react';
+import { useSyncExternalStore, type ComponentType, type SVGProps } from 'react';
 import { getCountryIsoCode } from '../data/countryCodes';
 
 interface CountryFlagProps {
@@ -11,7 +10,32 @@ interface CountryFlagProps {
   label?: string;
 }
 
-const FLAG_MAP = FlagIcons as unknown as Record<string, ComponentType<SVGProps<SVGSVGElement>>>;
+type FlagMap = Record<string, ComponentType<SVGProps<SVGSVGElement>>>;
+
+let flags: FlagMap | null = null;
+let loading = false;
+const listeners = new Set<() => void>();
+
+/** The drawings of all flags weigh as much as the rest of the game, so they follow the first screen, which has none. */
+export function loadFlags(): void {
+  if (flags || loading) return;
+  loading = true;
+  import('country-flag-icons/react/3x2').then(
+    (icons) => {
+      flags = icons as unknown as FlagMap;
+      listeners.forEach((notify) => notify());
+    },
+    () => {
+      loading = false; // tried again by the next flag to appear
+    }
+  );
+}
+
+function subscribe(notify: () => void): () => void {
+  listeners.add(notify);
+  loadFlags();
+  return () => listeners.delete(notify);
+}
 
 /**
  * Renders a crisp inline SVG flag straight from bundled country-flag-icons
@@ -25,10 +49,12 @@ export function CountryFlag({
   label = `${country} flag`,
 }: CountryFlagProps) {
   const code = (isoCode || getCountryIsoCode(country) || '').toUpperCase();
-  const FlagComponent = code ? FLAG_MAP[code] : undefined;
+  const icons = useSyncExternalStore(subscribe, () => flags);
+  const FlagComponent = code ? icons?.[code] : undefined;
 
   if (!FlagComponent) {
-    return null;
+    // Holds the place until the flags arrive, so nothing jumps
+    return icons ? null : <span aria-hidden="true" className={`inline-block ${className}`} />;
   }
 
   return (

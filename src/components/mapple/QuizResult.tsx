@@ -81,7 +81,7 @@ export function QuizResult({ quiz, title, answers, timeMs, headline, isBest = fa
                 initial={reducedMotion ? false : { scale: 2.05, opacity: 0, rotate: -18 }}
                 animate={{ scale: 1, opacity: 1, rotate: -5 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 18, delay: 0.2 }}
-                className="atlas-stamp px-4 py-1.5 text-base text-[#B84A35] sm:text-lg dark:text-[#E5836B]"
+                className="atlas-stamp px-4 py-1.5 text-base text-[#A03D2A] sm:text-lg dark:text-[#E5836B]"
               >
                 {stamp}
               </motion.span>

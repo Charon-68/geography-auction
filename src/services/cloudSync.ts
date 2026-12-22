@@ -1,29 +1,7 @@
 import type { User } from 'firebase/auth';
-import {
-  collection,
-  doc,
-  documentId,
-  getDoc,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  startAfter,
-  updateDoc,
-  where,
-  writeBatch,
-  type QueryDocumentSnapshot,
-} from 'firebase/firestore';
-import {
-  auth,
-  db,
-  handleFirestoreError,
-  isOfflineError,
-  isQuotaExceededError,
-  OperationType,
-} from '../lib/firebase';
+import type { QueryDocumentSnapshot } from 'firebase/firestore';
+import type { OperationType as FirestoreOperation } from '../lib/firestore';
+import { isFirebaseConfigured, isOfflineError, isQuotaExceededError } from '../lib/firebaseConfig';
 import type { CommissionId, GameMode } from '../types/game';
 import type {
   DailyEntry,
@@ -89,10 +67,22 @@ export interface SaveLocalMatchPayload {
   playedAt: string;
 }
 
+/** Firestore is most of Firebase, so it loads with the first read or write of a signed-in player. */
+const loadFirestore = () => import('../lib/firestore');
+
 const LEADERBOARD_CACHE_PREFIX = 'meridian_verified_lb_v2_';
 const LEADERBOARD_TTL_MS = 60_000;
 const PROFILE_CACHE_PREFIX = 'meridian_profile_cache_v1_';
 const PROFILE_TTL_MS = 2 * 60_000;
+
+async function reportFirestoreError(error: unknown, operation: `${FirestoreOperation}`, path: string): Promise<void> {
+  try {
+    const { handleFirestoreError } = await loadFirestore();
+    handleFirestoreError(error, operation as FirestoreOperation, path);
+  } catch {
+    // logged there; the caller already tells the player
+  }
+}
 
 function sanitizeText(raw: string, fallback: string, maxLen: number): string {
   const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
@@ -152,7 +142,7 @@ export async function loadMyProfile(user: User | null, force = false): Promise<{
   profile: CloudUserProfile | null;
   status: CloudSyncStatus;
 }> {
-  if (!user || !db) return { profile: null, status: 'guest' };
+  if (!user || !isFirebaseConfigured) return { profile: null, status: 'guest' };
   const cacheKey = `${PROFILE_CACHE_PREFIX}${user.uid}`;
   if (!force) {
     const cached = readCache<CloudUserProfile>(cacheKey, PROFILE_TTL_MS);
@@ -161,6 +151,7 @@ export async function loadMyProfile(user: User | null, force = false): Promise<{
 
   const path = `users/${user.uid}`;
   try {
+    const { db, doc, getDoc } = await loadFirestore();
     const snap = await getDoc(doc(db, 'users', user.uid));
     if (!snap.exists()) {
       return { profile: null, status: 'synced' };
@@ -182,11 +173,8 @@ export async function loadMyProfile(user: User | null, force = false): Promise<{
   } catch (error) {
     if (isQuotaExceededError(error)) return { profile: null, status: 'quota' };
     if (isOfflineError(error)) return { profile: null, status: 'offline' };
-    try {
-      handleFirestoreError(error, OperationType.GET, path);
-    } catch {
-      return { profile: null, status: 'error' };
-    }
+    void reportFirestoreError(error, 'get', path);
+    return { profile: null, status: 'error' };
   }
 }
 
@@ -194,10 +182,11 @@ export async function updateProfileDisplayName(
   user: User,
   rawName: string
 ): Promise<CloudSyncResult> {
-  if (!db) return { status: 'offline', message: 'Cloud sync is not configured yet.' };
+  if (!isFirebaseConfigured) return { status: 'offline', message: 'Cloud sync is not configured yet.' };
   const displayName = sanitizeText(rawName, 'Player', 40);
   const path = `users/${user.uid}`;
   try {
+    const { db, doc, getDoc, serverTimestamp, setDoc, updateDoc } = await loadFirestore();
     const ref = doc(db, 'users', user.uid);
     const snap = await getDoc(ref);
     if (!snap.exists()) {
@@ -225,11 +214,8 @@ export async function updateProfileDisplayName(
   } catch (error) {
     if (isQuotaExceededError(error)) return { status: 'quota', message: 'Daily free-tier quota reached.' };
     if (isOfflineError(error)) return { status: 'offline', message: 'Offline — saved locally only.' };
-    try {
-      handleFirestoreError(error, OperationType.UPDATE, path);
-    } catch {
-      return { status: 'error', message: 'Could not update display name.' };
-    }
+    void reportFirestoreError(error, 'update', path);
+    return { status: 'error', message: 'Could not update display name.' };
   }
 }
 
@@ -241,7 +227,7 @@ export async function saveLocalMatchToCloud(
   user: User | null,
   payload: SaveLocalMatchPayload
 ): Promise<CloudSyncResult> {
-  if (!user || !db) return { status: 'guest' };
+  if (!user || !isFirebaseConfigured) return { status: 'guest' };
   if (!user.emailVerified) {
     return { status: 'error', message: 'Sign in with a verified Google account to sync.' };
   }
@@ -260,6 +246,7 @@ export async function saveLocalMatchToCloud(
   const won = safePlayerScore === safeChampScore;
 
   try {
+    const { db, doc, getDoc, serverTimestamp, setDoc, writeBatch } = await loadFirestore();
     const profileRef = doc(db, 'users', uid);
     const existingSnap = await getDoc(profileRef);
     const handle = sanitizeText(
@@ -333,11 +320,8 @@ export async function saveLocalMatchToCloud(
     if (isOfflineError(error)) {
       return { status: 'offline', message: 'Offline — saved locally.' };
     }
-    try {
-      handleFirestoreError(error, OperationType.WRITE, `matches/${safeMatchId}`);
-    } catch {
-      return { status: 'error', message: 'Cloud sync failed — saved locally.' };
-    }
+    void reportFirestoreError(error, 'write', `matches/${safeMatchId}`);
+    return { status: 'error', message: 'Cloud sync failed — saved locally.' };
   }
 }
 
@@ -422,11 +406,12 @@ export async function loadMyMatches(
   hasMore: boolean;
   status: CloudSyncStatus;
 }> {
-  if (!user || !auth?.currentUser || !db) {
+  if (!user || !isFirebaseConfigured) {
     return { items: [], lastDoc: null, hasMore: false, status: 'guest' };
   }
   const path = 'matches';
   try {
+    const { collection, db, documentId, getDocs, limit, orderBy, query, startAfter, where } = await loadFirestore();
     const constraints = [
       where('ownerId', '==', user.uid),
       orderBy('createdAt', 'desc'),
@@ -461,11 +446,8 @@ export async function loadMyMatches(
   } catch (error) {
     if (isQuotaExceededError(error)) return { items: [], lastDoc: null, hasMore: false, status: 'quota' };
     if (isOfflineError(error)) return { items: [], lastDoc: null, hasMore: false, status: 'offline' };
-    try {
-      handleFirestoreError(error, OperationType.LIST, path);
-    } catch {
-      return { items: [], lastDoc: null, hasMore: false, status: 'error' };
-    }
+    void reportFirestoreError(error, 'list', path);
+    return { items: [], lastDoc: null, hasMore: false, status: 'error' };
   }
 }
 

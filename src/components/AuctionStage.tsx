@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, Undo2, AlertCircle } from 'lucide-react';
+import { ArrowRight, Bot, Undo2, AlertCircle } from 'lucide-react';
 import type { AuctionGameState, City, Player } from '../types/game';
 import { cashPerSlot, getMinRequiredBid, validateBidAmount } from '../engine/auction';
+import { botDelay } from '../engine/bots';
 import { lastPushes } from '../engine/hotPotato';
+import { canUndo } from '../engine/turns';
 import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
 import { WorldAtlasMap } from './WorldAtlasMap';
@@ -12,6 +14,8 @@ import { CommissionNote } from './Commission';
 import type { FieldNote } from '../engine/hidden';
 import { BidLimit, FieldNoteCard, StampBar } from './OnlineDesk';
 import { fetchLocationPhoto } from '../utils/locationPhoto';
+import { playerInk } from '../utils/ink';
+import { isNotShortcut } from '../utils/keyboard';
 import { audio } from '../utils/sound';
 
 import type { AutoAwardSyncState, StampEvent, StampKind } from '../types/multiplayer';
@@ -21,6 +25,10 @@ interface AuctionStageProps {
   onPlaceBid: (amount: number) => void;
   onPass: () => void;
   onUndo: () => void;
+  /** Pass & Play: the computer player whose turn it is makes its move. */
+  onBotTurn?: () => void;
+  /** Pass & Play: stops the clock while a dialog covers the desk. */
+  paused?: boolean;
   onRevealComplete: () => void;
   onNextLot: () => void;
   onConfirmAutoAward: () => void;
@@ -83,6 +91,8 @@ export function AuctionStage({
   onPlaceBid,
   onPass,
   onUndo,
+  onBotTurn,
+  paused = false,
   onRevealComplete,
   onNextLot,
   onConfirmAutoAward,
@@ -102,8 +112,6 @@ export function AuctionStage({
   onStamp,
   onRevealAutoPickSlot,
 }: AuctionStageProps) {
-  const isMyTurn =
-    !onlineMode || (state.phase === 'BIDDING' && Boolean(myPlayerId) && state.activePlayerId === myPlayerId);
   const canControlAutoAward =
     !onlineMode ||
     isHost ||
@@ -130,8 +138,12 @@ export function AuctionStage({
   const activePlayer: Player | undefined = state.players.find((p) => p.id === state.activePlayerId);
   const highestBidder: Player | undefined = state.players.find((p) => p.id === state.highestBidderId);
   const openingPlayer: Player | undefined = state.players.find((p) => p.id === state.openingPlayerId);
-  const me = onlineMode ? state.players.find((p) => p.id === myPlayerId) : undefined;
-  // Online the desk always shows this player's own money and buttons, whoever is bidding.
+  const people = state.players.filter((p) => !p.bot);
+  // The one player this screen belongs to: online, or alone against the computer. Then the desk always shows their
+  // own money and buttons, whoever is bidding.
+  const me = onlineMode ? state.players.find((p) => p.id === myPlayerId) : people.length === 1 ? people[0] : undefined;
+  const isBotTurn = state.phase === 'BIDDING' && Boolean(activePlayer?.bot);
+  const isMyTurn = onlineMode ? state.phase === 'BIDDING' && Boolean(me) && activePlayer === me : !isBotTurn;
   const deskPlayer = me ?? activePlayer;
 
   const clearAutoTimers = () => {
@@ -162,7 +174,7 @@ export function AuctionStage({
   useEffect(() => {
     if (state.phase === 'BIDDING' && state.activePlayerId) {
       if (prevTurnRef.current && prevTurnRef.current !== state.activePlayerId) {
-        if (!onlineMode || state.activePlayerId === myPlayerId) {
+        if (me ? state.activePlayerId === me.id : !isBotTurn) {
           audio.playTurnChime();
         }
       }
@@ -170,7 +182,7 @@ export function AuctionStage({
     } else if (state.phase !== 'BIDDING') {
       prevTurnRef.current = null;
     }
-  }, [state.phase, state.activePlayerId, onlineMode, myPlayerId]);
+  }, [state.phase, state.activePlayerId, me?.id, isBotTurn]);
 
   // Heartbeat hold + micro-shake when the SOLD stamp lands
   useEffect(() => {
@@ -192,8 +204,8 @@ export function AuctionStage({
 
   // 10-second turn timer (server-authoritative in online mode; auto-pass locally)
   const [remainingMs, setRemainingMs] = useState<number>(turnDurationMs);
-  const localDeadlineRef = useRef<number | null>(null);
-  const autoPassedTurnKeyRef = useRef<string | null>(null);
+  /** Pass & Play: which turn the clock belongs to and what is left of it, so a pause can stop it. */
+  const localClockRef = useRef<{ turnKey: string; leftMs: number }>({ turnKey: '', leftMs: 0 });
   const serverOffsetRef = useRef<number>(0);
 
   useEffect(() => {
@@ -208,43 +220,61 @@ export function AuctionStage({
     onPassRef.current = onPass;
   }, [onPass]);
 
+  const onBotTurnRef = useRef(onBotTurn);
+  useEffect(() => {
+    onBotTurnRef.current = onBotTurn;
+  }, [onBotTurn]);
+
+  const [tabHidden, setTabHidden] = useState(() => document.hidden);
+  useEffect(() => {
+    const onChange = () => setTabHidden(document.hidden);
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  }, []);
+  const isStopped = !onlineMode && (paused || tabHidden);
+
   useEffect(() => {
     if (state.phase !== 'BIDDING' || !(state.activePlayerId || state.isSealedLot)) {
-      localDeadlineRef.current = null;
-      autoPassedTurnKeyRef.current = null;
+      localClockRef.current = { turnKey: '', leftMs: 0 };
       setRemainingMs(turnDurationMs);
       return;
     }
 
     if (!onlineMode) {
-      localDeadlineRef.current = Date.now() + turnDurationMs;
-      autoPassedTurnKeyRef.current = null;
-      setRemainingMs(turnDurationMs);
+      const clock = localClockRef.current;
+      if (clock.turnKey !== turnKey) localClockRef.current = { turnKey, leftMs: turnDurationMs };
+      setRemainingMs(localClockRef.current.leftMs);
+      if (isStopped || isBotTurn) return;
+      let last = performance.now();
+      const id = window.setInterval(() => {
+        const now = performance.now();
+        const left = Math.max(0, localClockRef.current.leftMs - (now - last));
+        last = now;
+        localClockRef.current.leftMs = left;
+        setRemainingMs(left);
+        if (left > 0) return;
+        window.clearInterval(id);
+        onPassRef.current();
+      }, 60);
+      return () => window.clearInterval(id);
     }
 
     const tick = () => {
-      if (onlineMode) {
-        if (!turnDeadlineAt) {
-          setRemainingMs(turnDurationMs);
-          return;
-        }
-        const approxServerNow = Date.now() + serverOffsetRef.current;
-        const left = Math.max(0, turnDeadlineAt - approxServerNow);
-        setRemainingMs(left);
-      } else if (localDeadlineRef.current) {
-        const left = Math.max(0, localDeadlineRef.current - Date.now());
-        setRemainingMs(left);
-        if (left <= 0 && autoPassedTurnKeyRef.current !== turnKey) {
-          autoPassedTurnKeyRef.current = turnKey;
-          onPassRef.current();
-        }
-      }
+      const approxServerNow = Date.now() + serverOffsetRef.current;
+      setRemainingMs(turnDeadlineAt ? Math.max(0, turnDeadlineAt - approxServerNow) : turnDurationMs);
     };
-
     tick();
     const id = window.setInterval(tick, 60);
     return () => window.clearInterval(id);
-  }, [state.phase, state.activePlayerId, state.isSealedLot, onlineMode, turnDeadlineAt, turnDurationMs, turnKey]);
+  }, [state.phase, state.activePlayerId, state.isSealedLot, onlineMode, turnDeadlineAt, turnDurationMs, turnKey, isStopped, isBotTurn]);
+
+  // A computer player thinks for a moment, then moves
+  useEffect(() => {
+    if (onlineMode || !isBotTurn || isStopped) return;
+    const id = window.setTimeout(() => onBotTurnRef.current?.(), botDelay(state));
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onlineMode, isBotTurn, isStopped, turnKey]);
 
   const timerPct = Math.max(0, Math.min(100, (remainingMs / Math.max(turnDurationMs, 1)) * 100));
   const timerSeconds = Math.ceil(remainingMs / 1000);
@@ -462,6 +492,7 @@ export function AuctionStage({
   // Hot-seat laptop keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isNotShortcut(e)) return;
       const target = e.target as HTMLElement | null;
       const isTyping =
         target?.tagName === 'INPUT' ||
@@ -484,7 +515,13 @@ export function AuctionStage({
         return;
       }
 
-      if (state.phase !== 'BIDDING' || !activePlayer || !isMyTurn) return;
+      if (state.phase !== 'BIDDING' || !activePlayer) return;
+      if (e.key.toLowerCase() === 'z' && !isTyping && !onlineMode) {
+        e.preventDefault();
+        onUndo();
+        return;
+      }
+      if (!isMyTurn) return;
 
       if (isTyping) {
         if (e.key === 'Enter') {
@@ -504,9 +541,6 @@ export function AuctionStage({
       if (key === 'p') {
         e.preventDefault();
         onPass();
-      } else if (key === 'z' && !onlineMode && state.lotUndoStack.length > 0) {
-        e.preventDefault();
-        onUndo();
       } else if (key === 'b' || key === 'enter') {
         e.preventDefault();
         const parsed = Number(bidInput);
@@ -602,7 +636,7 @@ export function AuctionStage({
   const lastEntryText = lastEntry && `${lastEntry.playerName}: ${lastEntry.type === 'bid' ? `$${lastEntry.amount}` : 'pass'}`;
   // Why the buttons are inactive: a greyed-out control needs its reason on screen.
   const waitReason = !me
-    ? ''
+    ? isBotTurn ? `${activePlayer?.name} is thinking.` : ''
     : me.cities.length >= state.citiesPerPlayer
       ? 'Your collection is complete.'
       : state.highestBidderId === me.id
@@ -649,7 +683,7 @@ export function AuctionStage({
       <span
         className={`font-mono-tabular text-xs font-bold w-8 text-right shrink-0 ${
           timerTone === 'critical'
-            ? 'text-[#B84A35] dark:text-[#E56A54]'
+            ? 'text-[#A03D2A] dark:text-[#E56A54]'
             : timerTone === 'warn'
               ? 'text-[#8B5A2B] dark:text-[#E5B85B]'
               : 'text-[#1F2922] dark:text-[#EAE3D2]'
@@ -673,7 +707,7 @@ export function AuctionStage({
   );
 
   const limitDesk =
-    me && onSetLimit && me.cities.length < state.citiesPerPlayer && me.balance >= minRequired && !passedSet.has(me.id) ? (
+    onlineMode && me && onSetLimit && me.cities.length < state.citiesPerPlayer && me.balance >= minRequired && !passedSet.has(me.id) ? (
       <BidLimit
         key={state.lotNumber}
         limit={myLimit}
@@ -707,6 +741,7 @@ export function AuctionStage({
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+      <h1 className="sr-only">{hotPotato ? 'Hot Potato' : 'Auction'}, lot {state.lotNumber}</h1>
       {/* FULL-WIDTH SUSPENSEFUL INTERACTIVE AUTO-PICK STAGE (no empty right column!) */}
       {state.phase === 'AUTO_AWARD' && state.autoAwardQueue ? (
         <motion.section
@@ -830,7 +865,7 @@ export function AuctionStage({
                               : 'opacity-70'
                           }`}
                         />
-                        <div className="mt-3 font-mono-tabular text-xs font-bold text-[#B84A35] dark:text-[#E5B85B]">
+                        <div className="mt-3 font-mono-tabular text-xs font-bold text-[#A03D2A] dark:text-[#E5B85B]">
                           {ordinal(slotNum)} Pick
                         </div>
                         <div className="font-display-soft mt-1 text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2] truncate max-w-full">
@@ -907,7 +942,7 @@ export function AuctionStage({
                         initial={{ scale: 2.05, opacity: 0, rotate: -18 }}
                         animate={{ scale: 1, opacity: 1, rotate: -7 }}
                         transition={{ delay: 0.14, type: 'spring', stiffness: 400, damping: 18 }}
-                        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 atlas-stamp px-6 py-2.5 text-xl sm:text-2xl text-[#B84A35] dark:text-[#E5836B] shadow-md"
+                        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 atlas-stamp px-6 py-2.5 text-xl sm:text-2xl text-[#A03D2A] dark:text-[#E5836B] shadow-md"
                       >
                         {!hotPotato ? `Sold · $${state.lastSold.price}` : state.currentBid > 0 ? 'Stuck!' : 'Kept'}
                       </motion.div>
@@ -1032,7 +1067,7 @@ export function AuctionStage({
                         .map((p) => (
                           <li key={p.id} className="flex items-center justify-between py-1.5 atlas-rule-b">
                             <span className="font-medium text-[#1F2922] dark:text-[#EAE3D2]">{p.name} pays</span>
-                            <span className="font-mono-tabular font-semibold text-[#B84A35] dark:text-[#E5836B]">
+                            <span className="font-mono-tabular font-semibold text-[#A03D2A] dark:text-[#E5836B]">
                               ${pushes.get(p.id)}
                             </span>
                           </li>
@@ -1116,14 +1151,14 @@ export function AuctionStage({
                         <div className="flex items-center gap-2">
                           <span
                             className="text-xs font-bold"
-                            style={{ color: isBiddingWar ? '#D96953' : activePlayer.color }}
+                            style={{ color: playerInk(isBiddingWar ? '#D96953' : activePlayer.color) }}
                           >
-                            {isMyTurn || hotPotato ? 'On the clock' : 'Now bidding'}
+                            {isBotTurn ? 'Thinking' : isMyTurn || hotPotato ? 'On the clock' : 'Now bidding'}
                           </span>
                           {isBiddingWar && (
                             <>
                               <span aria-hidden="true" className="text-[#A69577] dark:text-[#556372]">·</span>
-                              <span className="text-xs font-bold text-[#B84A35] dark:text-[#E5836B]">
+                              <span className="text-xs font-bold text-[#A03D2A] dark:text-[#E5836B]">
                                 {bidCountOnLot >= 4 ? hotPotato ? `Too hot · ${bidCountOnLot} pushes` : `Bidding war · ${bidCountOnLot} bids` : 'High stakes'}
                               </span>
                             </>
@@ -1142,7 +1177,7 @@ export function AuctionStage({
                             aria-hidden="true"
                           />
                           <h3 className="font-display-soft text-2xl sm:text-3xl font-bold text-[#1F2922] dark:text-[#EAE3D2] truncate">
-                            {onlineMode && isMyTurn ? 'Your turn' : activePlayer.name}
+                            {me && isMyTurn ? 'Your turn' : activePlayer.name}
                           </h3>
                         </motion.div>
                       </div>
@@ -1153,7 +1188,7 @@ export function AuctionStage({
                         </div>
                         <div className="text-[11px] font-mono-tabular font-semibold text-[#434B3E] dark:text-[#B8B09E]">
                           {deskPlayer.cities.length}/{state.citiesPerPlayer}
-                          {deskStake !== undefined && <div className="text-[#B84A35] dark:text-[#E5836B]">${deskStake} at stake</div>}
+                          {deskStake !== undefined && <div className="text-[#A03D2A] dark:text-[#E5836B]">${deskStake} at stake</div>}
                           {deskCashPerSlot !== null && <div>${deskCashPerSlot}/slot</div>}
                         </div>
                       </div>
@@ -1226,7 +1261,7 @@ export function AuctionStage({
                             setBidInput(String(deskPlayer.balance));
                             setInputError(null);
                           }}
-                          className="font-mono-tabular text-[11px] font-bold text-[#1F2922] dark:text-[#E5B85B] underline underline-offset-2 hover:text-[#B84A35] dark:hover:text-[#F0CF7F] transition-colors"
+                          className="font-mono-tabular text-[11px] font-bold text-[#1F2922] dark:text-[#E5B85B] underline underline-offset-2 hover:text-[#A03D2A] dark:hover:text-[#F0CF7F] transition-colors"
                         >
                           All-in ${deskPlayer.balance}
                         </button>
@@ -1253,7 +1288,7 @@ export function AuctionStage({
                       />
                     </div>
                     {inputError && (
-                      <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-[#B84A35] dark:text-[#E5836B]">
+                      <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-[#A03D2A] dark:text-[#E5836B]">
                         <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                         <span>{inputError}</span>
                       </p>
@@ -1308,23 +1343,23 @@ export function AuctionStage({
                     </div>
 
                     <div className="flex items-center justify-between pt-1 text-xs text-[#434B3E] dark:text-[#B8B09E]">
-                      {onlineMode && (
+                      {(onlineMode || me || isBotTurn) && (
                         <span id="desk-status" role="status" className="shrink-0 pr-3 text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
                           {!isMyTurn ? waitReason : hotPotato ? 'Push it or take it.' : 'Bid or pass.'}
                         </span>
                       )}
-                      <span className="truncate pr-2 font-mono-tabular text-[11px] text-[#66614F] dark:text-[#8A96A3]">
+                      <span className={`truncate pr-2 font-mono-tabular text-[11px] text-[#434B3E] dark:text-[#B8B09E] ${lastEntryText ? '' : 'pointer-coarse:invisible'}`}>
                         {lastEntryText ?? (hotPotato ? 'B Push · P Take it · 1–4 Instant Push' : 'B Bid · P Pass · 1–4 Instant Bid')}
                       </span>
                       {!onlineMode && (
                         <button
                           type="button"
-                          disabled={state.lotUndoStack.length === 0}
+                          disabled={!canUndo(state)}
                           onClick={() => {
                             audio.playClick();
                             onUndo();
                           }}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] hover:text-[#B84A35] dark:hover:text-[#E5836B] disabled:opacity-35 transition-colors whitespace-nowrap shrink-0"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] hover:text-[#A03D2A] dark:hover:text-[#E5836B] disabled:opacity-35 transition-colors whitespace-nowrap shrink-0"
                         >
                           <Undo2 className="h-3 w-3" />
                           <span>Undo</span>
@@ -1369,7 +1404,7 @@ export function AuctionStage({
               : state.phase === 'BIDDING' && state.isSealedLot
                 ? 'Sealed bid'
                 : isActive
-                  ? 'On the clock'
+                  ? player.bot ? 'Thinking' : 'On the clock'
                   : isLeading
                     ? hotPotato ? 'Pushed last' : 'Leading'
                     : isPassed
@@ -1404,16 +1439,21 @@ export function AuctionStage({
                       <span className="truncate font-semibold text-sm text-[#1F2922] dark:text-[#EAE3D2]">
                         {player.name}
                       </span>
-                      {onlineMode && player.id === myPlayerId && (
+                      {player.id === me?.id && (
                         <span className="font-mono-tabular text-[10px] font-bold text-[#66614F] dark:text-[#8A96A3] shrink-0">
                           You
                         </span>
+                      )}
+                      {player.bot && (
+                        <Bot role="img" aria-label="Computer player" className="h-3.5 w-3.5 shrink-0 text-[#66614F] dark:text-[#8A96A3]" />
                       )}
                       {onlineMode && connectedByPlayerId && (
                         <span
                           className={`h-2 w-2 rounded-full shrink-0 ${
                             connectedByPlayerId[player.id] ? 'bg-[#2E5A3E] dark:bg-[#52A875]' : 'bg-[#B84A35] dark:bg-[#D96953]'
                           }`}
+                          role="img"
+                          aria-label={connectedByPlayerId[player.id] ? 'Online' : 'Offline'}
                           title={connectedByPlayerId[player.id] ? 'Online' : 'Offline'}
                         />
                       )}
@@ -1426,7 +1466,7 @@ export function AuctionStage({
                             ? 'text-[#2E5A3E] dark:text-[#52A875]'
                             : 'text-[#66614F] dark:text-[#8A96A3]'
                       }`}
-                      style={isActive ? { color: player.color } : undefined}
+                      style={isActive ? { color: playerInk(player.color) } : undefined}
                     >
                       {statusText}
                     </p>
@@ -1458,9 +1498,9 @@ export function AuctionStage({
                   ))}
                 </div>
 
-                <div className="space-y-1.5 min-h-[78px]">
+                <div className="space-y-1.5 sm:min-h-[78px]">
                   {player.cities.length === 0 ? (
-                    <p className="py-3 text-xs text-[#66614F] dark:text-[#8A96A3]">—</p>
+                    <p className="text-xs max-sm:hidden sm:py-3 text-[#66614F] dark:text-[#8A96A3]">—</p>
                   ) : (
                     player.cities.map((ac) => (
                       <div

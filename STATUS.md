@@ -13,6 +13,10 @@ Updated 2026-12-23.
 - Scores shown out of 100 a place (stored out of 500 as before). Online, Bid and Pass stay in place and switch on for your turn, with the reason shown while you wait; Skip is Pass & Play only. Daily shows each sale and what everyone offered, then the reveal. "How to play" (bulb) on the start screen and in Daily.
 - Hot Potato, a second game for Pass & Play and online rooms: pay to push weak places away, or get stuck with them. Saved to history, not ranked. Rules, sources and simulation are in [its plan](docs/plans/2026-12-22-hot-potato-plan.md). Balanced with simple bots only, so whether it is fun is still open.
 - Mapple, a map and flag quiz opened from the start screen: five games (name them all, find it, name it, name the flag, pick the flag), the world or one continent, against the clock. Untimed practice of the ones you missed, a daily of ten questions, races of 2 to 8 players in a normal room, and a leaderboard per game and region. Rules and sources are in [its plan](docs/plans/2026-12-23-mapple-plan.md).
+- Computer players in Pass & Play, for both games. With average knowledge a person wins about 25% of four-seat auctions and 21% of Hot Potato; with good knowledge about 35%; with none about 16% (simulated, not playtested).
+- An unfinished Pass & Play match, a closed tab's online seat, player names and settings are remembered in the browser.
+- Offline play and installing after one visit. Checked in Chrome only.
+- Browser tests: a whole match against the computer, keyboard, offline, rejoining, and WCAG AA checks of the main screens in both themes at phone width.
 
 ## Before production is fully live
 - [x] `VITE_FIREBASE_*` variables are in the live build; Google sign-in is offered (checked 2026-12-22)
@@ -29,7 +33,8 @@ Updated 2026-12-23.
 - The live Daily streak is remembered per browser: on a new device it appears after that day's match is saved.
 - Mapple answers can be looked up or scripted. The server only refuses runs faster than 0.4 seconds per right answer, and a guest can replay the Mapple daily in another browser before signing in to save one.
 - Rooms live in one server's memory: a deploy or restart ends live games. Render Free sleeps when idle, so the first visit can take up to a minute.
-- The first download is 1.6 MB (490 kB gzipped). The results screen and its charts (137 kB gzipped) follow in the background.
+- The first download is 270 kB of script (gzipped) plus fonts. Flags, charts, Mapple's map and Google sign-in follow in the background.
+- After a deploy, a returning visitor whose server is asleep sees the previous version until the next load.
 - GitHub may not offer branch protection for a private repository on a free plan, so "no direct pushes to `main`" is a convention.
 
 - Pass & Play matches saved to an account do not say which commission or game was played: `firestore.rules` would have to allow the fields first.

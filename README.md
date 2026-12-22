@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="src/assets/images/meridian_retro_emblem_1797864445457.jpg" alt="Meridian Atlas Emblem" width="128" style="border-radius: 16px;" />
+<img src="docs/images/emblem.jpg" alt="Meridian Atlas Emblem" width="128" style="border-radius: 16px;" />
 
 # M E R I D I A N
 
@@ -29,7 +29,7 @@
 ---
 
 <p align="center">
-  <img src="src/assets/images/auction_stage_backdrop_1797846666341.jpg" alt="Meridian Auction Stage Artwork" width="100%" />
+  <img src="docs/images/auction-stage.jpg" alt="Meridian Auction Stage Artwork" width="100%" />
 </p>
 
 ## Why Meridian?
@@ -50,7 +50,7 @@ Every lot goes on the block with its **500-point hidden score sealed**. Players 
 
 | | **Pass & Play** | **Online Multiplayer Rooms** |
 | :--- | :--- | :--- |
-| **Best For** | Couch game nights, TV casting, classrooms | Friends joining on their own phones or laptops |
+| **Best For** | Couch game nights, TV casting, classrooms, or **playing alone against the computer** | Friends joining on their own phones or laptops |
 | **Players** | Local shared screen (custom buy-in & lot counts) | **2–8 players** via shareable room code |
 | **Undo Policy** | Available locally for accidental taps | **Disabled** (all bids & passes are final) |
 | **Turn Clock** | 10-second auto-pass countdown | **Server-authoritative 10s clock** synced to all devices |
@@ -81,6 +81,12 @@ Two handcrafted visual themes inspired by **Natural Earth**, **Civilization VI's
 - **Real-Time Presence & Reconnect**: Online rooms track player connection dots, survive brief refreshes, and synchronize every lot, gavel, and reveal beat with server clock-offset correction.
 - **Suspenseful Auto Free Picks**: When only one bidder needs remaining slots, leftover lots drop in with dramatic pacing before transitioning straight into the Reveal Ceremony.
 
+### Play Alone, Offline, or Later
+- **Computer players**: In Pass & Play, hand any seat but one to the computer. Three characters guess scores with a blurred eye, never see them, and bid or push in both games.
+- **Nothing gets lost**: A refresh, a crash or a closed tab offers your match back where it stopped. A closed tab can also rejoin its online room.
+- **Works offline**: After the first visit the app opens without a connection and can be installed. Pass & Play, the Daily and Mapple all play offline; rooms and leaderboards need the server.
+- **Absent players do not stall a room**: Someone who has gone gets 3 seconds instead of 10, and an empty table waits for the first to return.
+
 ### Interactive World Map & Audio
 - **Zoomable Natural Earth Map**: Pinch or two-finger trackpad scroll directly over the map block to zoom in/out, drag to pan, and use hover-revealed zoom/reset controls.
 - **Live Expedition Routes**: During the Reveal Ceremony, a dashed route trail traces each player's portfolio across the globe.
@@ -94,7 +100,7 @@ Two handcrafted visual themes inspired by **Natural Earth**, **Civilization VI's
 ---
 
 <p align="center">
-  <img src="src/assets/images/finale_ceremony_backdrop_1797846666611.jpg" alt="Meridian Reveal Ceremony Artwork" width="100%" />
+  <img src="docs/images/reveal-ceremony.jpg" alt="Meridian Reveal Ceremony Artwork" width="100%" />
 </p>
 
 ## How to Play
@@ -116,6 +122,7 @@ Two handcrafted visual themes inspired by **Natural Earth**, **Civilization VI's
 | `P` | Pass on current lot | Active bidding turn |
 | `Z` | Undo last action | Pass & Play only *(disabled online)* |
 | `Space` | Reveal next pick / open standings | Reveal Ceremony |
+| `Tab`, then `Enter` | Press the button you are on | Everywhere |
 
 ---
 
@@ -141,7 +148,7 @@ Guest play needs no configuration. To enable Google sign-in and cloud records lo
 
 ```bash
 npm run lint   # types + Firestore rules lint
-npm test       # build + end-to-end tests on local Firebase emulators (needs Java 21+)
+npm test       # build + end-to-end and browser tests on local Firebase emulators (needs Java 21+ and Chrome)
 ```
 
 ### Production Build & Start
@@ -182,7 +189,9 @@ geography-auction/
     ├── App.tsx                  # Mode routing, online/local bridge & theme controller
     ├── index.css                # Light & Nocturnal Atlas semantic CSS variables
     ├── data/                    # Cities & Countries decks + 10-factor ratings
-    ├── engine/auction.ts        # Deterministic bidding, valuation & analytics engine
+    ├── engine/auction.ts        # Decks, bid checks, valuation & analytics
+    ├── engine/turns.ts          # Every move of a match, shared by Pass & Play and the server
+    ├── engine/bots.ts           # Computer players for Pass & Play
     ├── types/                   # Game & multiplayer snapshot contracts
     ├── utils/                   # Procedural Web Audio, speech synthesis & match history
     └── components/

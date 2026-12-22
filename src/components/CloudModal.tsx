@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import type { QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   Check,
@@ -25,9 +24,10 @@ import type { ServerLeaderboardEntry, ServerVerifiedMatch } from '../types/multi
 import { matchTag } from '../engine/commissions';
 import { liveDailyStreak } from '../utils/dailySave';
 import { loadMatchHistory } from '../utils/history';
-import { FIREBASE_USAGE_URL, isFirebaseConfigured } from '../lib/firebase';
+import { FIREBASE_USAGE_URL, isFirebaseConfigured } from '../lib/firebaseConfig';
 import type { GameMode } from '../types/game';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
+import { Modal } from './Modal';
 
 interface CloudModalProps {
   open: boolean;
@@ -138,23 +138,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
   const isOffline = !firebaseAvailable || lbStatus === 'offline' || matchStatus === 'offline';
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F2922]/55 dark:bg-black/70 p-4"
-          onClick={onClose}
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 8 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[86vh] overflow-y-auto atlas-plate rounded-2xl p-6 sm:p-7"
-          >
+    <Modal open={open} onClose={onClose} labelledBy="ledger-title" className="max-h-[86vh] max-w-2xl rounded-2xl p-6 sm:p-7">
             {/* Header */}
             <div className="flex items-start justify-between gap-4 pb-4 atlas-rule-b">
               <div className="flex items-center gap-3">
@@ -162,7 +146,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
                   {isOffline ? <CloudOff className="h-5 w-5" /> : <Cloud className="h-5 w-5" />}
                 </span>
                 <div>
-                  <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
+                  <h2 id="ledger-title" className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                     Atlas Ledger & Cloud
                   </h2>
                   <p className="text-xs text-[#66614F] dark:text-[#8A96A3]">
@@ -206,7 +190,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
               </div>
             )}
             {authError && (
-              <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-[#B84A35]/40 bg-[#B84A35]/10 px-4 py-2.5 text-xs text-[#B84A35] dark:text-[#E5836B]">
+              <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-[#B84A35]/40 bg-[#B84A35]/10 px-4 py-2.5 text-xs text-[#A03D2A] dark:text-[#E5836B]">
                 <span>{authError}</span>
                 <button type="button" onClick={clearAuthError} className="underline">
                   Dismiss
@@ -505,9 +489,6 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
                 </div>
               )}
             </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    </Modal>
   );
 }

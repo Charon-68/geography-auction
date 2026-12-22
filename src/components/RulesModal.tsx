@@ -1,10 +1,10 @@
-import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { FACTORS } from '../types/game';
 import { COMMISSION_IDS, COMMISSIONS } from '../engine/commissions';
 import { CITY_STATS } from '../data/cities';
 import { COUNTRY_STATS } from '../data/countries';
 import { AtlasButton } from './AtlasControls';
+import { Modal } from './Modal';
 
 interface RulesModalProps {
   open: boolean;
@@ -13,27 +13,10 @@ interface RulesModalProps {
 
 export function RulesModal({ open, onClose }: RulesModalProps) {
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F2922]/55 dark:bg-black/70 p-4"
-          onClick={onClose}
-        >
-          <motion.div
-            initial={{ opacity: 0, y: 16, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-            className="w-full max-w-2xl atlas-plate rounded-xl max-h-[88vh] overflow-y-auto p-6 sm:p-8"
-            onClick={(e) => e.stopPropagation()}
-          >
+    <Modal open={open} onClose={onClose} labelledBy="rules-title" className="max-h-[88vh] max-w-2xl rounded-xl p-6 sm:p-8">
             <div className="flex items-start justify-between gap-4 pb-5 atlas-rule-b">
               <div>
-                <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
+                <h2 id="rules-title" className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                   Atlas Field Guide & Rules
                 </h2>
                 <p className="mt-1 text-sm text-[#434B3E] dark:text-[#B8B09E]">
@@ -56,7 +39,7 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
                 <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-2.5">
                   How the Auction Plays
                 </h3>
-                <ul className="space-y-2 list-disc pl-5 marker:text-[#B84A35] dark:marker:text-[#D9A744]">
+                <ul className="space-y-2 list-disc pl-5 marker:text-[#A03D2A] dark:marker:text-[#D9A744]">
                   <li>
                     Toggle between <strong className="text-[#2E5A3E] dark:text-[#6EC292]">Cities</strong> ({CITY_STATS.total} world cities) and{' '}
                     <strong className="text-[#1E4D6B] dark:text-[#7BB4D6]">Countries</strong> ({COUNTRY_STATS.total} nations) before opening the floor.
@@ -66,6 +49,9 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
                   </li>
                   <li>
                     Each turn has a <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">10-second</strong> clock—if time runs out, you automatically pass.
+                  </li>
+                  <li>
+                    In Pass & Play the computer can play any seat but one. It guesses scores as you do, and never sees them. The clock stops while a dialog is open or the tab is hidden.
                   </li>
                   <li>
                     Opening bids start at <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">$10</strong> with{' '}
@@ -166,7 +152,7 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
                     <p className="text-[#66614F] dark:text-[#8A96A3] mt-0.5">Place bid or push</p>
                   </div>
                   <div>
-                    <span className="font-mono-tabular font-semibold text-[#B84A35] dark:text-[#E5836B]">P</span>
+                    <span className="font-mono-tabular font-semibold text-[#A03D2A] dark:text-[#E5836B]">P</span>
                     <p className="text-[#66614F] dark:text-[#8A96A3] mt-0.5">Pass, or take it</p>
                   </div>
                   <div>
@@ -186,9 +172,6 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
                 Back to Atlas
               </AtlasButton>
             </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    </Modal>
   );
 }

@@ -160,7 +160,7 @@ export function StampBar({ stamp, players, onStamp }: StampBarProps) {
               />
               <span className="max-w-[9rem] truncate font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{sender.name}</span>
               <span
-                className="atlas-stamp px-2 py-0.5 text-xs text-[#B84A35] dark:text-[#E5836B]"
+                className="atlas-stamp px-2 py-0.5 text-xs text-[#A03D2A] dark:text-[#E5836B]"
                 style={{ outline: 'none' }} // the stamp's inner line needs more padding than this size has
               >
                 {STAMPS[shown.stamp]}

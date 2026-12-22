@@ -108,6 +108,15 @@ export function AtlasSegmented<T extends string>({
             type="button"
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
+            onKeyDown={(e) => {
+              const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+              if (!step) return;
+              e.preventDefault();
+              const at = (options.indexOf(opt) + step + options.length) % options.length;
+              onChange(options[at].value);
+              (e.currentTarget.parentElement?.children[at] as HTMLElement | undefined)?.focus();
+            }}
             onClick={() => {
               if (!active) {
                 audio.playToggle(true);
@@ -124,7 +133,7 @@ export function AtlasSegmented<T extends string>({
             {opt.count && (
               <span
                 className={`font-mono-tabular text-xs font-medium ${
-                  active ? 'opacity-85' : 'text-[#66614F] dark:text-[#788593]'
+                  active ? '' : 'text-[#66614F] dark:text-[#788593]'
                 }`}
               >
                 {opt.count}

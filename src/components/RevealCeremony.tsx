@@ -7,6 +7,8 @@ import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { AtlasButton } from './AtlasControls';
+import { playerInk } from '../utils/ink';
+import { isNotShortcut } from '../utils/keyboard';
 import { audio } from '../utils/sound';
 
 import type { RevealSyncState } from '../types/multiplayer';
@@ -92,7 +94,7 @@ export function RevealCeremony({
   const primaryVariant = isCountries ? 'ocean' : 'forest';
   const accentTextClass = isCountries
     ? 'text-[#1E4D6B] dark:text-[#7AB8DC]'
-    : 'text-[#B84A35] dark:text-[#E5836B]';
+    : 'text-[#A03D2A] dark:text-[#E5836B]';
 
   const [localAutoPlay, setLocalAutoPlay] = useState(false);
   const [localPaceMode, setLocalPaceMode] = useState<'normal' | 'fast'>('normal');
@@ -423,7 +425,7 @@ export function RevealCeremony({
   // Keyboard flow: Space / Enter smoothly reveals next pick or opens final standings
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!canControlReveal) return;
+      if (!canControlReveal || isNotShortcut(e)) return;
       if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
         if (allRevealed && !activeRevealId) {
@@ -610,7 +612,7 @@ export function RevealCeremony({
           {analytics.worstPurchase && (
             <div className="atlas-plate-soft rounded-xl px-5 py-4 flex items-center justify-between gap-4">
               <div className="min-w-0">
-                <div className="text-xs font-bold text-[#B84A35] dark:text-[#E5836B]">Boldest Overpay</div>
+                <div className="text-xs font-bold text-[#A03D2A] dark:text-[#E5836B]">Boldest Overpay</div>
                 <div className="font-display-soft text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2] truncate">
                   {analytics.worstPurchase.city.name}
                 </div>
@@ -618,7 +620,7 @@ export function RevealCeremony({
                   {analytics.worstPurchase.ownerName} · Paid ${analytics.worstPurchase.price} vs (${analytics.worstPurchase.fairValue})
                 </div>
               </div>
-              <div className="font-mono-tabular text-2xl font-bold text-[#B84A35] dark:text-[#E5836B] shrink-0">
+              <div className="font-mono-tabular text-2xl font-bold text-[#A03D2A] dark:text-[#E5836B] shrink-0">
                 {analytics.worstPurchase.valueGap >= 0 ? '+' : '-'}${Math.abs(analytics.worstPurchase.valueGap)}
               </div>
             </div>
@@ -676,7 +678,7 @@ export function RevealCeremony({
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0 }}
                         className={`font-mono-tabular text-xs font-bold shrink-0 ${
-                          rankDelta > 0 ? 'text-[#2E5A3E] dark:text-[#52A875]' : 'text-[#B84A35] dark:text-[#E5836B]'
+                          rankDelta > 0 ? 'text-[#2E5A3E] dark:text-[#52A875]' : 'text-[#A03D2A] dark:text-[#E5836B]'
                         }`}
                       >
                         {rankDelta > 0 ? `▲${rankDelta}` : `▼${Math.abs(rankDelta)}`}
@@ -694,7 +696,7 @@ export function RevealCeremony({
                   {isLeader && allRevealed && !activeRevealItem && (
                     <span
                       className="text-xs font-bold shrink-0"
-                      style={{ color: row.player.color }}
+                      style={{ color: playerInk(row.player.color) }}
                     >
                       Champion
                     </span>
@@ -702,7 +704,7 @@ export function RevealCeremony({
                   {holdsFocus && (
                     <span
                       className="text-xs font-bold shrink-0"
-                      style={{ color: row.player.color }}
+                      style={{ color: playerInk(row.player.color) }}
                     >
                       {activeRevealItem ? 'Revealing' : 'Up next'}
                     </span>
@@ -804,7 +806,7 @@ export function RevealCeremony({
                                   gap > 0
                                     ? 'text-[#2E5A3E] dark:text-[#52A875]'
                                     : gap < 0
-                                      ? 'text-[#B84A35] dark:text-[#E5836B]'
+                                      ? 'text-[#A03D2A] dark:text-[#E5836B]'
                                       : 'text-[#66614F] dark:text-[#8A96A3]'
                                 }`}
                               >
@@ -814,7 +816,7 @@ export function RevealCeremony({
                           ) : isFocusedSlot ? (
                             <span
                               className="font-mono-tabular text-[10px] font-bold"
-                              style={{ color: row.player.color }}
+                              style={{ color: playerInk(row.player.color) }}
                             >
                               Next
                             </span>
@@ -920,7 +922,7 @@ export function RevealCeremony({
                         displayItem.valueGap > 0
                           ? 'text-[#2E5A3E] dark:text-[#52A875]'
                           : displayItem.valueGap < 0
-                            ? 'text-[#B84A35] dark:text-[#E5836B]'
+                            ? 'text-[#A03D2A] dark:text-[#E5836B]'
                             : 'text-[#66614F] dark:text-[#8A96A3]'
                       }`}
                     >

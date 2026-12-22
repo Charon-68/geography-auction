@@ -279,7 +279,7 @@ function LotDesk({ players, lotNumber, city, sale, isOver, mode, draft, onDraft,
                 initial={reducedMotion ? false : { scale: 2.05, opacity: 0, rotate: -18 }}
                 animate={{ scale: 1, opacity: 1, rotate: -7 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 18 }}
-                className="pointer-events-none absolute left-1/2 top-1/3 -translate-x-1/2 -translate-y-1/2 atlas-stamp px-6 py-2.5 text-xl text-[#B84A35] shadow-md sm:text-2xl dark:text-[#E5836B]"
+                className="pointer-events-none absolute left-1/2 top-1/3 -translate-x-1/2 -translate-y-1/2 atlas-stamp px-6 py-2.5 text-xl text-[#A03D2A] shadow-md sm:text-2xl dark:text-[#E5836B]"
               >
                 Sold · ${sale.price}
               </motion.div>

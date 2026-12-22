@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-
-const EMBLEM_SRC = '/src/assets/images/meridian_retro_emblem_1797864445457.jpg';
+import emblem from '../assets/images/emblem.webp';
 
 interface MeridianMarkProps {
   size?: number;
@@ -31,9 +30,10 @@ export function MeridianMark({
     >
       {!failed ? (
         <img
-          src={EMBLEM_SRC}
-          alt="Meridian vintage globe and compass"
-          referrerPolicy="no-referrer"
+          src={emblem}
+          width={size}
+          height={size}
+          alt=""
           onError={() => setFailed(true)}
           className="h-full w-full object-cover scale-105 atlas-photo-print"
         />
