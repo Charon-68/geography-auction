@@ -15,7 +15,7 @@
    - **`/usedReceipts/{receiptKey}` & `/usedNonces/{nonceKey}`**: **Completely closed (`read, write: if false`)** — Admin SDK only for permanent replay protection.
    - **`/matches/{matchId}`**: Strictly owner-scoped **personal local Pass & Play archive only** (`source == 'local'`, `verified == false`, `receiptSig == ''`, `receiptId == ''`, `dayKey == ''`, `won == (playerScore == championScore)`).
    - **`/users/{userId}`**: Strictly owner-only (`list: if false`), zero PII, **zero-initialized on create**, bounded `+1` increment updates, **non-deletable** (`delete: if false`) to prevent stat-reset abuse.
-   - **`/dailyEntries/{entryId}`**: Strictly keyed `{dayKey}_{uid}`, locked to current UTC date (2-hour midnight rollover grace), `verified == false`, readable only by its owner, immutable (`update, delete: if false`).
+   - **`/dailyEntries/{entryId}`**: **Completely closed (`read, write: if false`)**. `POST /api/daily/submit` takes the player's limits, replays the day to compute the score, and writes `{dayKey}_{uid}` with `create()`, so the first result stands. The streak is yesterday's stored entry plus one. `GET /api/daily/leaderboard` serves only open days, without UIDs, cached for 60 seconds.
 
 ## 2. Adversarial Scenarios Blocked
 1. Direct client write to `/leaderboard/*` with fake `100.0%` score -> `PERMISSION_DENIED`.
@@ -24,7 +24,7 @@
 4. Direct client write to `/matches/*` with `source: 'online'`, `verified: true`, or fake 64-hex `receiptSig` -> `PERMISSION_DENIED`.
 5. Pre-seeded `/users/{uid}` create with `bestScore: 6000` or `streakBest: 36500` -> `PERMISSION_DENIED`.
 6. Profile delete-and-recreate reset attack -> `PERMISSION_DENIED`.
-7. Daily challenge backdating or future-date claiming -> `PERMISSION_DENIED`.
+7. Daily backdating or future-date claiming -> `400 DAY_CLOSED` (yesterday is accepted for 10 minutes after UTC midnight). Direct client write to `/dailyEntries/*` -> `PERMISSION_DENIED`. Impossible limits -> `400 INVALID_LIMITS`. A second attempt -> `409 DAILY_ALREADY_PLAYED`.
 8. Submitting another player's match receipt / claiming Seat A's winning score as Seat B -> `403 RECEIPT_OWNERSHIP_MISMATCH`.
 9. Submitting the same online match receipt or nonce twice (including concurrent double-submit) -> `409 RECEIPT_REPLAYED` via atomic Firestore transaction.
 10. Submitting an expired receipt (`now > expiresAt`) -> `400 RECEIPT_EXPIRED`.

@@ -290,3 +290,12 @@ export function maskCityForClient(city: City): City {
     total: 0,
   };
 }
+
+/** A Daily Meridian result as everyone may see it. */
+export interface DailyEntry {
+  displayName: string;
+  score: number;
+  /** Place at the player's own table, against the three bots. */
+  rank: number;
+  streak: number;
+}

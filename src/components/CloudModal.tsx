@@ -22,6 +22,7 @@ import {
 } from '../services/cloudSync';
 import type { ServerLeaderboardEntry, ServerVerifiedMatch } from '../types/multiplayer';
 import { commissionTag } from '../engine/commissions';
+import { liveDailyStreak } from '../utils/dailySave';
 import { loadMatchHistory } from '../utils/history';
 import { FIREBASE_USAGE_URL, isFirebaseConfigured } from '../lib/firebase';
 import type { GameMode } from '../types/game';
@@ -131,6 +132,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
   };
 
   const localHistory = loadMatchHistory();
+  const dailyStreak = user ? liveDailyStreak(user.uid) : 0;
   const isQuota = cloudStatus === 'quota' || lbStatus === 'quota' || matchStatus === 'quota';
   const isOffline = !firebaseAvailable || lbStatus === 'offline' || matchStatus === 'offline';
 
@@ -250,9 +252,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
                       <span>{profile?.gamesPlayed ?? 0} games</span>
                       <span>{profile?.wins ?? 0} wins</span>
                       <span>Best {(profile?.bestScore ?? 0).toLocaleString()}</span>
-                      {(profile?.streakBest ?? 0) > 0 && (
-                        <span>Streak {profile?.streakCurrent ?? 0}d</span>
-                      )}
+                      {dailyStreak > 0 && <span>Daily streak {dailyStreak}d</span>}
                     </div>
                   </div>
 

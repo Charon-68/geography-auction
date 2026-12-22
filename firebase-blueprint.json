@@ -293,7 +293,7 @@
     },
     "DailyAttempt": {
       "title": "DailyAttempt",
-      "description": "Immutable one-per-user-per-day deterministic daily challenge result keyed by {dayKey}_{uid}, constrained to current UTC date and explicitly marked unverified.",
+      "description": "One Daily Meridian result per user per UTC day, keyed by {dayKey}_{uid} and computed by the server from the submitted limits.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -323,17 +323,11 @@
         "rank": {
           "type": "integer"
         },
-        "verified": {
-          "type": "boolean",
-          "description": "Always false for client-submitted Spark-tier attempts."
+        "streak": {
+          "type": "integer"
         },
-        "visibility": {
-          "type": "string",
-          "enum": ["public"]
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
+        "createdAtMs": {
+          "type": "integer"
         }
       },
       "required": [
@@ -343,9 +337,8 @@
         "mode",
         "score",
         "rank",
-        "verified",
-        "visibility",
-        "createdAt"
+        "streak",
+        "createdAtMs"
       ]
     }
   },
@@ -368,7 +361,7 @@
     },
     "/dailyEntries/{entryId}": {
       "schema": { "$ref": "#/entities/DailyAttempt" },
-      "description": "One-per-user-per-day unverified daily attempts keyed as {dayKey}_{uid}, locked to current UTC date."
+      "description": "Server-scored Daily results keyed as {dayKey}_{uid} (all client access denied)."
     },
     "/usedReceipts/{receiptKey}": {
       "schema": { "$ref": "#/entities/UsedReceipt" },

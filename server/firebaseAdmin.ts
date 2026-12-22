@@ -5,7 +5,8 @@ import { getAuth, type Auth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { isCommissionId } from '../src/engine/commissions';
 import type { CommissionId, GameMode } from '../src/types/game';
-import type { ServerLeaderboardEntry, ServerVerifiedMatch } from '../src/types/multiplayer';
+import { getUtcDayKey } from '../src/engine/daily';
+import type { DailyEntry, ServerLeaderboardEntry, ServerVerifiedMatch } from '../src/types/multiplayer';
 
 export interface VerifiedFirebaseUser {
   uid: string;
@@ -37,6 +38,15 @@ export interface MatchSubmissionWriteInput {
   createdAtMs: number;
 }
 
+export interface DailyWriteInput {
+  dayKey: string;
+  ownerUid: string;
+  displayName: string;
+  mode: GameMode;
+  score: number;
+  rank: number;
+}
+
 export class ReplayDetectedError extends Error {
   constructor(message = 'This match receipt has already been submitted.') {
     super(message);
@@ -53,12 +63,17 @@ export interface DurableMatchLedger {
   isReplayed(receiptKey: string, nonceKey: string): Promise<boolean>;
   getLeaderboard(mode: 'all' | GameMode, maxItems: number): Promise<ServerLeaderboardEntry[]>;
   getMyVerifiedMatches(ownerUid: string, maxItems: number): Promise<ServerVerifiedMatch[]>;
+  /** Stores a player's first result of the day. A later one changes nothing and returns the first. */
+  submitDaily(input: DailyWriteInput): Promise<{ entry: DailyEntry; alreadyPlayed: boolean }>;
+  getDailyLeaderboard(dayKey: string): Promise<DailyEntry[]>;
 }
 
 const MAX_VERIFIED_MATCHES_MEM = 1000;
 const MAX_LEADERBOARD_ENTRIES_MEM = 500;
 const MAX_USED_KEYS_MEM = 5000;
 const LEADERBOARD_CACHE_TTL_MS = 60_000;
+const DAILY_BOARD_SIZE = 20;
+const FIRESTORE_ALREADY_EXISTS = 6; // gRPC status
 const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
@@ -256,6 +271,19 @@ function makeDocIdSafe(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 200);
 }
 
+function dayBefore(dayKey: string): string {
+  return getUtcDayKey(new Date(Date.parse(dayKey) - 86_400_000));
+}
+
+function toDailyEntry(d: Record<string, unknown>): DailyEntry {
+  return {
+    displayName: sanitizeDisplayName(d.displayName),
+    score: Number(d.score ?? 0),
+    rank: Number(d.rank ?? 0),
+    streak: Number(d.streak ?? 0),
+  };
+}
+
 /**
  * Durable Firestore ledger backed by firebase-admin atomic transactions.
  * Keeps daily Spark read/write usage minimal via a 60s per-mode server cache.
@@ -263,6 +291,7 @@ function makeDocIdSafe(raw: string): string {
 export class FirestoreAdminLedger implements DurableMatchLedger {
   public readonly mode = 'firestore' as const;
   private readonly lbCache = new Map<string, { expiresAt: number; items: ServerLeaderboardEntry[] }>();
+  private readonly dailyCache = new Map<string, { expiresAt: number; items: DailyEntry[] }>();
 
   constructor(private readonly db: Firestore) {}
 
@@ -460,6 +489,42 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
       };
     });
   }
+
+  async submitDaily(input: DailyWriteInput): Promise<{ entry: DailyEntry; alreadyPlayed: boolean }> {
+    const entries = this.db.collection('dailyEntries');
+    const ref = entries.doc(`${input.dayKey}_${input.ownerUid}`);
+    const previous = await entries.doc(`${dayBefore(input.dayKey)}_${input.ownerUid}`).get();
+    const entry = toDailyEntry({ ...input, streak: Number(previous.get('streak') ?? 0) + 1 });
+    try {
+      await ref.create({
+        ...entry,
+        ownerId: input.ownerUid,
+        dayKey: input.dayKey,
+        mode: input.mode,
+        createdAtMs: Date.now(),
+      });
+    } catch (err) {
+      if ((err as { code?: unknown }).code !== FIRESTORE_ALREADY_EXISTS) throw err;
+      return { entry: toDailyEntry((await ref.get()).data() ?? {}), alreadyPlayed: true };
+    }
+    this.dailyCache.delete(input.dayKey);
+    return { entry, alreadyPlayed: false };
+  }
+
+  async getDailyLeaderboard(dayKey: string): Promise<DailyEntry[]> {
+    const cached = this.dailyCache.get(dayKey);
+    if (cached && Date.now() < cached.expiresAt) return cached.items;
+    const snap = await this.db
+      .collection('dailyEntries')
+      .where('dayKey', '==', dayKey)
+      .orderBy('score', 'desc')
+      .orderBy('createdAtMs', 'asc')
+      .limit(DAILY_BOARD_SIZE)
+      .get();
+    const items = snap.docs.map((docSnap) => toDailyEntry(docSnap.data()));
+    this.dailyCache.set(dayKey, { expiresAt: Date.now() + LEADERBOARD_CACHE_TTL_MS, items });
+    return items;
+  }
 }
 
 /**
@@ -472,6 +537,7 @@ export class MemoryMatchLedger implements DurableMatchLedger {
   private readonly usedNonceKeys = new Set<string>();
   private readonly verifiedMatches: Array<ServerVerifiedMatch & { ownerUid: string }> = [];
   private readonly leaderboard: Array<ServerLeaderboardEntry & { ownerUid: string }> = [];
+  private readonly daily = new Map<string, DailyEntry>();
 
   private prune(s: Set<string>): void {
     while (s.size > MAX_USED_KEYS_MEM) {
@@ -563,6 +629,24 @@ export class MemoryMatchLedger implements DurableMatchLedger {
       .filter((m) => m.ownerUid === ownerUid)
       .slice(0, maxItems)
       .map(({ ownerUid: _ownerUid, ...pub }) => pub);
+  }
+
+  async submitDaily(input: DailyWriteInput): Promise<{ entry: DailyEntry; alreadyPlayed: boolean }> {
+    const id = `${input.dayKey}_${input.ownerUid}`;
+    const existing = this.daily.get(id);
+    if (existing) return { entry: existing, alreadyPlayed: true };
+    const streak = (this.daily.get(`${dayBefore(input.dayKey)}_${input.ownerUid}`)?.streak ?? 0) + 1;
+    const entry = toDailyEntry({ ...input, streak });
+    this.daily.set(id, entry);
+    return { entry, alreadyPlayed: false };
+  }
+
+  async getDailyLeaderboard(dayKey: string): Promise<DailyEntry[]> {
+    return [...this.daily]
+      .filter(([id]) => id.startsWith(`${dayKey}_`))
+      .map(([, entry]) => entry)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, DAILY_BOARD_SIZE);
   }
 }
 

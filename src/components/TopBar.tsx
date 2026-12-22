@@ -94,7 +94,7 @@ export function TopBar({
             className="h-11 w-11 px-0"
           >
             {accountInitial ? (
-              <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#1E4D6B] dark:bg-[#2B6E96] text-xs font-bold text-[#FAF4E6] ring-1 ring-[#1F2922]/20 dark:ring-white/25">
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#1E4D6B] dark:bg-[#2B6E96] text-xs font-bold text-[#FAF4E6] ring-1 ring-[#1F2922]/20 dark:ring-white/25">
                 {accountInitial}
               </span>
             ) : (

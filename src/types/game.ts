@@ -1,3 +1,4 @@
+export type PlayFormat = 'local' | 'online' | 'daily';
 export type GameMode = 'cities' | 'countries';
 
 export type CommissionId = 'classic' | 'heritage' | 'escape' | 'refuge';

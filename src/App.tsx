@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { TopBar } from './components/TopBar';
 import { SetupView } from './components/SetupView';
+import { DailyView, type DailyPlay } from './components/DailyView';
 import { OnlineLobbyView } from './components/OnlineLobby';
 import { AuctionStage } from './components/AuctionStage';
 import { RevealCeremony } from './components/RevealCeremony';
@@ -17,6 +18,7 @@ import {
   GameMode,
   MIN_BID,
   MIN_INCREMENT,
+  PlayFormat,
   Player,
   STARTING_BUDGET,
 } from './types/game';
@@ -54,9 +56,10 @@ function readRoomCodeFromUrl(): string {
 export default function App() {
   const initialUrlRoom = useMemo(() => readRoomCodeFromUrl(), []);
   const [showSplash, setShowSplash] = useState(true);
-  const [playFormat, setPlayFormat] = useState<'local' | 'online'>(
+  const [playFormat, setPlayFormat] = useState<PlayFormat>(
     initialUrlRoom ? 'online' : 'local'
   );
+  const [daily, setDaily] = useState<{ play: DailyPlay; round: number } | null>(null);
   const [commission, setCommission] = useState<CommissionId>('classic');
   const [mode, setMode] = useState<GameMode>('cities');
   const [savedNames, setSavedNames] = useState<string[]>(INITIAL_NAMES);
@@ -719,7 +722,17 @@ export default function App() {
     }
   }, [inOnlineGame, state, user, refreshProfile, setCloudStatus]);
 
+  const showDaily = !inOnlineRoom && daily !== null;
+  const handlePlayDaily = (play: DailyPlay) => {
+    setDaily((prev) => ({ play, round: (prev?.round ?? 0) + 1 })); // a new round deals new practice lots
+    window.scrollTo({ top: 0 });
+  };
+
   const handleRequestRestart = () => {
+    if (showDaily) {
+      setDaily(null); // the Daily is saved after every lot, and practice has nothing to lose
+      return;
+    }
     if (inOnlineRoom) {
       if (inOnlineLobby) {
         mp.leaveRoom();
@@ -811,7 +824,7 @@ export default function App() {
 
       <div className="relative z-10 flex min-h-screen flex-col">
         <TopBar
-          phase={inOnlineLobby ? 'REVEALING' : displayState.phase}
+          phase={inOnlineLobby || showDaily ? 'REVEALING' : displayState.phase}
           mode={activeMode}
           theme={theme}
           soundEnabled={soundEnabled}
@@ -827,9 +840,9 @@ export default function App() {
               : null
           }
           onRequestRestart={handleRequestRestart}
-          lotProgressText={lotProgressText}
-          hideHeaderStart={!inOnlineRoom && playFormat === 'online'}
-          restartLabel={inOnlineRoom ? 'Leave Room' : 'New Game'}
+          lotProgressText={showDaily ? (daily.play === 'daily' ? 'Daily' : 'Practice') : lotProgressText}
+          hideHeaderStart={!inOnlineRoom && playFormat !== 'local'}
+          restartLabel={inOnlineRoom ? 'Leave Room' : showDaily ? 'Back' : 'New Game'}
           onStartFromHeader={handleStartFromHeader}
           onScrollToSection={handleScrollToSection}
         />
@@ -851,6 +864,14 @@ export default function App() {
                   window.history.replaceState(null, '', window.location.pathname);
                 }
               }}
+            />
+          ) : showDaily ? (
+            <DailyView
+              key={daily.round}
+              play={daily.play}
+              onPlay={handlePlayDaily}
+              onExit={() => setDaily(null)}
+              onOpenCloud={() => setCloudOpen(true)}
             />
           ) : (
             <>
@@ -890,6 +911,7 @@ export default function App() {
                     }
                   }}
                   onStart={handleStartGame}
+                  onPlayDaily={handlePlayDaily}
                 />
               )}
 

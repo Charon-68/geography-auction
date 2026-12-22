@@ -123,24 +123,24 @@ Everyone gets the same lots each UTC day against three bots, with three picks. F
 ### 3.1 Engine
 **Files:** `src/engine/daily.ts`, new `tests/daily.test.ts`
 **Produces:** `resolveSealedLot(limits: { playerId: string; limit: number }[]): { winnerId: string; price: number } | null`; `playDaily(seed: string, mode: GameMode, limits: number[]): DailyState` (replays from the start, no hidden state); `botLimit(persona: BotPersona, city: City, balance: number, openSlots: number, rng: () => number): number`
-- [ ] Tests: same seed and limits give the same result; ties go to the earlier seat; nobody can spend money needed for remaining slots at $10 each; every match fills all portfolios; over 500 days each bot wins 10 to 40% against an average bidder.
-- [ ] Replace the unused `computeRuleBasedBotBid`: with it, one bot wins 42% and the other two at most 12%.
+- [x] Tests: same seed and limits give the same result; ties go to the earlier seat; nobody can spend money needed for remaining slots at $10 each; every match fills all portfolios; over 500 days each bot wins 10 to 40% against an average bidder.
+- [x] Replace the unused `computeRuleBasedBotBid`: with it, one bot wins 42% and the other two at most 12%.
 
 ### 3.2 Server
 The client sends its limits, not a score. The server replays them.
 **Files:** `server.ts`, `server/firebaseAdmin.ts`, `firestore.rules`, `firestore.indexes.json`, `tests/online.test.ts`, `tests/rules.test.ts`
 **Produces:** `POST /api/daily/submit { dayKey, limits }` → `{ score, rank, streak }`; `GET /api/daily/leaderboard?day=` (cached 60 seconds, no user IDs)
-- [ ] Tests: server score equals local score; a second attempt gives 409; only today counts, plus yesterday for the first 10 minutes; malformed limits give 400; clients can no longer create `dailyEntries` directly.
-- [ ] Write with `create()` on `{dayKey}_{uid}`. Streak = yesterday's entry + 1, stored on the entry, so it cannot be forged.
-- [ ] Cost: about 2 reads and 1 write per play against Spark's 50,000 reads and 20,000 writes a day. Needs one new index and a rules deploy, with owner approval.
+- [x] Tests: server score equals local score; a second attempt gives 409; only today counts, plus yesterday for the first 10 minutes; malformed limits give 400; clients can no longer create `dailyEntries` directly.
+- [x] Write with `create()` on `{dayKey}_{uid}`. Streak = yesterday's entry + 1, stored on the entry, so it cannot be forged.
+- [x] Cost: about 2 reads and 1 write per play against Spark's 50,000 reads and 20,000 writes a day. Needs one new index and a rules deploy, with owner approval.
 
 ### 3.3 Screens
 **Files:** new `src/components/DailyView.tsx`, `App.tsx`, `SetupView.tsx`, `CloudModal.tsx`, `src/services/cloudSync.ts`
-- [ ] A "Daily" tab beside Pass & Play and Online Room. It runs in the browser, so it works while Render wakes.
-- [ ] Guests can play and share; signing in adds the leaderboard and streak. Keep a finished result locally until it is submitted.
-- [ ] Practice: same screen, random seed, nothing saved.
-- [ ] Share text: date, one coloured square per pick, score, place. No lot names.
-- [ ] Streaks count Daily only (today Pass & Play advances them). Show a live streak; never announce a broken one, because research links highlighting a break to lower motivation.
+- [x] A "Daily" tab beside Pass & Play and Online Room. It runs in the browser, so it works while Render wakes.
+- [x] Guests can play and share; signing in adds the leaderboard and streak. Keep a finished result locally until it is submitted.
+- [x] Practice: same screen, random seed, nothing saved.
+- [x] Share text: date, one coloured square per pick, score, place. No lot names.
+- [x] Streaks count Daily only (today Pass & Play advances them). Show a live streak; never announce a broken one, because research links highlighting a break to lower motivation.
 
 ## Phase 4: hidden information (decide after real play)
 Start only if people who played phases 1 to 3 want more depth.
