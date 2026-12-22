@@ -15,7 +15,7 @@ const GROUPS: { title: string; keys: [keys: string, action: string][] }[] = [
       ['R', 'Rules'],
       ['L', 'Leaderboard and account'],
       ['M', 'Sound on or off'],
-      ['V', 'Voice on or off'],
+      ['V', 'Music, voice and vibration'],
       ['T', 'Light or dark'],
       ['N', 'Play again'],
       ['?', 'This list'],

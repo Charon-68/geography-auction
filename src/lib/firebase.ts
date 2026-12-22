@@ -1,15 +1,16 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
+import { envValue } from './envValue';
 
 const env = import.meta.env;
-const apiKey = (env.VITE_FIREBASE_API_KEY || '').trim();
-const authDomain = (env.VITE_FIREBASE_AUTH_DOMAIN || '').trim();
-const projectId = (env.VITE_FIREBASE_PROJECT_ID || '').trim();
-const storageBucket = (env.VITE_FIREBASE_STORAGE_BUCKET || '').trim();
-const messagingSenderId = (env.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim();
-const appId = (env.VITE_FIREBASE_APP_ID || '').trim();
-const rawDatabaseId = (env.VITE_FIREBASE_DATABASE_ID || '').trim();
+const apiKey = envValue(env.VITE_FIREBASE_API_KEY);
+const authDomain = envValue(env.VITE_FIREBASE_AUTH_DOMAIN);
+const projectId = envValue(env.VITE_FIREBASE_PROJECT_ID);
+const storageBucket = envValue(env.VITE_FIREBASE_STORAGE_BUCKET);
+const messagingSenderId = envValue(env.VITE_FIREBASE_MESSAGING_SENDER_ID);
+const appId = envValue(env.VITE_FIREBASE_APP_ID);
+const rawDatabaseId = envValue(env.VITE_FIREBASE_DATABASE_ID);
 const databaseId = rawDatabaseId && rawDatabaseId !== '(default)' ? rawDatabaseId : '';
 
 export const isFirebaseConfigured = Boolean(apiKey && authDomain && projectId && appId);

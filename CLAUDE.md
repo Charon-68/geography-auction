@@ -32,5 +32,8 @@ Use npm (`package-lock.json` is the only lockfile). Node 22.9 or newer.
 - `VITE_*` values are baked in at build time: changing one on Render needs a rebuild, not a restart.
 - The build writes the client to `dist/client` (public) and the server to `dist/server.mjs` (not public). Keep them apart.
 - Keyboard: a key works because a button carries it in `aria-keyshortcuts` (`src/utils/shortcuts.ts` clicks that button). Add keys that way, not with new listeners, and list them in `ShortcutsModal.tsx`. Dialogs use `Modal.tsx`, which gives them Esc and focus handling.
-- Back never leaves by surprise: `src/hooks/useBackGuard.ts` keeps one extra history entry. Change the address only with its `setAddress`, never `history.replaceState`.
+- Every screen is a real page in the browser history. `App.tsx` computes a `trail` of addresses and `src/hooks/usePages.ts` keeps the history in step with it (logic and tests: `src/utils/pages.ts`). Never call `history.*` yourself; a new screen gets an address in `trail`. One spare entry at the bottom makes the last Back ask before leaving.
+- Sound is all code, no files. `src/utils/music.ts` writes the background waltz (one tune, one arrangement per `MusicScene`); `src/utils/sound.ts` holds effects, volumes and vibration. Everything is in D major: keep new effects on `SCALE`. iPhones cannot vibrate from a web page.
+- `useAuth().user` is only ever an account with a confirmed email; one still waiting is `unconfirmed` and plays as a guest, because the rules and the server refuse to save for it.
+- Read `FIREBASE_*` and `VITE_*` values through `envValue`: Render holds some of them with quotes around them.
 - `README.md` is a pitch for players. Its art is drawn by `node docs/readme/build.mjs`; developer detail belongs here or in `STATUS.md`.

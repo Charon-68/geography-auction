@@ -597,7 +597,7 @@ function DailyBoard({
             ? error.message
             : user
               ? 'Saving your result. The server can take a minute to wake up.'
-              : 'Sign in with Google to add this score and start a streak.'}
+              : 'Sign in to add this score and start a streak.'}
       </div>
       {!user && !entry && (
         <AtlasButton variant="ocean" size="sm" className="mt-3" onClick={onOpenCloud}>

@@ -1,5 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  type Auth,
+  type User,
+} from 'firebase/auth';
 import { auth, googleProvider, isFirebaseConfigured, testConnection } from '../lib/firebase';
 import {
   loadMyProfile,
@@ -9,14 +20,23 @@ import {
 } from '../services/cloudSync';
 
 interface AuthContextValue {
+  /** Signed in with a confirmed email. Everyone else plays as a guest, because only confirmed accounts can save. */
   user: User | null;
+  /** Signed in, but the email address is not confirmed yet. */
+  unconfirmed: User | null;
   authReady: boolean;
   firebaseAvailable: boolean;
   cloudStatus: CloudSyncStatus;
   profile: CloudUserProfile | null;
   authBusy: boolean;
   authError: string | null;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: () => Promise<boolean>;
+  signInWithEmail: (email: string, password: string) => Promise<boolean>;
+  createAccount: (name: string, email: string, password: string) => Promise<boolean>;
+  sendConfirmation: () => Promise<boolean>;
+  /** True once the address is confirmed. */
+  checkConfirmation: () => Promise<boolean>;
+  sendPasswordReset: (email: string) => Promise<boolean>;
   signOutUser: () => Promise<void>;
   refreshProfile: (force?: boolean) => Promise<void>;
   saveDisplayName: (name: string) => Promise<boolean>;
@@ -24,10 +44,31 @@ interface AuthContextValue {
   clearAuthError: () => void;
 }
 
+const MESSAGES: Record<string, string> = {
+  'auth/popup-blocked': 'Your browser blocked the Google window. Allow pop-ups for this site, then try again.',
+  'auth/network-request-failed': 'No connection to the sign-in service. Check your internet and try again.',
+  'auth/unauthorized-domain': 'Sign-in is not allowed from this web address.',
+  'auth/operation-not-allowed': 'Email sign-in is not switched on yet. Please use Google for now.',
+  'auth/invalid-credential': 'Wrong email or password. If you joined with Google, use the Google button.',
+  'auth/invalid-email': 'That does not look like an email address.',
+  'auth/email-already-in-use': 'This email already has an account. Sign in instead, or use the Google button.',
+  'auth/weak-password': 'Please choose a longer password.',
+  'auth/password-does-not-meet-requirements': 'Please choose a longer password.',
+  'auth/too-many-requests': 'Too many tries. Wait a few minutes, then try again.',
+  'auth/user-disabled': 'This account has been disabled.',
+};
+MESSAGES['auth/wrong-password'] = MESSAGES['auth/user-not-found'] = MESSAGES['auth/invalid-credential'];
+
+const NOT_AN_ERROR = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'];
+
+/** The link in the email leads back to the game. */
+const mailSettings = () => ({ url: window.location.origin });
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [firebaseAvailable, setFirebaseAvailable] = useState(true);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('guest');
@@ -52,9 +93,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       auth,
       (nextUser) => {
         if (!active) return;
-        setUser(nextUser);
+        const isConfirmed = nextUser?.emailVerified ?? false;
+        setUser(isConfirmed ? nextUser : null);
+        setUnconfirmed(isConfirmed ? null : nextUser);
         setAuthReady(true);
-        if (!nextUser) {
+        if (!isConfirmed) {
           setProfile(null);
           setCloudStatus('guest');
         }
@@ -92,25 +135,83 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refreshProfile(false);
   }, [authReady, user, refreshProfile]);
 
-  const signInWithGoogle = useCallback(async () => {
+  /** Runs one account action, and says what went wrong in plain words. */
+  const attempt = useCallback(async (action: (auth: Auth) => Promise<unknown>): Promise<boolean> => {
     if (!auth) {
       setAuthError('Cloud sign-in is not configured on this deployment yet. Guest play works normally.');
-      return;
+      return false;
     }
     setAuthBusy(true);
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await action(auth);
+      return true;
     } catch (err) {
-      const code = (err as { code?: string })?.code ?? '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        return;
+      const code = (err as { code?: string })?.code ?? 'unknown';
+      if (!NOT_AN_ERROR.includes(code)) {
+        setAuthError(MESSAGES[code] ?? `That did not work (${code.replace('auth/', '')}). Guest play still works normally.`);
       }
-      setAuthError('Could not sign in with Google. Guest play still works normally.');
+      return false;
     } finally {
       setAuthBusy(false);
     }
   }, []);
+
+  const signInWithGoogle = useCallback(() => attempt((a) => signInWithPopup(a, googleProvider)), [attempt]);
+
+  const signInWithEmail = useCallback(
+    (email: string, password: string) => attempt((a) => signInWithEmailAndPassword(a, email, password)),
+    [attempt]
+  );
+
+  const createAccount = useCallback(
+    (name: string, email: string, password: string) =>
+      attempt(async (a) => {
+        const { user: created } = await createUserWithEmailAndPassword(a, email, password);
+        await updateProfile(created, { displayName: name.trim().slice(0, 40) });
+        await sendEmailVerification(created, mailSettings());
+      }),
+    [attempt]
+  );
+
+  const sendConfirmation = useCallback(
+    () => attempt(async () => unconfirmed && sendEmailVerification(unconfirmed, mailSettings())),
+    [attempt, unconfirmed]
+  );
+
+  const sendPasswordReset = useCallback(
+    (email: string) =>
+      attempt((a) =>
+        sendPasswordResetEmail(a, email, mailSettings()).catch((err: { code?: string }) => {
+          if (err.code !== 'auth/user-not-found') throw err; // do not tell strangers who has an account
+        })
+      ),
+    [attempt]
+  );
+
+  const checkConfirmation = useCallback(async () => {
+    if (!unconfirmed) return false;
+    try {
+      await unconfirmed.reload();
+      if (!unconfirmed.emailVerified) return false;
+      await unconfirmed.getIdToken(true); // the old token still says "not confirmed"
+    } catch {
+      return false; // asked again when the player returns to this tab
+    }
+    if (auth?.currentUser !== unconfirmed) return false;
+    setUnconfirmed(null);
+    setUser(unconfirmed);
+    return true;
+  }, [unconfirmed]);
+
+  // The link opens in another tab, so look again whenever the player comes back to this one.
+  useEffect(() => {
+    if (!unconfirmed) return;
+    const check = () => void checkConfirmation();
+    check();
+    window.addEventListener('focus', check);
+    return () => window.removeEventListener('focus', check);
+  }, [unconfirmed, checkConfirmation]);
 
   const signOutUser = useCallback(async () => {
     if (!auth) {
@@ -150,6 +251,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
+        unconfirmed,
         authReady,
         firebaseAvailable,
         cloudStatus,
@@ -157,6 +259,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         authBusy,
         authError,
         signInWithGoogle,
+        signInWithEmail,
+        createAccount,
+        sendConfirmation,
+        checkConfirmation,
+        sendPasswordReset,
         signOutUser,
         refreshProfile,
         saveDisplayName,

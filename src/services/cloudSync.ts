@@ -243,7 +243,7 @@ export async function saveLocalMatchToCloud(
 ): Promise<CloudSyncResult> {
   if (!user || !db) return { status: 'guest' };
   if (!user.emailVerified) {
-    return { status: 'error', message: 'Sign in with a verified Google account to sync.' };
+    return { status: 'error', message: 'Confirm your email address to sync.' };
   }
 
   const uid = user.uid;
@@ -354,7 +354,7 @@ export async function submitVerifiedOnlineMatch(
 ): Promise<CloudSyncResult> {
   if (!user) return { status: 'guest', message: 'Playing as guest — local ledger only.' };
   if (!user.emailVerified) {
-    return { status: 'error', message: 'Verified Google account required for online leaderboard.' };
+    return { status: 'error', message: 'Confirm your email address to join the leaderboard.' };
   }
   if (!playerId || !receipt) {
     return { status: 'error', code: 'NO_RECEIPT', message: 'No signed match receipt available.' };

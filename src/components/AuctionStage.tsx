@@ -164,7 +164,7 @@ export function AuctionStage({
     if (state.phase === 'BIDDING' && state.activePlayerId) {
       if (prevTurnRef.current && prevTurnRef.current !== state.activePlayerId) {
         if (!onlineMode || state.activePlayerId === myPlayerId) {
-          audio.playTurnChime();
+          audio.playTurnChime(onlineMode);
         }
       }
       prevTurnRef.current = state.activePlayerId;
@@ -254,6 +254,14 @@ export function AuctionStage({
 
   const timerPct = Math.max(0, Math.min(100, (remainingMs / Math.max(turnDurationMs, 1)) * 100));
   const timerSeconds = Math.ceil(remainingMs / 1000);
+  const isMyClock = state.phase === 'BIDDING' && (isMyTurn || Boolean(state.isSealedLot));
+  useEffect(() => {
+    if (isMyClock && timerSeconds >= 1 && timerSeconds <= 4) audio.playClock(timerSeconds);
+  }, [isMyClock, timerSeconds]);
+  const revealedId = state.phase === 'REVEALING' ? state.currentCity?.id : undefined;
+  useEffect(() => {
+    if (revealedId) audio.playPlace(revealedId);
+  }, [revealedId]);
   const timerTone =
     timerSeconds <= 2 ? 'critical' : timerSeconds <= 4 ? 'warn' : 'normal';
 

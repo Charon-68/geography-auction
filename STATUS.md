@@ -14,12 +14,16 @@ Updated 2026-12-23.
 - Hot Potato, a second game for Pass & Play and online rooms: pay to push weak places away, or get stuck with them. Saved to history, not ranked. Rules, sources and simulation are in [its plan](docs/plans/2026-12-22-hot-potato-plan.md). Balanced with simple bots only, so whether it is fun is still open.
 - Mapple, a map and flag quiz opened from the start screen: five games (name them all, find it, name it, name the flag, pick the flag), the world or one continent, against the clock. Untimed practice of the ones you missed, a daily of ten questions, races of 2 to 8 players in a normal room, and a leaderboard per game and region. Rules and sources are in [its plan](docs/plans/2026-12-23-mapple-plan.md).
 - Keyboard play everywhere: Esc closes or goes back, Enter presses the main button, `?` lists every key and can switch the letter keys off. The Mapple map works with the arrow keys. The browser's Back button asks before it leaves a game or the site.
+- Every screen has its own address (`/mapple`, `/daily`, `/practice/cities`, `/play`, `/results`), so Back, Forward, reload and links behave as on any site.
+- Background music written by the browser as you play, sounds in the same key, a short tune for every place, and vibration on Android. Sliders and switches sit behind the button next to the mute button.
+- Sign-in with Google or with email (new account, confirmation link, forgotten password), tested against the Auth emulator.
 
 ## Before production is fully live
-- [x] `VITE_FIREBASE_*` variables are in the live build; Google sign-in is offered (checked 2026-12-22)
+- [x] `VITE_FIREBASE_*` variables are in the live build; but with quotes around them, which broke Google sign-in until `envValue` removed them (found 2026-12-23)
 - [x] Google provider enabled and `meridian-auction.onrender.com` authorized
 - [x] `firestore.rules` and `firestore.indexes.json` deployed to `meridian-production-12b4a` on 2026-12-22. Indexes are built; `/api/leaderboard` answers 200.
 - [x] Phase 3 `firestore.rules` and `firestore.indexes.json` deployed on 2026-12-22. The index is built; `/api/daily/leaderboard` answers 200.
+- [ ] Turn on email sign-in: Firebase console → Authentication → Sign-in method → Email/Password → Enable. Until then the form says to use Google.
 - [ ] Set Render → Settings → Auto-Deploy to "After CI Checks Pass" (`render.yaml` only applies if the service is managed by a Blueprint)
 - [ ] On production: Google sign-in, a two-account match, leaderboard after a restart, match history
 
