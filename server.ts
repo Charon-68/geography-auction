@@ -2624,7 +2624,7 @@ async function startServer(): Promise<void> {
         },
       })
     );
-    app.get('*', (_req, res) => {
+    app.get('/{*path}', (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(staticRoot, 'index.html'));
     });
