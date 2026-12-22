@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowRight,
   Check,
@@ -17,6 +18,7 @@ import type { RoomSettings, RoomSnapshot } from '../types/multiplayer';
 import type { ConnectionState } from '../hooks/useMultiplayerRoom';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { audio } from '../utils/sound';
+import { copyText } from '../utils/share';
 
 const BUDGET_PRESETS = [500, 1000, 1500, 2000];
 const MIN_PICKS = 2;
@@ -216,19 +218,8 @@ export function OnlineLobbyView({
   const totalLots = members.length * settings.citiesPerPlayer;
   const canStart = isHost && members.length >= 2;
 
-  const copyText = async (text: string, which: 'code' | 'link') => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-    }
+  const handleCopy = async (text: string, which: 'code' | 'link') => {
+    await copyText(text);
     audio.playClick();
     if (which === 'code') {
       setCopiedCode(true);
@@ -269,7 +260,7 @@ export function OnlineLobbyView({
                 <AtlasButton
                   variant="paper"
                   size="sm"
-                  onClick={() => void copyText(roomCode, 'code')}
+                  onClick={() => void handleCopy(roomCode, 'code')}
                 >
                   {copiedCode ? <Check className="h-3.5 w-3.5 text-[#2E5A3E] dark:text-[#6EC292]" /> : <Copy className="h-3.5 w-3.5" />}
                   <span>{copiedCode ? 'Copied' : 'Code'}</span>
@@ -277,7 +268,7 @@ export function OnlineLobbyView({
                 <AtlasButton
                   variant={isCountries ? 'ocean' : 'forest'}
                   size="sm"
-                  onClick={() => void copyText(shareUrl, 'link')}
+                  onClick={() => void handleCopy(shareUrl, 'link')}
                 >
                   {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
                   <span>{copiedLink ? 'Link Copied' : 'Invite Link'}</span>
@@ -356,6 +347,21 @@ export function OnlineLobbyView({
                   </div>
                 );
               })}
+            </div>
+
+            {/* Dark on light in both themes: many phone cameras cannot read an inverted code */}
+            <div className="mt-6 flex items-center gap-4">
+              <QRCodeSVG
+                value={shareUrl}
+                size={132}
+                level="M"
+                marginSize={4}
+                bgColor="#FCF8EE"
+                fgColor="#1F2922"
+                title={`QR code to join room ${roomCode}`}
+                className="shrink-0 rounded-lg border border-[#CBBBA0] dark:border-[#263240]"
+              />
+              <p className="text-sm text-[#434B3E] dark:text-[#B8B09E]">Scan with a phone camera to join this room.</p>
             </div>
           </div>
 

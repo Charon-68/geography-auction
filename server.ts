@@ -700,9 +700,9 @@ function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_
   const lotAtStart = gs.lotNumber;
   const histLenAtStart = gs.bidHistory.length;
   room.turnDeadlineAt = deadline;
-  const limit = room.bidLimits.get(activeIdAtStart);
   const msLeft = Math.max(0, deadline - Date.now());
-  scheduleRoomTimer(room, limit === undefined ? msLeft : Math.min(LIMIT_BID_DELAY_MS, msLeft), () => {
+  const delay = room.bidLimits.has(activeIdAtStart) ? Math.min(LIMIT_BID_DELAY_MS, msLeft) : msLeft;
+  scheduleRoomTimer(room, delay, () => {
     const curr = room.gameState;
     if (
       !curr ||
@@ -714,7 +714,8 @@ function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_
       return;
     }
     const nextBid = getMinRequiredBid(curr.currentBid);
-    if (limit !== undefined && nextBid <= limit) {
+    // Read the limit now, not when the timer started: the player may have left since.
+    if (nextBid <= (room.bidLimits.get(activeIdAtStart) ?? 0)) {
       performBidServer(room, activeIdAtStart, nextBid);
     } else {
       performPassServer(room, activeIdAtStart);

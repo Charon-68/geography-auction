@@ -239,6 +239,8 @@ test('a limit never extends the clock, and a manual move or leaving clears it', 
   const back = await call('/api/rooms/rejoin', { roomCode, ...waiting });
   assert.equal(back.data.snapshot.myLimit, null);
   assert.equal((await view(waiting)).myLimit, null);
+  // The limit's turn was already under way when they left; it must not bid for them.
+  assert.equal((await until('SOLD_BANNER')).gameState!.lastSold!.price, 10);
 });
 
 test('stamps reach the table, are throttled and leave the clock alone', async () => {

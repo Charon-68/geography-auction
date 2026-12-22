@@ -900,6 +900,10 @@ export default function App() {
                   turnDeadlineAt={inOnlineGame ? mp.snapshot?.turnDeadlineAt : null}
                   turnDurationMs={inOnlineGame ? mp.snapshot?.turnDurationMs : 10000}
                   serverTime={inOnlineGame ? mp.snapshot?.serverTime : undefined}
+                  myLimit={mp.snapshot?.myLimit}
+                  onSetLimit={mp.setLimit}
+                  stamp={mp.snapshot?.stamp}
+                  onStamp={mp.sendStamp}
                   onPlaceBid={inOnlineGame ? mp.placeBid : handlePlaceBid}
                   onPass={inOnlineGame ? mp.pass : handlePass}
                   onUndo={inOnlineGame ? mp.undo : handleUndo}

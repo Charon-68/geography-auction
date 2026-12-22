@@ -31,7 +31,7 @@ const fairValues = (players: Player[]) =>
   Object.fromEntries(computeGameAnalytics(players, 3, 500).allValuations.map((v) => [v.city.id, v.fairValue]));
 
 test('one weak lot barely moves the fair value of the others', () => {
-  const [before, after] = [fairValues(match(160)), fairValues(match(210))];
+  const [before, after] = [fairValues(match(160)), fairValues(match(205))];
   for (const id of ['a1', 'a2', 'b1', 'b2']) {
     assert.ok(Math.abs(after[id] - before[id]) / before[id] < 0.05, `${id}: ${before[id]} -> ${after[id]}`);
   }

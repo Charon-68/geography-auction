@@ -55,7 +55,7 @@ export function TopBar({
           className="inline-flex items-center gap-2.5 text-[#1F2922] dark:text-[#EAE3D2] transition-opacity hover:opacity-80 whitespace-nowrap shrink-0"
         >
           <MeridianMark size={28} accent={markAccent} />
-          <span className="font-display-soft text-2xl font-bold tracking-tight">Meridian</span>
+          <span className="font-display-soft text-2xl font-bold tracking-tight max-sm:sr-only">Meridian</span>
         </button>
 
         {/* Zone 2: Clean single-line navigation links or live game progress */}
@@ -157,7 +157,7 @@ export function TopBar({
                 Start Auction
               </AtlasButton>
             ) : (
-              <AtlasButton variant="ghost" size="sm" onClick={onOpenRules} className="hidden sm:inline-flex">
+              <AtlasButton variant="ghost" size="sm" onClick={onOpenRules} className="max-sm:hidden!">
                 <BookOpen className="h-3.5 w-3.5" />
                 <span>Rules</span>
               </AtlasButton>
@@ -168,12 +168,12 @@ export function TopBar({
                 variant="ghost"
                 size="sm"
                 onClick={onOpenRules}
-                className="hidden sm:inline-flex"
+                className="max-sm:hidden!" // plain `hidden` loses to .atlas-btn
               >
                 <BookOpen className="h-3.5 w-3.5" />
                 <span>Rules</span>
               </AtlasButton>
-              <AtlasButton variant="paper" size="sm" onClick={onRequestRestart}>
+              <AtlasButton variant="paper" size="sm" onClick={onRequestRestart} aria-label={restartLabel}>
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">{restartLabel}</span>
               </AtlasButton>

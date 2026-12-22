@@ -19,7 +19,7 @@ import {
   YAxis,
   ZAxis,
 } from 'recharts';
-import { ChevronDown, ChevronUp, Cloud, RotateCcw, Settings2, ShieldCheck, Shuffle, Trophy } from 'lucide-react';
+import { ChevronDown, ChevronUp, Cloud, RotateCcw, Settings2, Share2, ShieldCheck, Shuffle, Trophy } from 'lucide-react';
 import type { AuctionGameState, CityValuation } from '../types/game';
 import type { SignedMatchReceipt } from '../types/multiplayer';
 import type { CloudSyncStatus } from '../services/cloudSync';
@@ -30,6 +30,7 @@ import { LocationPostcard } from './LocationPostcard';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { audio } from '../utils/sound';
+import { buildReceiptText, shareText } from '../utils/share';
 import { clearMatchHistory, loadMatchHistory, type SavedMatchRecord } from '../utils/history';
 
 interface ResultsViewProps {
@@ -117,6 +118,14 @@ export function ResultsView({
   const [radarPlayerIds, setRadarPlayerIds] = useState<string[]>(() =>
     analytics.standings.slice(0, Math.min(3, analytics.standings.length)).map((s) => s.player.id)
   );
+
+  const [shareLabel, setShareLabel] = useState('Share result');
+  const handleShare = async () => {
+    const outcome = await shareText(buildReceiptText(analytics, state.mode, window.location.origin));
+    if (outcome === 'shared') return;
+    setShareLabel(outcome === 'copied' ? 'Copied' : 'Could not share');
+    window.setTimeout(() => setShareLabel('Share result'), 1800);
+  };
 
   const champion = analytics.standings[0];
   const isTie =
@@ -286,6 +295,10 @@ export function ResultsView({
               )}
             </div>
           )}
+          <AtlasButton variant="paper" size="sm" onClick={() => void handleShare()} className="mt-4">
+            <Share2 className="h-3.5 w-3.5" />
+            <span aria-live="polite">{shareLabel}</span>
+          </AtlasButton>
         </motion.div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">

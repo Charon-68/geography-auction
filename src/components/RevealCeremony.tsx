@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Eye, FastForward, Pause, Play } from 'lucide-react';
-import type { GameMode, Player } from '../types/game';
-import { computeGameAnalytics } from '../engine/auction';
+import type { City, GameMode, Player } from '../types/game';
+import { computeGameAnalytics, scoreInsight } from '../engine/auction';
 import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
 import { WorldAtlasMap } from './WorldAtlasMap';
@@ -152,6 +152,7 @@ export function RevealCeremony({
   // Round-by-round reveal sequence (slot 0 for each player, then slot 1, etc.)
   const revealSequence = useMemo(() => {
     const seq: {
+      city: City;
       cityId: string;
       playerId: string;
       playerName: string;
@@ -174,6 +175,7 @@ export function RevealCeremony({
         if (ac) {
           const val = valuationById.get(ac.city.id);
           seq.push({
+            city: ac.city,
             cityId: ac.city.id,
             playerId: player.id,
             playerName: player.name,
@@ -918,6 +920,15 @@ export function RevealCeremony({
                         : `-$${Math.abs(displayItem.valueGap)} overpay`}
                     </motion.div>
                   </div>
+
+                  <motion.p
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: showVerdict ? 1 : 0 }}
+                    transition={{ duration: 0.26 }}
+                    className="basis-full text-sm text-[#434B3E] dark:text-[#B8B09E]"
+                  >
+                    {scoreInsight(displayItem.city)}
+                  </motion.p>
                 </>
               ) : (
                 <>
