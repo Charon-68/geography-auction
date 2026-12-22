@@ -128,10 +128,10 @@ test('an unfinished match survives storage; damaged, old or finished ones are ig
 test('stored settings fall back one by one', () => {
   const defaults = parseSettings(null);
   assert.deepEqual([defaults.names.length, defaults.budget, defaults.picks, defaults.soundEnabled], [4, 1000, 6, true]);
-  const mixed = parseSettings(JSON.stringify({ names: ['Ana', 'Bo'], bots: [false, true], budget: -5, picks: 99, mode: 'countries', commission: 'constructor', soundEnabled: false }));
+  const mixed = parseSettings(JSON.stringify({ names: ['Ana', 'Bo'], bots: [false, true], budget: -5, picks: 99, mode: 'countries', commission: 'constructor', soundEnabled: false, music: 7, effects: 0 }));
   assert.deepEqual(
-    [mixed.names, mixed.bots, mixed.budget, mixed.picks, mixed.mode, mixed.commission, mixed.soundEnabled],
-    [['Ana', 'Bo'], [false, true], 1000, 6, 'countries', 'classic', false]
+    [mixed.names, mixed.bots, mixed.budget, mixed.picks, mixed.mode, mixed.commission, mixed.soundEnabled, mixed.music, mixed.effects],
+    [['Ana', 'Bo'], [false, true], 1000, 6, 'countries', 'classic', false, 0.5, 0]
   );
   assert.deepEqual(parseSettings(JSON.stringify({ names: ['Ana', 'Bo'], bots: [true, true] })).bots, [false, false], 'somebody has to play');
   for (const junk of ['{', 'null', '[]', '7']) assert.deepEqual(parseSettings(junk), defaults);

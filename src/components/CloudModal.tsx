@@ -8,7 +8,6 @@ import {
   RefreshCw,
   ShieldCheck,
   Trophy,
-  User as UserIcon,
   X,
 } from 'lucide-react';
 import { formatPoints } from '../engine/auction';
@@ -28,6 +27,7 @@ import { FIREBASE_USAGE_URL, isFirebaseConfigured } from '../lib/firebaseConfig'
 import type { GameMode } from '../types/game';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { Modal } from './Modal';
+import { SignIn } from './SignIn';
 
 interface CloudModalProps {
   open: boolean;
@@ -43,7 +43,6 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
     profile,
     authBusy,
     authError,
-    signInWithGoogle,
     signOutUser,
     saveDisplayName,
     clearAuthError,
@@ -142,7 +141,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
       {/* Header */}
       <div className="flex items-start justify-between gap-4 pb-4 atlas-rule-b">
         <div className="flex items-center gap-3">
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#CBBBA0] dark:border-[#324152] bg-[#FCF8EE] dark:bg-[#1C2733] text-[#1E4D6B] dark:text-[#7AB8DC]">
+          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#CBBBA0] dark:border-[#324152] bg-[#FCF8EE] dark:bg-[#1C2733] text-[#1E4D6B] dark:text-[#7AB8DC]">
             {isOffline ? <CloudOff className="h-5 w-5" /> : <Cloud className="h-5 w-5" />}
           </span>
           <div>
@@ -150,7 +149,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
               Atlas Ledger & Cloud
             </h2>
             <p className="text-xs text-[#66614F] dark:text-[#8A96A3]">
-              Optional Google sync · Guest play always works free & offline
+              Optional account · Guest play always works free & offline
             </p>
           </div>
         </div>
@@ -190,7 +189,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
         </div>
       )}
       {authError && (
-        <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-[#B84A35]/40 bg-[#B84A35]/10 px-4 py-2.5 text-xs text-[#A03D2A] dark:text-[#E5836B]">
+        <div role="alert" className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-[#B84A35]/40 bg-[#B84A35]/10 px-4 py-2.5 text-xs text-[#A03D2A] dark:text-[#E5836B]">
           <span>{authError}</span>
           <button type="button" onClick={clearAuthError} className="underline">
             Dismiss
@@ -260,24 +259,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
             </AtlasButton>
           </div>
         ) : (
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <UserIcon className="h-5 w-5 text-[#66614F] dark:text-[#8A96A3] shrink-0" />
-              <div className="text-xs text-[#434B3E] dark:text-[#B8B09E]">
-                Playing as <strong className="text-[#1F2922] dark:text-[#EAE3D2]">Guest</strong>.
-                Sign in with Google to save matches across devices and post to the leaderboard.
-              </div>
-            </div>
-            <AtlasButton
-              variant="ocean"
-              size="sm"
-              disabled={authBusy}
-              onClick={() => void signInWithGoogle()}
-              className="shrink-0"
-            >
-              Sign in with Google
-            </AtlasButton>
-          </div>
+          <SignIn />
         )}
       </div>
 

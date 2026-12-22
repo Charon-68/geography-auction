@@ -39,6 +39,10 @@ function Clock({ startedAt, limitMs, stoppedAt, onExpire }: ClockProps) {
   // Rounded up, so the clock reads 0:00 only when the time is gone.
   const shown = limitMs === null ? elapsed : Math.ceil(Math.max(0, limitMs - elapsed) / 1000) * 1000;
   const isLow = limitMs !== null && shown <= 20_000;
+  const lastSeconds = limitMs !== null && stoppedAt === null && shown <= 5000 ? shown / 1000 : 0;
+  useEffect(() => {
+    if (lastSeconds > 0) audio.playClock(lastSeconds);
+  }, [lastSeconds]);
   return (
     <span
       role="timer"

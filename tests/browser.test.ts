@@ -140,6 +140,9 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Open leaderboard' }).click();
     await check('ledger');
     await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Music, voice and vibration' }).click();
+    await check('sound');
+    await page.keyboard.press('Escape');
     for (const format of ['Online Room', 'Daily']) {
       await page.getByRole('tab', { name: format }).click();
       await check(format);
@@ -160,6 +163,29 @@ for (const theme of ['light', 'dark'] as const) {
     await context.close();
   });
 }
+
+test('every screen is a page: Back, Forward and a reload lead where they should', async () => {
+  const { page, context, errors } = await open();
+  const path = () => new URL(page.url()).pathname;
+  await page.getByRole('button', { name: /^Mapple/ }).click();
+  await page.getByRole('heading', { name: 'Mapple' }).waitFor();
+  assert.equal(path(), '/mapple');
+  await page.goBack();
+  await page.getByRole('tab', { name: 'Pass & Play' }).waitFor();
+  assert.equal(path(), '/');
+  await page.goForward();
+  await page.getByRole('heading', { name: 'Mapple' }).waitFor();
+  await visit(page, '/mapple');
+  await page.getByRole('button', { name: 'Back to Meridian' }).click();
+  await startMatch(page);
+  assert.equal(path(), '/play');
+  await page.goBack();
+  await page.getByRole('button', { name: 'Start Fresh' }).click();
+  await page.getByRole('tab', { name: 'Pass & Play' }).waitFor();
+  assert.equal(path(), '/');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
 
 test('it opens and plays offline after one visit', async () => {
   const { page, context, errors } = await open({ serviceWorkers: 'allow' });

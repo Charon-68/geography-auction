@@ -1,15 +1,17 @@
+import { envValue } from './envValue';
+
 /*
  * What the app needs to know about Firebase before loading it. The SDK is larger than the game, so `firebase.ts` (sign-in)
  * and `firestore.ts` (saved matches) are only ever reached with import(), after the first screen.
  */
 const env = import.meta.env;
-const apiKey = (env.VITE_FIREBASE_API_KEY || '').trim();
-const authDomain = (env.VITE_FIREBASE_AUTH_DOMAIN || '').trim();
-const projectId = (env.VITE_FIREBASE_PROJECT_ID || '').trim();
-const storageBucket = (env.VITE_FIREBASE_STORAGE_BUCKET || '').trim();
-const messagingSenderId = (env.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim();
-const appId = (env.VITE_FIREBASE_APP_ID || '').trim();
-const rawDatabaseId = (env.VITE_FIREBASE_DATABASE_ID || '').trim();
+const apiKey = envValue(env.VITE_FIREBASE_API_KEY);
+const authDomain = envValue(env.VITE_FIREBASE_AUTH_DOMAIN);
+const projectId = envValue(env.VITE_FIREBASE_PROJECT_ID);
+const storageBucket = envValue(env.VITE_FIREBASE_STORAGE_BUCKET);
+const messagingSenderId = envValue(env.VITE_FIREBASE_MESSAGING_SENDER_ID);
+const appId = envValue(env.VITE_FIREBASE_APP_ID);
+const rawDatabaseId = envValue(env.VITE_FIREBASE_DATABASE_ID);
 export const databaseId = rawDatabaseId && rawDatabaseId !== '(default)' ? rawDatabaseId : '';
 
 export const isFirebaseConfigured = Boolean(apiKey && authDomain && projectId && appId);

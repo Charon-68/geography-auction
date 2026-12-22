@@ -11,6 +11,7 @@ import { RulesModal } from './components/RulesModal';
 import { CloudModal } from './components/CloudModal';
 import { Modal } from './components/Modal';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { SoundModal } from './components/SoundModal';
 import { LogoSplash } from './components/MeridianLogo';
 import { AtlasButton } from './components/AtlasControls';
 import type { AuctionGameState, CommissionId, GameMode, PlayFormat } from './types/game';
@@ -18,12 +19,14 @@ import { computeGameAnalytics, createNewGameState, shuffle } from './engine/auct
 import { botMove, seatBots } from './engine/bots';
 import { grantFreePicks, nextLot, passTurn, placeBid, undoTurn, withUndo } from './engine/turns';
 import { isTextField, openDialog, runShortcut } from './utils/shortcuts';
-import { audio } from './utils/sound';
+import { audio, type SoundSettings } from './utils/sound';
 import { saveMatchRecord } from './utils/history';
 import { clearLocalMatch, isUnfinished, loadLocalMatch, storeLocalMatch } from './utils/localMatch';
 import { loadSettings, storeSettings } from './utils/settings';
 import { useMultiplayerRoom } from './hooks/useMultiplayerRoom';
-import { leaveSite, setAddress, useBackGuard } from './hooks/useBackGuard';
+import { leaveSite, stayOnSite, usePages } from './hooks/usePages';
+import type { MusicScene } from './utils/music';
+import type { BackAnswer } from './utils/pages';
 import { useAuth } from './contexts/AuthContext';
 import {
   saveLocalMatchToCloud,
@@ -50,6 +53,10 @@ function readRoomCodeFromUrl(): string {
     return '';
   }
 }
+
+/** The screens that can be opened from their address. */
+const DAILY_PAGES: Record<string, DailyPlay> = { '/daily': 'daily', '/practice/cities': 'cities', '/practice/countries': 'countries' };
+const isMapplePage = (path: string) => path === '/mapple' || path.startsWith('/mapple/');
 
 /** Plays what a move sounds like, and keeps the step so it can be undone. */
 function settleTurn(prev: AuctionGameState, next: AuctionGameState, move: 'bid' | 'pass'): AuctionGameState {
@@ -97,9 +104,16 @@ export default function App() {
   const [playFormat, setPlayFormat] = useState<PlayFormat>(
     initialUrlRoom ? 'online' : 'local'
   );
-  const [daily, setDaily] = useState<{ play: DailyPlay; round: number } | null>(null);
+  /** The room in the address the player came with, until they leave it. */
+  const [linkRoom, setLinkRoom] = useState(initialUrlRoom);
+  const [daily, setDaily] = useState<{ play: DailyPlay; round: number } | null>(() => {
+    const play = DAILY_PAGES[window.location.pathname];
+    return play && !initialUrlRoom ? { play, round: 1 } : null;
+  });
   /** Null while Mapple is closed. */
-  const [mapple, setMapple] = useState<MapplePhase | null>(null);
+  const [mapple, setMapple] = useState<MapplePhase | null>(() =>
+    isMapplePage(window.location.pathname) && !initialUrlRoom ? 'home' : null
+  );
   const [mappleHome, setMappleHome] = useState(0);
   const [settings] = useState(loadSettings);
   const [commission, setCommission] = useState<CommissionId>(settings.commission);
@@ -118,8 +132,8 @@ export default function App() {
       return 'light';
     }
   });
-  const [soundEnabled, setSoundEnabled] = useState(settings.soundEnabled);
-  const [voiceEnabled, setVoiceEnabled] = useState(settings.voiceEnabled);
+  const [sound, setSound] = useState<SoundSettings>(settings);
+  const [soundOpen, setSoundOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
   const [lastSyncStatus, setLastSyncStatus] = useState<CloudSyncStatus | null>(null);
@@ -151,26 +165,12 @@ export default function App() {
   }));
 
   useEffect(() => {
-    audio.setEnabled(soundEnabled);
-    storeSettings({ soundEnabled });
-  }, [soundEnabled]);
+    audio.apply(sound);
+    const { soundEnabled, voiceEnabled, music, effects, haptics } = sound;
+    storeSettings({ soundEnabled, voiceEnabled, music, effects, haptics });
+  }, [sound]);
 
-  useEffect(() => {
-    audio.setVoiceEnabled(voiceEnabled);
-    storeSettings({ voiceEnabled });
-  }, [voiceEnabled]);
-
-  // Keep shareable URL clean once player leaves or enters a room
-  useEffect(() => {
-    if (mp.snapshot?.roomCode) {
-      const nextUrl = `${window.location.pathname}?room=${mp.snapshot.roomCode}`;
-      if (window.location.search !== `?room=${mp.snapshot.roomCode}`) {
-        setAddress(nextUrl);
-      }
-    }
-  }, [mp.snapshot?.roomCode]);
-
-  // Silently bind verified Google account UID to active room seat prior to RESULTS
+  // Silently bind the signed-in account to active room seat prior to RESULTS
   useEffect(() => {
     if (!inOnlineRoom || !mp.snapshot || !mp.playerId || !user || !user.emailVerified) return;
     if (mp.snapshot.gameState?.phase === 'RESULTS') return;
@@ -250,8 +250,8 @@ export default function App() {
       const next = createNewGameState(
         names,
         selectedMode,
-        soundEnabled,
-        voiceEnabled,
+        sound.soundEnabled,
+        sound.voiceEnabled,
         startingBudget,
         picksPerPlayer,
         commission,
@@ -259,9 +259,8 @@ export default function App() {
       );
       setState({ ...next, players: seatBots(next.players, bots), botSeed: crypto.randomUUID() });
       audio.playReveal();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [soundEnabled, voiceEnabled, savedBudget, savedPicks, savedBots, commission, hotPotato]
+    [sound.soundEnabled, sound.voiceEnabled, savedBudget, savedPicks, savedBots, commission, hotPotato]
   );
 
   // Every move is kept, so a refresh, a crash or a closed tab costs nothing.
@@ -360,7 +359,6 @@ export default function App() {
   const handleFinishToResults = useCallback(() => {
     audio.playVictory();
     setState((prev) => ({ ...prev, phase: 'RESULTS' }));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   // Save finished Pass & Play match once (local + optional Firebase cloud sync)
@@ -432,83 +430,95 @@ export default function App() {
 
   const leaveRoom = () => {
     mp.leaveRoom();
-    setAddress(window.location.pathname);
+    setLinkRoom('');
+  };
+
+  const isStart = !inOnlineRoom && !showMapple && !showDaily && state.phase === 'SETUP';
+  /** Leaving now would lose something: a room, a running quiz, an auction or its results. The Daily saves itself. */
+  const asksFirst = inOnlineRoom || (showMapple ? mapple === 'playing' : !showDaily && !isStart);
+
+  const resetToSetup = () => {
+    clearLocalMatch();
+    setState({
+      ...createNewGameState(savedNames, mode, sound.soundEnabled, sound.voiceEnabled, savedBudget, savedPicks, commission, hotPotato),
+      phase: 'SETUP',
+    });
+  };
+
+  const leavePage = () => {
+    if (inOnlineRoom) leaveRoom();
+    else if (showMapple && mapple === 'home') setMapple(null);
+    else if (showMapple) setMappleHome((n) => n + 1);
+    else if (showDaily) setDaily(null);
+    else resetToSetup();
   };
 
   const handleRequestRestart = () => {
-    if (showMapple && mapple !== 'playing') {
-      if (mapple === 'home') setMapple(null);
-      else setMappleHome((n) => n + 1);
-      window.scrollTo({ top: 0 });
-      return;
-    }
-    if (showMapple) {
-      setConfirmRestartOpen(true);
-      return;
-    }
-    if (showDaily) {
-      setDaily(null); // the Daily is saved after every lot, and practice has nothing to lose
-      return;
-    }
-    if (inOnlineRoom) {
-      if (inOnlineLobby) {
-        leaveRoom();
-        return;
-      }
-      setConfirmRestartOpen(true);
-      return;
-    }
-    if (state.phase === 'SETUP' || state.phase === 'RESULTS') {
-      setState({
-        ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks, commission, hotPotato),
-        phase: 'SETUP',
-      });
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-    setConfirmRestartOpen(true);
+    // These buttons say what they do, so they need no question.
+    const isPlain = inOnlineLobby || (!inOnlineRoom && !showMapple && !showDaily && state.phase === 'RESULTS');
+    if (asksFirst && !isPlain) setConfirmRestartOpen(true);
+    else leavePage();
   };
 
   const handleConfirmRestart = () => {
     setConfirmRestartOpen(false);
-    if (inOnlineRoom) {
-      leaveRoom();
-      return;
-    }
-    if (showMapple) {
-      setMappleHome((n) => n + 1);
-      window.scrollTo({ top: 0 });
-      return;
-    }
-    clearLocalMatch();
-    setState({
-      ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks, commission, hotPotato),
-      phase: 'SETUP',
-    });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    leavePage();
   };
 
-  /** One step back for Esc and the browser's Back button. False if this is already the start screen. */
-  const goBack = (): boolean => {
+  /** One step back, for Esc and the browser's Back button. */
+  const goBack = (): BackAnswer => {
     const dialog = openDialog();
     if (dialog) {
       dialog.close();
-      return true;
+      return 'stay';
     }
-    if (inOnlineLobby || (!inOnlineRoom && !showMapple && !showDaily && state.phase === 'RESULTS')) {
-      setConfirmRestartOpen(true); // the Leave button says what it does, but a stray key must not drop a room or the results
-      return true;
+    if (isStart) return 'leave';
+    if (asksFirst) {
+      setConfirmRestartOpen(true);
+      return 'stay';
     }
-    if (!inOnlineRoom && !showMapple && !showDaily && state.phase === 'SETUP') return false;
-    handleRequestRestart();
-    return true;
+    leavePage();
+    return 'moved';
   };
 
-  useBackGuard(() => {
-    if (goBack()) return false;
-    setLeaving('ask');
-    return true;
-  });
+  const openMapple = () => {
+    mp.clearError();
+    setMapple('home');
+  };
+
+  const trail = [linkRoom ? `/?room=${linkRoom}` : '/'];
+  if (mapple !== null) trail.push('/mapple');
+  else if (daily) trail.push(daily.play === 'daily' ? '/daily' : `/practice/${daily.play}`);
+  if (mp.snapshot) trail.push(`/?room=${mp.snapshot.roomCode}`);
+  else if (showMapple && mapple !== 'home') trail.push('/mapple/play');
+  else if (!showMapple && !showDaily && !isStart) trail.push(state.phase === 'RESULTS' ? '/results' : '/play');
+
+  usePages(
+    trail,
+    () => {
+      const answer = goBack();
+      if (answer === 'leave') setLeaving('ask');
+      return answer;
+    },
+    (path) => {
+      if (!isStart) return false;
+      if (path === '/mapple') openMapple();
+      else if (DAILY_PAGES[path]) handlePlayDaily(DAILY_PAGES[path]);
+      else return false;
+      return true;
+    }
+  );
+  const closeLeaving = () => {
+    setLeaving(null);
+    stayOnSite();
+  };
+
+  const section = mp.snapshot ? 'room' : trail[1] ?? '/';
+  const isFirstSection = useRef(true);
+  useEffect(() => {
+    if (!isFirstSection.current) audio.playPage();
+    isFirstSection.current = false;
+  }, [section]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -561,6 +571,20 @@ export default function App() {
   };
 
   const displayState = inOnlineGame && mp.snapshot?.gameState ? mp.snapshot.gameState : state;
+
+  const inQuiz = mp.snapshot?.race || (showMapple && mapple !== 'home');
+  const scene: MusicScene = inQuiz
+    ? 'quiz'
+    : showDaily
+      ? 'auction'
+      : inOnlineLobby || showMapple || displayState.phase === 'SETUP'
+        ? 'home'
+        : displayState.phase === 'REVEAL_CEREMONY'
+          ? 'reveal'
+          : displayState.phase === 'RESULTS'
+            ? 'results'
+            : 'auction';
+  useEffect(() => audio.setScene(scene), [scene]);
   const activeMode = inOnlineLobby && mp.snapshot
     ? mp.snapshot.settings.mode
     : displayState.phase === 'SETUP'
@@ -621,11 +645,11 @@ export default function App() {
           phase={inOnlineLobby || mp.snapshot?.race || showDaily || showMapple ? 'REVEALING' : displayState.phase}
           mode={activeMode}
           theme={theme}
-          soundEnabled={soundEnabled}
-          voiceEnabled={voiceEnabled}
+          soundEnabled={sound.soundEnabled}
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-          onToggleSound={() => setSoundEnabled((v) => !v)}
-          onToggleVoice={() => setVoiceEnabled((v) => !v)}
+          onToggleSound={() => setSound((s) => ({ ...s, soundEnabled: !s.soundEnabled }))}
+          onOpenSound={() => setSoundOpen(true)}
+          backTo={showMapple && mapple !== 'home' ? 'Mapple' : showMapple || showDaily ? 'Meridian' : undefined}
           onOpenRules={showMapple || mp.snapshot?.settings.quiz ? undefined : () => setRulesOpen(true)}
           onOpenCloud={() => setCloudOpen(true)}
           onOpenShortcuts={() => setShortcutsOpen(true)}
@@ -637,7 +661,7 @@ export default function App() {
           onRequestRestart={handleRequestRestart}
           lotProgressText={showMapple ? 'Mapple' : showDaily ? (daily.play === 'daily' ? 'Daily' : 'Practice') : lotProgressText}
           hideHeaderStart={!inOnlineRoom && playFormat !== 'local'}
-          restartLabel={inOnlineRoom ? 'Leave Room' : showDaily || showMapple ? 'Back' : 'New Game'}
+          restartLabel={inOnlineRoom ? 'Leave Room' : 'New Game'}
           startLabel={hotPotato ? 'Start Game' : undefined}
           onStartFromHeader={handleStartFromHeader}
           onScrollToSection={handleScrollToSection}
@@ -735,11 +759,7 @@ export default function App() {
                   onJoinOnlineRoom={handleJoinRoom}
                   onStart={handleStartGame}
                   onPlayDaily={handlePlayDaily}
-                  onOpenMapple={() => {
-                    mp.clearError();
-                    setMapple('home');
-                    window.scrollTo({ top: 0 });
-                  }}
+                  onOpenMapple={openMapple}
                 />
               )}
 
@@ -767,7 +787,7 @@ export default function App() {
                   onPass={inOnlineGame ? mp.pass : handlePass}
                   onUndo={inOnlineGame ? mp.undo : handleUndo}
                   onBotTurn={handleBotTurn}
-                  paused={rulesOpen || cloudOpen || shortcutsOpen || confirmRestartOpen || leaving !== null}
+                  paused={rulesOpen || soundOpen || cloudOpen || shortcutsOpen || confirmRestartOpen || leaving !== null}
                   onRevealComplete={inOnlineGame ? mp.revealComplete : handleRevealComplete}
                   onNextLot={inOnlineGame ? mp.nextLot : handleNextLot}
                   onRevealAutoPickSlot={inOnlineGame ? mp.revealAutoPickSlot : undefined}
@@ -823,6 +843,7 @@ export default function App() {
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
       <CloudModal open={cloudOpen} onClose={() => setCloudOpen(false)} />
 
+      <SoundModal open={soundOpen} onClose={() => setSoundOpen(false)} sound={sound} onChange={setSound} />
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       <Modal open={confirmRestartOpen} onClose={() => setConfirmRestartOpen(false)} label={confirmText.title} className="max-w-md p-6">
@@ -838,7 +859,7 @@ export default function App() {
         </div>
       </Modal>
 
-      <Modal open={leaving !== null} onClose={() => setLeaving(null)} label="Leave Meridian?" className="max-w-md p-6">
+      <Modal open={leaving !== null} onClose={closeLeaving} label="Leave Meridian?" className="max-w-md p-6">
         <h3 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
           {leaving === 'stuck' ? 'Nothing to go back to' : 'Leave Meridian?'}
         </h3>
@@ -846,7 +867,7 @@ export default function App() {
           {leaving === 'stuck' ? 'Meridian was the first page in this tab. Close the tab to leave.' : 'You will go back to the page you came from.'}
         </p>
         <div className="mt-6 flex items-center justify-end gap-3">
-          <AtlasButton variant="forest" size="sm" onClick={() => setLeaving(null)}>
+          <AtlasButton variant="forest" size="sm" onClick={closeLeaving}>
             Stay
           </AtlasButton>
           {leaving === 'ask' && (

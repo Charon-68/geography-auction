@@ -1,4 +1,4 @@
-import { Keyboard, RotateCcw, Volume2, VolumeX, BookOpen, Mic, MicOff, Moon, Sun, Cloud } from 'lucide-react';
+import { ArrowLeft, Keyboard, RotateCcw, SlidersHorizontal, Volume2, VolumeX, BookOpen, Moon, Sun, Cloud } from 'lucide-react';
 import type { GameMode, GamePhase } from '../types/game';
 import { MeridianMark } from './MeridianLogo';
 import { AtlasButton } from './AtlasControls';
@@ -8,10 +8,9 @@ interface TopBarProps {
   mode: GameMode;
   theme: 'light' | 'dark';
   soundEnabled: boolean;
-  voiceEnabled: boolean;
   onToggleTheme: () => void;
   onToggleSound: () => void;
-  onToggleVoice: () => void;
+  onOpenSound: () => void;
   /** Left out where the auction rules do not apply. */
   onOpenRules?: () => void;
   onOpenCloud: () => void;
@@ -20,6 +19,8 @@ interface TopBarProps {
   onRequestRestart: () => void;
   lotProgressText?: string;
   hideHeaderStart?: boolean;
+  /** The page before this one, for pages that lead back without a question. */
+  backTo?: 'Meridian' | 'Mapple';
   restartLabel?: string;
   startLabel?: string;
   onStartFromHeader?: () => void;
@@ -31,10 +32,9 @@ export function TopBar({
   mode,
   theme,
   soundEnabled,
-  voiceEnabled,
   onToggleTheme,
   onToggleSound,
-  onToggleVoice,
+  onOpenSound,
   onOpenRules,
   onOpenCloud,
   onOpenShortcuts,
@@ -42,6 +42,7 @@ export function TopBar({
   onRequestRestart,
   lotProgressText,
   hideHeaderStart = false,
+  backTo,
   restartLabel = 'New Game',
   startLabel = 'Start Auction',
   onStartFromHeader,
@@ -54,14 +55,25 @@ export function TopBar({
     <header className="sticky top-0 z-40 h-16 w-full atlas-header">
       <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6 lg:px-10">
         {/* Zone 1: Single-line brand mark */}
-        <button
-          type="button"
-          onClick={isSetup && !hideHeaderStart ? () => window.scrollTo({ top: 0, behavior: 'smooth' }) : onRequestRestart}
-          className="inline-flex items-center gap-2.5 text-[#1F2922] dark:text-[#EAE3D2] transition-opacity hover:opacity-80 whitespace-nowrap shrink-0"
-        >
-          <MeridianMark size={28} accent={markAccent} />
-          <span className="font-display-soft text-2xl font-bold tracking-tight max-sm:sr-only">Meridian</span>
-        </button>
+        {backTo ? (
+          <AtlasButton variant="paper" silent onClick={onRequestRestart} aria-label={`Back to ${backTo}`} className="shrink-0 pl-2.5!">
+            <ArrowLeft className="h-4 w-4" />
+            <MeridianMark size={24} accent={markAccent} />
+            <span>
+              <span className="max-sm:hidden">Back to </span>
+              {backTo}
+            </span>
+          </AtlasButton>
+        ) : (
+          <button
+            type="button"
+            onClick={isSetup && !hideHeaderStart ? () => window.scrollTo({ top: 0, behavior: 'smooth' }) : onRequestRestart}
+            className="inline-flex items-center gap-2.5 text-[#1F2922] dark:text-[#EAE3D2] transition-opacity hover:opacity-80 whitespace-nowrap shrink-0"
+          >
+            <MeridianMark size={28} accent={markAccent} />
+            <span className="font-display-soft text-2xl font-bold tracking-tight max-sm:sr-only">Meridian</span>
+          </button>
+        )}
 
         {/* Zone 2: Clean single-line navigation links or live game progress */}
         {isSetup && !lotProgressText ? (
@@ -138,18 +150,13 @@ export function TopBar({
           <AtlasButton
             variant="ghost"
             size="sm"
-            silent
-            onClick={onToggleVoice}
+            onClick={onOpenSound}
             aria-keyshortcuts="V"
-            aria-label={voiceEnabled ? 'Disable auctioneer voice' : 'Enable auctioneer voice'}
-            title={voiceEnabled ? 'Auctioneer voice on (V)' : 'Auctioneer voice off (V)'}
+            aria-label="Music, voice and vibration"
+            title="Music, voice and vibration (V)"
             className="h-11 w-11 px-0"
           >
-            {voiceEnabled ? (
-              <Mic className="h-[22px] w-[22px] text-[#1F2922] dark:text-[#EAE3D2]" strokeWidth={2.2} />
-            ) : (
-              <MicOff className="h-[22px] w-[22px] text-[#66614F] dark:text-[#8A96A3]" strokeWidth={2} />
-            )}
+            <SlidersHorizontal className="h-[20px] w-[20px] text-[#1F2922] dark:text-[#EAE3D2]" strokeWidth={2.1} />
           </AtlasButton>
           <AtlasButton
             variant="ghost"
@@ -157,8 +164,8 @@ export function TopBar({
             silent
             onClick={onToggleSound}
             aria-keyshortcuts="M"
-            aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
-            title={soundEnabled ? 'Sound effects on (M)' : 'Sound effects off (M)'}
+            aria-label={soundEnabled ? 'Mute all sound' : 'Turn sound on'}
+            title={soundEnabled ? 'Sound on (M)' : 'Sound off (M)'}
             className="h-11 w-11 px-0"
           >
             {soundEnabled ? (
@@ -197,10 +204,12 @@ export function TopBar({
                   <span>Rules</span>
                 </AtlasButton>
               )}
-              <AtlasButton variant="paper" size="sm" onClick={onRequestRestart} aria-label={restartLabel}>
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{restartLabel}</span>
-              </AtlasButton>
+              {!backTo && (
+                <AtlasButton variant="paper" size="sm" onClick={onRequestRestart} aria-label={restartLabel}>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{restartLabel}</span>
+                </AtlasButton>
+              )}
             </>
           )}
         </div>

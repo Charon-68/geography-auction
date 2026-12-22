@@ -7,6 +7,7 @@ import { isCommissionId } from '../src/engine/commissions';
 import type { CommissionId, GameMode } from '../src/types/game';
 import { getUtcDayKey } from '../src/engine/daily';
 import { sortValue, type QuizScore } from '../src/engine/mapple';
+import { envValue } from '../src/lib/envValue';
 import type { DailyEntry, ServerLeaderboardEntry, ServerVerifiedMatch } from '../src/types/multiplayer';
 
 export interface VerifiedFirebaseUser {
@@ -139,10 +140,10 @@ function sanitizeDisplayName(raw: unknown): string {
 }
 
 function initAdminContext(): AdminContext {
-  const envProjectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
+  const envProjectId = envValue(process.env.FIREBASE_PROJECT_ID);
   const validEnvProjectId = /^[a-z0-9-]+$/.test(envProjectId) ? envProjectId : '';
   const serviceAccount = parseServiceAccountFromEnv();
-  const databaseId = (process.env.FIRESTORE_DATABASE_ID || '').trim();
+  const databaseId = envValue(process.env.FIRESTORE_DATABASE_ID);
 
   const resolvedProjectId = serviceAccount?.projectId || validEnvProjectId;
 

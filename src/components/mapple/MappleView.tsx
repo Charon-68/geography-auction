@@ -324,7 +324,7 @@ function RankedBoard({ run, onUpdate, onOpenCloud }: { run: MappleRun; onUpdate:
               ? error.message
               : user
                 ? 'Saving your score…'
-                : 'Sign in with Google to put this score on the leaderboard.'}
+                : 'Sign in to put this score on the leaderboard.'}
       </div>
       {!user && !entry && ticket && !error && (
         <AtlasButton variant="ocean" size="sm" className="mb-5" onClick={onOpenCloud}>Sign in</AtlasButton>

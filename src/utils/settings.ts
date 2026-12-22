@@ -1,8 +1,9 @@
 import { isCommissionId } from '../engine/commissions';
+import { DEFAULT_SOUND, type SoundSettings } from './sound';
 import { CITIES_PER_PLAYER, STARTING_BUDGET, type CommissionId, type GameMode } from '../types/game';
 
 /** What this browser chose last time, so nobody types the same names twice. */
-export interface Settings {
+export interface Settings extends SoundSettings {
   names: string[];
   /** Which seats the computer plays, in the order of `names`. */
   bots: boolean[];
@@ -11,8 +12,6 @@ export interface Settings {
   hotPotato: boolean;
   budget: number;
   picks: number;
-  soundEnabled: boolean;
-  voiceEnabled: boolean;
   /** The name used in online rooms, or empty before the first one. */
   onlineName: string;
 }
@@ -27,13 +26,14 @@ const DEFAULTS: Settings = {
   hotPotato: false,
   budget: STARTING_BUDGET,
   picks: CITIES_PER_PLAYER,
-  soundEnabled: true,
-  voiceEnabled: true,
+  ...DEFAULT_SOUND,
   onlineName: '',
 };
 
 const whole = (raw: unknown, min: number, max: number, fallback: number) =>
   Number.isInteger(raw) && (raw as number) >= min && (raw as number) <= max ? (raw as number) : fallback;
+
+const volume = (raw: unknown, fallback: number) => (typeof raw === 'number' && raw >= 0 && raw <= 1 ? raw : fallback);
 
 /** Reads stored settings field by field: an older or damaged one falls back without losing the rest. */
 export function parseSettings(raw: string | null): Settings {
@@ -58,6 +58,9 @@ export function parseSettings(raw: string | null): Settings {
     picks: whole(s.picks, 2, 12, DEFAULTS.picks),
     soundEnabled: s.soundEnabled !== false,
     voiceEnabled: s.voiceEnabled !== false,
+    music: volume(s.music, DEFAULTS.music),
+    effects: volume(s.effects, DEFAULTS.effects),
+    haptics: s.haptics !== false,
     onlineName: typeof s.onlineName === 'string' ? s.onlineName.slice(0, 22) : '',
   };
 }

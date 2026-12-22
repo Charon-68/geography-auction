@@ -236,7 +236,7 @@ export function OnlineLobbyView({
 
   const shareUrl =
     typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}?room=${roomCode}`
+      ? `${window.location.origin}/?room=${roomCode}`
       : `?room=${roomCode}`;
 
   return (
