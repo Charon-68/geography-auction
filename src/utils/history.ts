@@ -5,6 +5,7 @@ export interface SavedMatchRecord {
   playedAt: string;
   mode: GameMode;
   commission?: CommissionId;
+  hotPotato?: boolean;
   championName: string;
   championScore: number;
   playerCount: number;

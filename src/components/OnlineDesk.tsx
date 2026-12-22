@@ -18,20 +18,21 @@ interface BidLimitProps {
   onSetLimit: (limit: number | null) => void;
   /** On a sealed lot the limit is the player's only move. */
   sealed?: boolean;
+  hotPotato?: boolean;
 }
 
 /**
  * "Bid for me up to $X"; the server does the bidding. On a normal lot it stays folded away, so Bid and Pass are the
  * only choices in view. On a sealed lot it is the player's only move.
  */
-export function BidLimit({ limit, minBid, balance, onSetLimit, sealed = false }: BidLimitProps) {
+export function BidLimit({ limit, minBid, balance, onSetLimit, sealed = false, hotPotato = false }: BidLimitProps) {
   const [draft, setDraft] = useState('');
 
   if (limit !== null) {
     return (
       <div onKeyDown={keepActivationKeys} className="mt-4 flex items-center justify-between gap-3 pt-4 atlas-rule-t">
         <p role="status" className="text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-          {!sealed ? `Auto-bidding up to $${limit}` : limit === 0 ? 'Passing this lot' : `Your envelope: $${limit}`}
+          {!sealed ? `Auto-${hotPotato ? 'pushing' : 'bidding'} up to $${limit}` : limit === 0 ? 'Passing this lot' : `Your envelope: $${limit}`}
         </p>
         <AtlasButton variant="ghost" size="sm" onClick={() => onSetLimit(null)}>
           {sealed ? 'Change' : 'Stop'}
@@ -51,7 +52,7 @@ export function BidLimit({ limit, minBid, balance, onSetLimit, sealed = false }:
       className={sealed ? 'mt-4 pt-4 atlas-rule-t' : 'pt-3'}
     >
       <label htmlFor="bid-limit" className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-        {sealed ? 'Your secret maximum' : 'Bid for me up to'}
+        {sealed ? 'Your secret maximum' : `${hotPotato ? 'Push' : 'Bid'} for me up to`}
       </label>
       <div className="mt-1.5 flex items-center gap-2">
         <div className="flex h-9 min-w-0 flex-1 items-center rounded-lg border-[1.5px] border-[#1F2922]/55 dark:border-[#39485A] bg-[#FCF8EE] dark:bg-[#1C2733] focus-within:ring-2 focus-within:ring-[#1F2922]/30 dark:focus-within:ring-[#D9A744]/40">
@@ -83,7 +84,9 @@ export function BidLimit({ limit, minBid, balance, onSetLimit, sealed = false }:
   if (sealed) return form;
   return (
     <details onKeyDown={keepActivationKeys} className="mt-3 pt-3 atlas-rule-t">
-      <summary className="cursor-pointer text-xs font-semibold text-[#434B3E] dark:text-[#B8B09E]">Auto-bid for me</summary>
+      <summary className="cursor-pointer text-xs font-semibold text-[#434B3E] dark:text-[#B8B09E]">
+        Auto-{hotPotato ? 'push' : 'bid'} for me
+      </summary>
       {form}
     </details>
   );

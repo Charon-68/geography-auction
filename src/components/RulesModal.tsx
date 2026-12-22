@@ -82,6 +82,19 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
               </section>
 
               <section className="pt-5 atlas-rule-t">
+                <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-2.5">
+                  Hot Potato
+                </h3>
+                <p>
+                  The other way round: the places come from the weakest 40% of the atlas and you pay to push them away.
+                  Each push must beat the last by $10. The first player to take the place, or who cannot afford the next
+                  push, receives it and pays nothing. Everyone else pays their own last push. The start moves round the
+                  table. The highest total still wins, leftover cash is worth nothing, and these matches stay out of the
+                  leaderboard.
+                </p>
+              </section>
+
+              <section className="pt-5 atlas-rule-t">
                 <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-3">
                   10 Equal Factors (10 pts each · 100 max / lot)
                 </h3>
@@ -101,7 +114,7 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
                 </h3>
                 <p>
                   Choose who the table is bidding for. In Classic all ten factors count. Any other client counts three,
-                  scaled to the same 100 per lot. Only Classic matches enter the online leaderboard.
+                  scaled to the same 100 per lot. Only Classic auctions enter the online leaderboard.
                 </p>
                 <ul className="mt-2.5 space-y-1">
                   {COMMISSION_IDS.filter((id) => id !== 'classic').map((id) => (
@@ -150,11 +163,11 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                   <div>
                     <span className="font-mono-tabular font-semibold text-[#2E5A3E] dark:text-[#6EC292]">Enter / B</span>
-                    <p className="text-[#66614F] dark:text-[#8A96A3] mt-0.5">Place bid</p>
+                    <p className="text-[#66614F] dark:text-[#8A96A3] mt-0.5">Place bid or push</p>
                   </div>
                   <div>
                     <span className="font-mono-tabular font-semibold text-[#B84A35] dark:text-[#E5836B]">P</span>
-                    <p className="text-[#66614F] dark:text-[#8A96A3] mt-0.5">Pass lot</p>
+                    <p className="text-[#66614F] dark:text-[#8A96A3] mt-0.5">Pass, or take it</p>
                   </div>
                   <div>
                     <span className="font-mono-tabular font-semibold text-[#1E4D6B] dark:text-[#7BB4D6]">1–4</span>

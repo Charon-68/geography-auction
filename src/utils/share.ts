@@ -1,17 +1,17 @@
 import { formatPoints } from '../engine/auction';
-import { commissionTag } from '../engine/commissions';
+import { matchTag } from '../engine/commissions';
 import { dailyStandings, type DailyState } from '../engine/daily';
 import type { AuctionGameState, GameAnalytics } from '../types/game';
 
 export function buildReceiptText(
   analytics: GameAnalytics,
-  { mode, commission }: Pick<AuctionGameState, 'mode' | 'commission'>,
+  { mode, ...rules }: Pick<AuctionGameState, 'mode' | 'commission' | 'hotPotato'>,
   url: string
 ): string {
   const champion = analytics.standings[0];
   const bargain = analytics.bestBargain;
   return [
-    `Meridian · ${mode === 'countries' ? 'Countries' : 'Cities'}${commissionTag(commission)}`,
+    `Meridian · ${mode === 'countries' ? 'Countries' : 'Cities'}${matchTag(rules)}`,
     `Champion: ${champion.player.name}, ${formatPoints(champion.totalScore)} / ${formatPoints(champion.maxPossible)}`,
     ...(bargain ? [`Best bargain: ${bargain.city.name} for $${bargain.price} (worth $${bargain.fairValue})`] : []),
     url,

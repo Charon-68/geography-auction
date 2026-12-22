@@ -75,8 +75,9 @@ export interface CloudSyncResult {
 export interface SaveLocalMatchPayload {
   matchId: string;
   mode: GameMode;
-  /** shortcut: only keeps commission scores out of bestScore; store it once firestore.rules allows the field. */
+  /** shortcut: these two only keep other scores out of bestScore; store them once firestore.rules allows the fields. */
   commission: CommissionId;
+  hotPotato: boolean;
   championName: string;
   championScore: number;
   playerScore: number;
@@ -317,7 +318,7 @@ export async function saveLocalMatchToCloud(
       displayName: handle,
       gamesPlayed: prevGames + 1,
       wins: prevWins + (won ? 1 : 0),
-      bestScore: payload.commission === 'classic' ? Math.max(prevBest, safePlayerScore) : prevBest,
+      bestScore: payload.commission === 'classic' && !payload.hotPotato ? Math.max(prevBest, safePlayerScore) : prevBest,
       totalScore: prevTotal + safePlayerScore,
       updatedAt: serverTimestamp(),
     });

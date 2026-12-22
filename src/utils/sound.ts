@@ -41,7 +41,7 @@ class AuctionAudio {
     }
   }
 
-  public speak(phrase: string, rate = 1.08, pitch = 0.98, onEnd?: () => void): void {
+  public speak(phrase: string, rate = 1.08, pitch = 0.98, onEnd?: () => void, minMs = 0): void {
     this.cancelSpeech();
     const token = this.speechToken;
     const fallbackMs = Math.max(1500, Math.min(4800, phrase.length * 75));
@@ -55,7 +55,7 @@ class AuctionAudio {
 
     if (!this.enabled || !this.voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
       if (onEnd) {
-        window.setTimeout(finish, Math.max(1450, Math.min(2600, phrase.length * 52)));
+        window.setTimeout(finish, Math.max(1450, minMs, Math.min(2600, phrase.length * 52)));
       }
       return;
     }
@@ -66,9 +66,9 @@ class AuctionAudio {
       utter.pitch = pitch;
       utter.volume = 0.88;
       if (onEnd) {
-        utter.onend = () => window.setTimeout(finish, 340);
-        utter.onerror = () => window.setTimeout(finish, 340);
-        window.setTimeout(finish, fallbackMs + 700);
+        const startedAt = performance.now();
+        utter.onend = () => window.setTimeout(finish, Math.max(340, minMs - (performance.now() - startedAt)));
+        window.setTimeout(finish, fallbackMs + 700); // also when the voice fails, so banners stay readable
       }
       window.speechSynthesis.speak(utter);
     } catch {
@@ -279,14 +279,16 @@ class AuctionAudio {
       });
     }
 
-    if (winnerName && typeof price === 'number' && itemName) {
+    if (winnerName && itemName) {
       this.speak(
-        `Sold! ${itemName} to ${winnerName} for ${price} dollars.`,
+        // No price in Hot Potato: whoever receives the place pays nothing
+        price === undefined ? `${itemName} goes to ${winnerName}.` : `Sold! ${itemName} to ${winnerName} for ${price} dollars.`,
         1.08,
         1.0,
         () => {
           this.onAnnouncementEnd?.();
-        }
+        },
+        2500 // time to read who pays, however short the announcement
       );
     }
   }

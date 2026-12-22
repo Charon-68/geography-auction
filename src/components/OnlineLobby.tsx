@@ -18,6 +18,8 @@ import type { RoomSettings, RoomSnapshot } from '../types/multiplayer';
 import type { ConnectionState } from '../hooks/useMultiplayerRoom';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
+import { GamePicker } from './GamePicker';
+import { HowToPlay } from './HowToPlay';
 import { audio } from '../utils/sound';
 import { copyText } from '../utils/share';
 
@@ -32,6 +34,7 @@ const HIDDEN_OPTIONS = [
 interface OnlineEntryCardProps {
   mode: GameMode;
   commission: CommissionId;
+  hotPotato: boolean;
   defaultName: string;
   initialBudget: number;
   initialPicksPerPlayer: number;
@@ -46,6 +49,7 @@ interface OnlineEntryCardProps {
 export function OnlineEntryCard({
   mode,
   commission,
+  hotPotato,
   defaultName,
   initialBudget,
   initialPicksPerPlayer,
@@ -85,6 +89,7 @@ export function OnlineEntryCard({
     onCreateRoom(safeName, {
       mode,
       commission,
+      hotPotato,
       startingBudget: initialBudget,
       citiesPerPlayer: initialPicksPerPlayer,
     });
@@ -387,7 +392,7 @@ export function OnlineLobbyView({
                 onClick={onStartGame}
                 className="min-w-[190px]"
               >
-                <span>{members.length < 2 ? 'Need 2+ Players' : 'Start Auction'}</span>
+                <span>{members.length < 2 ? 'Need 2+ Players' : settings.hotPotato ? 'Start Game' : 'Start Auction'}</span>
                 <ArrowRight className="h-4 w-4" />
               </AtlasButton>
             ) : (
@@ -409,6 +414,13 @@ export function OnlineLobbyView({
             </div>
 
             <div className="mt-6 space-y-6">
+              <HowToPlay guide={settings.hotPotato ? 'hotPotato' : 'auction'} />
+              <GamePicker
+                hotPotato={settings.hotPotato}
+                onChange={isHost ? (hotPotato) => onUpdateSettings({ hotPotato }) : undefined}
+                accent={isCountries ? 'ocean' : 'forest'}
+              />
+
               <div>
                 <div className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-2">Deck</div>
                 <AtlasSegmented<GameMode>
@@ -435,7 +447,10 @@ export function OnlineLobbyView({
                 <legend className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-2">Hidden information</legend>
                 <div className="space-y-3">
                   {HIDDEN_OPTIONS.map(({ key, label, hint }) => {
-                    const locked = key === 'fieldNotes' && settings.commission !== 'classic';
+                    const locked =
+                      key === 'fieldNotes'
+                        ? settings.commission !== 'classic' && 'Classic commission only.'
+                        : settings.hotPotato && 'Not in Hot Potato.';
                     return (
                       <label
                         key={key}
@@ -444,7 +459,7 @@ export function OnlineLobbyView({
                         <input
                           type="checkbox"
                           checked={settings[key]}
-                          disabled={!isHost || locked}
+                          disabled={!isHost || Boolean(locked)}
                           onChange={(e) => {
                             audio.playToggle(e.target.checked);
                             onUpdateSettings({ [key]: e.target.checked });
@@ -453,7 +468,7 @@ export function OnlineLobbyView({
                         />
                         <span className="text-[#434B3E] dark:text-[#B8B09E]">
                           <strong className="block text-[#1F2922] dark:text-[#EAE3D2]">{label}</strong>
-                          {locked ? 'Classic commission only.' : hint}
+                          {locked || hint}
                         </span>
                       </label>
                     );

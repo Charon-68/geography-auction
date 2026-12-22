@@ -31,7 +31,7 @@ import { WorldAtlasMap } from './WorldAtlasMap';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { audio } from '../utils/sound';
 import { buildReceiptText, shareText } from '../utils/share';
-import { COMMISSIONS, commissionTag } from '../engine/commissions';
+import { COMMISSIONS, matchTag } from '../engine/commissions';
 import { CommissionNote } from './Commission';
 import { clearMatchHistory, loadMatchHistory, type SavedMatchRecord } from '../utils/history';
 
@@ -128,6 +128,12 @@ export function ResultsView({
     setShareLabel(outcome === 'copied' ? 'Copied' : 'Could not share');
     window.setTimeout(() => setShareLabel('Share result'), 1800);
   };
+
+  // No place has a price in Hot Potato, so its own two awards replace prices and bargains.
+  const { hotPotato } = state;
+  const isRanked = state.commission === 'classic' && !hotPotato;
+  const [weakest] = [...analytics.allValuations].sort((a, b) => a.city.total - b.city.total);
+  const [mostPushed] = [...analytics.allValuations].sort((a, b) => b.bidCount - a.bidCount);
 
   const champion = analytics.standings[0];
   const isTie =
@@ -263,12 +269,12 @@ export function ResultsView({
               {onlineMode && cloudSyncStatus === 'synced' && matchReceipt?.sig && (
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[#2E5A3E] dark:text-[#52A875]">
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  <span>{state.commission === 'classic' ? 'Verified on leaderboard' : 'Verified and saved to your history'}</span>
+                  <span>{isRanked ? 'Verified on leaderboard' : 'Verified and saved to your history'}</span>
                 </span>
               )}
               {onlineMode && cloudSyncStatus !== 'synced' && matchReceipt?.sig && (
                 <span className="text-[#66614F] dark:text-[#8A96A3]">
-                  Signed receipt issued · sign in before match end to {state.commission === 'classic' ? 'rank' : 'save it'}
+                  Signed receipt issued · sign in before match end to {isRanked ? 'rank' : 'save it'}
                 </span>
               )}
               {!onlineMode && cloudSyncStatus === 'synced' && (
@@ -365,7 +371,7 @@ export function ResultsView({
               <th className="px-5 py-3.5 text-right">Avg / Pick</th>
               <th className="px-5 py-3.5 text-right">Spent</th>
               <th className="px-5 py-3.5 text-right">Unspent</th>
-              <th className="px-5 py-3.5 text-right">Pts / $100</th>
+              {!hotPotato && <th className="px-5 py-3.5 text-right">Pts / $100</th>}
               <th className="px-5 py-3.5">Strongest {unitSingular}</th>
             </tr>
           </thead>
@@ -397,9 +403,11 @@ export function ResultsView({
                 <td className="px-5 py-3.5 text-right font-mono-tabular text-[#66614F] dark:text-[#8A96A3]">
                   ${s.unspent}
                 </td>
-                <td className="px-5 py-3.5 text-right font-mono-tabular font-semibold text-[#2E5A3E] dark:text-[#52A875]">
-                  {formatPoints(s.efficiency)}
-                </td>
+                {!hotPotato && (
+                  <td className="px-5 py-3.5 text-right font-mono-tabular font-semibold text-[#2E5A3E] dark:text-[#52A875]">
+                    {formatPoints(s.efficiency)}
+                  </td>
+                )}
                 <td className="px-5 py-3.5 text-xs text-[#434B3E] dark:text-[#B8B09E]">
                   {s.bestCity ? (
                     <span className="inline-flex items-center gap-2">
@@ -445,22 +453,42 @@ export function ResultsView({
             </div>
             <div className="mt-4 pt-3 atlas-rule-t flex items-center justify-between gap-4">
               <div className="text-sm font-medium text-[#434B3E] dark:text-[#B8B09E]">
-                {analytics.mvpCity.ownerName} ·{' '}
-                {analytics.mvpCity.isFreeAutoAward ? '$0 Free' : `$${analytics.mvpCity.price}`}
+                {analytics.mvpCity.ownerName}
+                {!hotPotato && ` · ${analytics.mvpCity.isFreeAutoAward ? '$0 Free' : `$${analytics.mvpCity.price}`}`}
               </div>
               <div className="font-mono-tabular text-right">
                 <span className="text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                   {formatPoints(analytics.mvpCity.city.total)}
                 </span>{' '}
-                <span className={`text-sm font-semibold ${accentTextClass}`}>
-                  (${analytics.mvpCity.fairValue})
-                </span>
+                {!hotPotato && (
+                  <span className={`text-sm font-semibold ${accentTextClass}`}>
+                    (${analytics.mvpCity.fairValue})
+                  </span>
+                )}
               </div>
             </div>
           </div>
         )}
 
-        <div className="lg:col-span-7 grid grid-cols-1 gap-5 sm:grid-cols-3">
+        {hotPotato && weakest && mostPushed && (
+          <div className="lg:col-span-7 grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <AwardPlate
+              label="Hottest Potato"
+              tone="terracotta"
+              valuation={weakest}
+              metric={`${formatPoints(weakest.city.total)} / 100`}
+              subtext={`${weakest.ownerName} got the lowest score of all`}
+            />
+            <AwardPlate
+              label="Most Pushed"
+              tone="ocean"
+              valuation={mostPushed}
+              metric={`${mostPushed.bidCount} ${mostPushed.bidCount === 1 ? 'push' : 'pushes'}`}
+              subtext={`Ended with ${mostPushed.ownerName}`}
+            />
+          </div>
+        )}
+        {!hotPotato && <div className="lg:col-span-7 grid grid-cols-1 gap-5 sm:grid-cols-3">
           <AwardPlate
             label="Best Bargain"
             tone="forest"
@@ -502,7 +530,7 @@ export function ResultsView({
                 : ''
             }
           />
-        </div>
+        </div>}
       </section>
 
       {/* Natural Earth Styled Charts */}
@@ -619,7 +647,7 @@ export function ResultsView({
       </section>
 
       {/* Scatter Plot */}
-      <div className="mt-6 atlas-plate rounded-xl p-6">
+      {!hotPotato && <div className="mt-6 atlas-plate rounded-xl p-6">
         <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h2 className="font-display-soft text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
@@ -715,7 +743,7 @@ export function ResultsView({
             </ScatterChart>
           </ResponsiveContainer>
         </div>
-      </div>
+      </div>}
 
       {/* Detailed Tabbed Explorer */}
       <section className="mt-10">
@@ -773,14 +801,14 @@ export function ResultsView({
                     <SortHeader label="Lot" active={sortKey === 'lotNumber'} dir={sortDir} onClick={() => handleSort('lotNumber')} />
                   </th>
                   <th className="px-5 py-3.5 text-right">
-                    <SortHeader label="Score (Est.)" active={sortKey === 'total'} dir={sortDir} onClick={() => handleSort('total')} />
+                    <SortHeader label={hotPotato ? 'Score' : 'Score (Est.)'} active={sortKey === 'total'} dir={sortDir} onClick={() => handleSort('total')} />
                   </th>
-                  <th className="px-5 py-3.5 text-right">
+                  {!hotPotato && <><th className="px-5 py-3.5 text-right">
                     <SortHeader label="Paid" active={sortKey === 'price'} dir={sortDir} onClick={() => handleSort('price')} />
                   </th>
                   <th className="px-5 py-3.5 text-right">
                     <SortHeader label="Value Gap" active={sortKey === 'valueGap'} dir={sortDir} onClick={() => handleSort('valueGap')} />
-                  </th>
+                  </th></>}
                   <th className="w-10 px-3 py-3.5" aria-label="Expand details" />
                 </tr>
               </thead>
@@ -826,11 +854,13 @@ export function ResultsView({
                         </td>
                         <td className="px-5 py-3.5 text-right font-mono-tabular whitespace-nowrap">
                           <span className="font-bold text-[#1F2922] dark:text-[#EAE3D2]">{formatPoints(item.city.total)}</span>
-                          <span className={`ml-1.5 text-xs font-semibold ${accentTextClass}`}>
-                            (${item.fairValue})
-                          </span>
+                          {!hotPotato && (
+                            <span className={`ml-1.5 text-xs font-semibold ${accentTextClass}`}>
+                              (${item.fairValue})
+                            </span>
+                          )}
                         </td>
-                        <td className="px-5 py-3.5 text-right font-mono-tabular text-[#434B3E] dark:text-[#B8B09E]">
+                        {!hotPotato && <><td className="px-5 py-3.5 text-right font-mono-tabular text-[#434B3E] dark:text-[#B8B09E]">
                           {item.isFreeAutoAward ? '$0 Free' : `$${item.price}`}
                         </td>
                         <td
@@ -843,7 +873,7 @@ export function ResultsView({
                           }`}
                         >
                           {item.valueGap >= 0 ? `+$${item.valueGap}` : `-$${Math.abs(item.valueGap)}`}
-                        </td>
+                        </td></>}
                         <td className="px-3 py-3.5 text-[#66614F] dark:text-[#8A96A3]">
                           {isOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                         </td>
@@ -1011,7 +1041,7 @@ export function ResultsView({
                     {rec.championName}
                   </div>
                   <div className="text-[#66614F] dark:text-[#8A96A3] truncate">
-                    {rec.playedAt} · {rec.mode === 'countries' ? 'Countries' : 'Cities'}{commissionTag(rec.commission)} · {rec.playerCount}p
+                    {rec.playedAt} · {rec.mode === 'countries' ? 'Countries' : 'Cities'}{matchTag(rec)} · {rec.playerCount}p
                   </div>
                 </div>
                 <div className="text-right font-mono-tabular shrink-0">

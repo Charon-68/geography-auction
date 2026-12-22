@@ -65,12 +65,12 @@ test('scoreInsight names the highest and lowest factors, earlier one on a tie', 
 
 test('the share receipt has the result and leaves out a bargain nobody made', () => {
   const url = 'https://example.test';
-  const text = buildReceiptText(computeGameAnalytics(match(180), 3, 500), { mode: 'countries', commission: 'heritage' }, url);
+  const text = buildReceiptText(computeGameAnalytics(match(180), 3, 500), { mode: 'countries', commission: 'heritage', hotPotato: false }, url);
   for (const part of ['Countries · Heritage', 'Champion: B', '202 / 300', 'Best bargain', url]) {
     assert.ok(text.includes(part), `${part}\n${text}`);
   }
   const free = [player('A', 500, [lot('f', 300, 0, true)])];
-  assert.ok(!buildReceiptText(computeGameAnalytics(free, 1, 500), { mode: 'cities', commission: 'classic' }, url).includes('bargain'));
+  assert.ok(!buildReceiptText(computeGameAnalytics(free, 1, 500), { mode: 'cities', commission: 'classic', hotPotato: false }, url).includes('bargain'));
 });
 
 const CLIENTS = ['heritage', 'escape', 'refuge'] as const;

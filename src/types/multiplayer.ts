@@ -8,6 +8,8 @@ export interface RoomSettings {
   commission: CommissionId;
   startingBudget: number;
   citiesPerPlayer: number;
+  /** Pay to push places away instead of bidding for them. Has no sealed lots. */
+  hotPotato: boolean;
   /** One lot in six is settled by secret maximums. */
   sealedLots: boolean;
   /** Each player privately sees one factor per lot. Classic only: elsewhere one factor gives the score away. */
@@ -73,6 +75,7 @@ export interface SignedMatchReceipt {
   roomCode: string;
   mode: GameMode;
   commission: CommissionId;
+  hotPotato?: true;
   championName: string;
   championScore: number;
   maxScore: number;
@@ -106,6 +109,7 @@ export interface ServerVerifiedMatch {
   id: string;
   mode: GameMode;
   commission: CommissionId;
+  hotPotato?: true;
   championName: string;
   championScore: number;
   playerScore: number;
