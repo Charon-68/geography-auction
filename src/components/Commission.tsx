@@ -26,7 +26,7 @@ export function CommissionPicker({ value, accent, onChange }: CommissionPickerPr
           value={value}
           onChange={onChange}
           accent={accent}
-          className="max-w-full flex-wrap"
+          className="max-w-full flex-wrap [&>button]:px-2 xl:[&>button]:px-3"
           options={COMMISSION_IDS.map((id) => ({ value: id, label: COMMISSIONS[id].label }))}
         />
       ) : (

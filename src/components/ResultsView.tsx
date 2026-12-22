@@ -855,7 +855,7 @@ export function ResultsView({
                               {FACTORS.map((f) => {
                                 const val = item.city.scores[f.index];
                                 return (
-                                  <div key={f.key} className={`${COMMISSIONS[state.commission].factors.includes(f) ? '' : 'opacity-60'}`}>
+                                  <div key={f.key} className={COMMISSIONS[state.commission].factors.includes(f) ? '' : 'opacity-60'}>
                                     <div className="flex items-center justify-between text-xs mb-1">
                                       <span className="text-[#434B3E] dark:text-[#B8B09E] truncate pr-2">{f.shortLabel}</span>
                                       <span className="font-mono-tabular font-bold text-[#1F2922] dark:text-[#EAE3D2]">{val}</span>

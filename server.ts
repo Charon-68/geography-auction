@@ -2024,7 +2024,7 @@ async function startServer(): Promise<void> {
     });
   });
 
-  // Strict v2 HMAC-SHA256 verification (plus optional ownership & replay status check).
+  // Strict HMAC-SHA256 verification (plus optional ownership & replay status check).
   app.post('/api/receipts/verify', async (req, res) => {
     const body = isPlainSafeObject(req.body) ? req.body : {};
     const receipt = validateReceiptStructure(body.receipt ?? body);

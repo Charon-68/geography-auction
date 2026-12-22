@@ -7,7 +7,6 @@ import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { AtlasButton } from './AtlasControls';
-import { CommissionNote } from './Commission';
 import { audio } from '../utils/sound';
 
 import type { RevealSyncState } from '../types/multiplayer';

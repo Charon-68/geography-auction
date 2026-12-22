@@ -7,11 +7,12 @@ Updated 2026-12-22.
 - Verified match submission, leaderboard and match history, persistence across a restart, replay rejection (against Firebase emulators)
 - Firestore rules, daily streaks
 - Gameplay plan phase 1: private bid limits ("Bid for me up to", "Pass this lot"), stamps, QR invite, share result, cash per open slot, steadier fair value, one-line score insight
+- Gameplay plan phase 2: commissions (Heritage, Escape, Refuge; Classic is the default), and a reveal that saves each player's best lot for last. Commission matches are saved but not ranked.
 
 ## Before production is fully live
 - [x] `VITE_FIREBASE_*` variables are in the live build; Google sign-in is offered (checked 2026-12-22)
 - [x] Google provider enabled and `meridian-auction.onrender.com` authorized
-- [x] `firestore.rules` and `firestore.indexes.json` deployed to `meridian-production-12b4a` on 2026-12-22. New indexes take minutes to build; `/api/leaderboard` returns 503 until they are ready.
+- [x] `firestore.rules` and `firestore.indexes.json` deployed to `meridian-production-12b4a` on 2026-12-22. Indexes are built; `/api/leaderboard` answers 200.
 - [ ] Set Render → Settings → Auto-Deploy to "After CI Checks Pass" (`render.yaml` only applies if the service is managed by a Blueprint)
 - [ ] On production: Google sign-in, a two-account match, leaderboard after a restart, match history
 
@@ -22,10 +23,12 @@ Updated 2026-12-22.
 - The client bundle is 2 MB (611 kB gzipped).
 - GitHub may not offer branch protection for a private repository on a free plan, so "no direct pushes to `main`" is a convention.
 
+- Pass & Play matches saved to an account do not say which commission was played: `firestore.rules` would have to allow the field first.
+
 ## Roadmap (all free)
 See [the gameplay plan](docs/plans/2026-12-22-gameplay-plan.md). In order:
 1. Done: faster, livelier matches
-2. Commissions: optional three-factor scoring
+2. Done: commissions, optional three-factor scoring
 3. Daily Meridian and practice against bots
 4. Hidden information, only after real playtests
 

@@ -98,24 +98,24 @@ A lobby option. The table bids for a client who cares about three factors only. 
 ### 2.1 Engine
 **Files:** new `src/engine/commissions.ts`, `src/engine/auction.ts`, `src/types/game.ts`, `tests/engine.test.ts`
 **Produces:** `type CommissionId = 'classic' | 'heritage' | 'escape' | 'refuge'`; `COMMISSIONS`; `applyCommission(cities: City[], id: CommissionId): City[]`; `createNewGameState(..., commission: CommissionId = 'classic')`; `AuctionGameState.commission`
-- [ ] Tests: `classic` returns the pool unchanged; a commission total is `round(sum of its three factors × 10 / 3)`, never above 500; tiers are recalculated with the 25/45/30 split; each commission keeps at most 65% of the Classic top 10%.
-- [ ] Apply it to the pool before the deck is built. Reveal, results and map all read `city.total`, so they need no scoring changes.
+- [x] Tests: `classic` returns the pool unchanged; a commission total is `round(sum of its three factors × 10 / 3)`, never above 500; tiers are recalculated with the 25/45/30 split; each commission keeps at most 65% of the Classic top 10%.
+- [x] Apply it to the pool before the deck is built. Reveal, results and map all read `city.total`, so they need no scoring changes.
 
 ### 2.2 Setup, lobby, stage
 **Files:** `SetupView.tsx`, `OnlineLobby.tsx`, `AuctionStage.tsx`, `ResultsView.tsx`, `RevealCeremony.tsx`, `RulesModal.tsx`, `App.tsx`, `server.ts` (`sanitizeSettings`)
-- [ ] The three factors stay visible beside each lot; the other seven are muted in results. `scoreInsight` uses only counting factors.
-- [ ] Test: an unknown commission from a client falls back to the current one; the server applies the chosen one.
+- [x] The three factors stay visible beside each lot; the other seven are muted in results. `scoreInsight` uses only counting factors.
+- [x] Test: an unknown commission from a client falls back to the current one; the server applies the chosen one.
 
 ### 2.3 Records
 Commission scores average 6 to 16% higher than Classic, so they must not share its leaderboard.
-**Files:** `server.ts`, `server/firebaseAdmin.ts`, `src/services/cloudSync.ts`, `firestore.rules`, `tests/`
-- [ ] Add `commission` to the signed receipt as `v: 3`. Receipts last 15 minutes; tell players to retry if one was issued before a deploy.
-- [ ] Tests: a commission match is saved to history and still replay-protected, but adds no leaderboard entry; changing `commission` breaks the signature.
+**Files:** `server.ts`, `server/firebaseAdmin.ts`, `src/services/cloudSync.ts`, `tests/` (rules unchanged: Pass & Play saves do not store the commission)
+- [x] Add `commission` to the signed receipt as `v: 3`. Receipts last 15 minutes; one issued before the deploy is refused as an older version.
+- [x] Tests: a commission match is saved to history and still replay-protected, but adds no leaderboard entry; changing `commission` breaks the signature.
 
 ### 2.4 Crown jewel last
 **Files:** `server.ts` (reveal sequence near line 508), `RevealCeremony.tsx`, `tests/engine.test.ts`
-**Produces:** `revealOrder(players: Player[], picks: number): string[]`, used by both
-- [ ] Test: each player's lots appear in ascending score, players alternate, each lot appears once.
+**Produces:** `revealOrder(players: Player[], picks: number): string[]`, used by both. Online, clients cannot see sealed scores, so the server sends `revealSync.nextRevealId`: only the next lot, never the full order.
+- [x] Test: each player's lots appear in ascending score, players alternate, each lot appears once.
 
 ## Phase 3: Daily Meridian and practice
 Everyone gets the same lots each UTC day against three bots, with three picks. For each lot you set one maximum; the highest pays $10 more than the second-highest, capped at their own maximum. That is about 10 decisions, against about 60 with open bidding. In simulation a sharp player wins 36%, an average one 29%, a clueless one 12%, so knowledge pays.
