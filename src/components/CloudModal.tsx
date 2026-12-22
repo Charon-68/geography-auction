@@ -23,7 +23,7 @@ import type { ServerLeaderboardEntry, ServerVerifiedMatch } from '../types/multi
 import { matchTag } from '../engine/commissions';
 import { liveDailyStreak } from '../utils/dailySave';
 import { loadMatchHistory } from '../utils/history';
-import { FIREBASE_USAGE_URL, isFirebaseConfigured } from '../lib/firebase';
+import { FIREBASE_USAGE_URL, isFirebaseConfigured } from '../lib/firebaseConfig';
 import type { GameMode } from '../types/game';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { Modal } from './Modal';
@@ -189,7 +189,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
         </div>
       )}
       {authError && (
-        <div role="alert" className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-[#B84A35]/40 bg-[#B84A35]/10 px-4 py-2.5 text-xs text-[#B84A35] dark:text-[#E5836B]">
+        <div role="alert" className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-[#B84A35]/40 bg-[#B84A35]/10 px-4 py-2.5 text-xs text-[#A03D2A] dark:text-[#E5836B]">
           <span>{authError}</span>
           <button type="button" onClick={clearAuthError} className="underline">
             Dismiss

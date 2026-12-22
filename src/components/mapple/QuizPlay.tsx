@@ -47,7 +47,7 @@ function Clock({ startedAt, limitMs, stoppedAt, onExpire }: ClockProps) {
     <span
       role="timer"
       aria-label={limitMs === null ? 'Time so far' : 'Time left'}
-      className={`font-mono-tabular text-2xl font-bold sm:text-3xl ${isLow ? 'text-[#B84A35] dark:text-[#E5836B]' : 'text-[#1F2922] dark:text-[#EAE3D2]'}`}
+      className={`font-mono-tabular text-2xl font-bold sm:text-3xl ${isLow ? 'text-[#A03D2A] dark:text-[#E5836B]' : 'text-[#1F2922] dark:text-[#EAE3D2]'}`}
     >
       {formatClock(shown)}
     </span>
@@ -307,7 +307,7 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
               initial={{ opacity: 0, x: notice.bad ? -6 : 0, y: notice.bad ? 0 : 4 }}
               animate={{ opacity: 1, x: 0, y: 0 }}
               transition={{ duration: 0.18 }}
-              className={`inline-flex items-center gap-1.5 ${notice.bad ? 'text-[#B84A35] dark:text-[#E5836B]' : 'text-[#2E5A3E] dark:text-[#6EC292]'}`}
+              className={`inline-flex items-center gap-1.5 ${notice.bad ? 'text-[#A03D2A] dark:text-[#E5836B]' : 'text-[#2E5A3E] dark:text-[#6EC292]'}`}
             >
               {notice.bad ? <X aria-hidden="true" className="h-4 w-4" strokeWidth={2.6} /> : <Check aria-hidden="true" className="h-4 w-4" strokeWidth={2.6} />}
               {notice.text}

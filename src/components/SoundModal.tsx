@@ -28,14 +28,14 @@ export function SoundModal({ open, onClose, sound, onChange }: SoundModalProps) 
         value={sound[key]}
         aria-valuetext={`${Math.round(sound[key] * 100)}%`}
         onChange={(e) => {
-          onChange({ ...sound, on: true, [key]: Number(e.target.value) }); // moving a slider is asking to hear it
+          onChange({ ...sound, soundEnabled: true, [key]: Number(e.target.value) }); // moving a slider is asking to hear it
           if (key === 'effects') audio.playClick();
         }}
         className={`h-11 w-full ${ACCENT}`}
       />
     </label>
   );
-  const toggle = (key: 'on' | 'voice' | 'haptics', label: string) => (
+  const toggle = (key: 'soundEnabled' | 'voiceEnabled' | 'haptics', label: string) => (
     <label className={`flex h-11 cursor-pointer items-center justify-between gap-4 ${LABEL}`}>
       {label}
       <input
@@ -58,12 +58,12 @@ export function SoundModal({ open, onClose, sound, onChange }: SoundModalProps) 
           <X className="h-4 w-4" />
         </AtlasButton>
       </div>
-      {toggle('on', 'All sound')}
+      {toggle('soundEnabled', 'All sound')}
       <div className="my-2 space-y-2 py-3 atlas-rule-t atlas-rule-b">
         {slider('music', 'Music')}
         {slider('effects', 'Effects')}
       </div>
-      {toggle('voice', 'Auctioneer voice')}
+      {toggle('voiceEnabled', 'Auctioneer voice')}
       {canVibrate() && toggle('haptics', 'Vibration')}
     </Modal>
   );

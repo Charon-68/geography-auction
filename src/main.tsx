@@ -1,10 +1,33 @@
-import {createRoot} from 'react-dom/client';
+import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
-import {AuthProvider} from './contexts/AuthContext.tsx';
+import { CrashScreen } from './components/CrashScreen.tsx';
+import { AuthProvider } from './contexts/AuthContext.tsx';
 import './index.css';
 
+// A deploy deletes the old build's files. A tab from before it reloads once when it needs one of them.
+const RELOADED_KEY = 'meridian_reloaded_at';
+window.addEventListener('vite:preloadError', (event) => {
+  try {
+    const last = Number(sessionStorage.getItem(RELOADED_KEY));
+    if (!navigator.onLine || Date.now() - last < 60_000) return;
+    sessionStorage.setItem(RELOADED_KEY, String(Date.now()));
+  } catch {
+    return; // without storage this could loop
+  }
+  event.preventDefault();
+  window.location.reload();
+});
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js').catch(() => {}); // the game works without it
+  });
+}
+
 createRoot(document.getElementById('root')!).render(
-  <AuthProvider>
-    <App />
-  </AuthProvider>
+  <CrashScreen>
+    <AuthProvider>
+      <App />
+    </AuthProvider>
+  </CrashScreen>
 );

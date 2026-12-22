@@ -2,32 +2,15 @@ import { createSeededRng } from '../engine/daily';
 import { hertz, Music, SCALE, type MusicScene } from './music';
 
 export interface SoundSettings {
-  on: boolean;
+  soundEnabled: boolean;
+  voiceEnabled: boolean;
   /** 0 to 1, as the slider shows it. */
   music: number;
   effects: number;
-  voice: boolean;
   haptics: boolean;
 }
 
-const STORAGE_KEY = 'meridian_sound';
-const DEFAULTS: SoundSettings = { on: true, music: 0.5, effects: 0.8, voice: true, haptics: true };
-
-export function loadSoundSettings(): SoundSettings {
-  try {
-    return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<SoundSettings>) };
-  } catch {
-    return DEFAULTS;
-  }
-}
-
-export function saveSoundSettings(settings: SoundSettings): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-  } catch {
-    // ignore storage errors
-  }
-}
+export const DEFAULT_SOUND: SoundSettings = { soundEnabled: true, voiceEnabled: true, music: 0.5, effects: 0.8, haptics: true };
 
 /** iPhones and iPads give web pages no way to vibrate. */
 export const canVibrate = () => 'vibrate' in navigator && window.matchMedia('(pointer: coarse)').matches;
@@ -45,7 +28,7 @@ class AuctionAudio {
   private noise: AudioBuffer | null = null;
   private music: Music | null = null;
   private scene: MusicScene = 'home';
-  private settings = DEFAULTS;
+  private settings = DEFAULT_SOUND;
   private onAnnouncementEnd: (() => void) | null = null;
 
   constructor() {
@@ -63,7 +46,7 @@ class AuctionAudio {
 
   public apply(settings: SoundSettings): void {
     this.settings = settings;
-    if (!settings.on || !settings.voice) this.cancelSpeech();
+    if (!settings.soundEnabled || !settings.voiceEnabled) this.cancelSpeech();
     this.updateVolumes();
     this.updateMusic();
   }
@@ -75,16 +58,16 @@ class AuctionAudio {
 
   private updateVolumes(): void {
     if (!this.ctx) return;
-    const { on, music, effects } = this.settings;
+    const { soundEnabled, music, effects } = this.settings;
     const set = (node: GainNode | null, value: number) => node?.gain.setTargetAtTime(value, this.ctx!.currentTime, 0.03);
-    set(this.master, on ? 1 : 0);
+    set(this.master, soundEnabled ? 1 : 0);
     set(this.effects, loudness(effects) * 1.55);
     set(this.musicOut, loudness(music) * 4);
   }
 
   private updateMusic(): void {
     if (!this.music) return;
-    if (this.settings.on && this.settings.music > 0 && !document.hidden && this.ctx?.state === 'running') this.music.play(this.scene);
+    if (this.settings.soundEnabled && this.settings.music > 0 && !document.hidden && this.ctx?.state === 'running') this.music.play(this.scene);
     else this.music.stop();
   }
 
@@ -110,7 +93,7 @@ class AuctionAudio {
   private buildGraph(ctx: AudioContext): void {
     this.master = ctx.createGain();
     this.master.connect(ctx.createDynamicsCompressor()).connect(ctx.destination); // so a gavel over a full chord does not crackle
-    this.master.gain.value = this.settings.on ? 1 : 0;
+    this.master.gain.value = this.settings.soundEnabled ? 1 : 0;
     this.effects = ctx.createGain();
     this.effects.connect(this.master);
     this.musicOut = ctx.createGain();
@@ -226,7 +209,7 @@ class AuctionAudio {
       onEnd?.();
     };
 
-    if (!this.settings.on || !this.settings.voice || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    if (!this.settings.soundEnabled || !this.settings.voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
       if (onEnd) {
         window.setTimeout(finish, Math.max(1450, minMs, Math.min(2600, phrase.length * 52)));
       }
@@ -253,7 +236,7 @@ class AuctionAudio {
   }
 
   private getContext(): AudioContext | null {
-    if (!this.settings.on || typeof window === 'undefined') return null;
+    if (!this.settings.soundEnabled || typeof window === 'undefined') return null;
     try {
       if (!this.ctx) {
         const AudioCtx =

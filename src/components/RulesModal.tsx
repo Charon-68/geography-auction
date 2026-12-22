@@ -39,7 +39,7 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
           <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-2.5">
             How the Auction Plays
           </h3>
-          <ul className="space-y-2 list-disc pl-5 marker:text-[#B84A35] dark:marker:text-[#D9A744]">
+          <ul className="space-y-2 list-disc pl-5 marker:text-[#A03D2A] dark:marker:text-[#D9A744]">
             <li>
               Toggle between <strong className="text-[#2E5A3E] dark:text-[#6EC292]">Cities</strong> ({CITY_STATS.total} world cities) and{' '}
               <strong className="text-[#1E4D6B] dark:text-[#7BB4D6]">Countries</strong> ({COUNTRY_STATS.total} nations) before opening the floor.
@@ -49,6 +49,9 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
             </li>
             <li>
               Each turn has a <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">10-second</strong> clock—if time runs out, you automatically pass.
+            </li>
+            <li>
+              In Pass & Play the computer can play any seat but one. It guesses scores as you do, and never sees them.
             </li>
             <li>
               Opening bids start at <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">$10</strong> with{' '}

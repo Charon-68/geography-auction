@@ -156,7 +156,7 @@ export function OnlineEntryCard({
           )}
 
           {error && (
-            <p className="rounded-lg border border-[#B84A35]/40 bg-[#B84A35]/10 px-3.5 py-2.5 text-xs font-semibold text-[#B84A35] dark:text-[#E5836B]">
+            <p className="rounded-lg border border-[#B84A35]/40 bg-[#B84A35]/10 px-3.5 py-2.5 text-xs font-semibold text-[#A03D2A] dark:text-[#E5836B]">
               {error}
             </p>
           )}
@@ -342,7 +342,7 @@ export function OnlineLobbyView({
                           type="button"
                           onClick={() => onKickMember(m.id)}
                           aria-label={`Remove ${m.name}`}
-                          className="rounded p-0.5 text-[#66614F] dark:text-[#8A96A3] hover:bg-[#E8DCC2] dark:hover:bg-[#222F3D] hover:text-[#B84A35] dark:hover:text-[#E5836B] transition-colors"
+                          className="rounded p-0.5 text-[#66614F] dark:text-[#8A96A3] hover:bg-[#E8DCC2] dark:hover:bg-[#222F3D] hover:text-[#A03D2A] dark:hover:text-[#E5836B] transition-colors"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -554,7 +554,7 @@ export function OnlineLobbyView({
           </div>
 
           {error && (
-            <p className="mt-6 rounded-lg border border-[#B84A35]/40 bg-[#B84A35]/10 px-3.5 py-2.5 text-xs font-semibold text-[#B84A35] dark:text-[#E5836B]">
+            <p className="mt-6 rounded-lg border border-[#B84A35]/40 bg-[#B84A35]/10 px-3.5 py-2.5 text-xs font-semibold text-[#A03D2A] dark:text-[#E5836B]">
               {error}
             </p>
           )}

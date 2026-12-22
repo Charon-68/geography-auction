@@ -5,14 +5,11 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
-  collectCitiesForAutoAward,
   computeGameAnalytics,
   createNewGameState,
-  drawNextCity,
   formatPoints,
   getEligiblePlayers,
   getMinRequiredBid,
-  getNextEligiblePlayerId,
   getOpeningPlayerId,
   validateBidAmount,
   revealOrder,
@@ -20,8 +17,8 @@ import {
 import { isCommissionId } from './src/engine/commissions';
 import { dailyMode, dailySeed, dailyStandings, isLimitList, isOpenDay, playDaily, resolveSealedLot } from './src/engine/daily';
 import { dealFieldNotes, SEALED_EVERY, type FieldNote } from './src/engine/hidden';
-import { nextOpenerId, pushLot, takeLot } from './src/engine/hotPotato';
 import { isAnswerList, isComplete, isQuizPick, raceQuiz, scoreQuiz, sortValue } from './src/engine/mapple';
+import { grantFreePicks, nextLot, passTurn, placeBid, sellLot, shelveLot } from './src/engine/turns';
 import {
   CITIES_PER_PLAYER,
   MIN_BID,
@@ -102,6 +99,8 @@ interface RoomRecord {
   timers: Set<NodeJS.Timeout>;
   phaseToken: number;
   turnDeadlineAt: number | null;
+  /** When the clock runs out if the player is here; `turnDeadlineAt` is sooner while they are away. */
+  fullTurnEndsAt: number;
   hostTransferTimer: NodeJS.Timeout | null;
   sseClients: Set<{ memberId: string; res: express.Response }>;
   lastActivityAt: number;
@@ -119,6 +118,7 @@ const RACE_COUNTDOWN_MS = 3_500;
 const RACE_LATE_MS = 2_000; // answers given in the last second are still on their way
 const TURN_DURATION_MS = 10_000;
 const LIMIT_BID_DELAY_MS = 700; // slow enough to follow as an auction
+const ABSENT_TURN_MS = 3_000; // nobody waits out a full clock for a player who has gone
 const STAMP_COOLDOWN_MS = 1500;
 const RECEIPT_TTL_MS = 15 * 60_000;
 const MAX_ACTIVE_ROOMS = Math.max(20, Math.min(5000, Number(process.env.MAX_ACTIVE_ROOMS || 500)));
@@ -617,178 +617,27 @@ function refreshTeasers(room: RoomRecord): void {
   room.upcomingTeaserNames = pool.length > 0 ? pool : ['Atlas', 'Meridian', 'Mystery', 'Horizon'];
 }
 
-/** Applies an already validated bid by the active player. */
-function performBidServer(room: RoomRecord, bidderId: string, amount: number): void {
-  const prev = room.gameState;
-  if (!prev || prev.phase !== 'BIDDING' || prev.activePlayerId !== bidderId) return;
-  if (prev.hotPotato) return settlePotato(room, pushLot(prev, amount));
-  const bidder = prev.players.find((p) => p.id === bidderId);
-  if (!bidder) return;
-
-  const nextHistory: AuctionGameState['bidHistory'] = [
-    ...prev.bidHistory,
-    { playerId: bidder.id, playerName: bidder.name, amount, type: 'bid' },
-  ];
-
-  const nextPassed = [...prev.passedPlayerIds];
-  let searchFrom = bidder.id;
-  let nextActive: string | null = null;
-
-  for (let guard = 0; guard < prev.players.length; guard++) {
-    const candidateId = getNextEligiblePlayerId(
-      prev.players,
-      searchFrom,
-      [...nextPassed, bidder.id],
-      prev.citiesPerPlayer
-    );
-    if (!candidateId) {
-      nextActive = null;
-      break;
-    }
-    const candidate = prev.players.find((p) => p.id === candidateId);
-    if (!candidate) break;
-    if (candidate.balance < amount + MIN_INCREMENT) {
-      nextPassed.push(candidate.id);
-      nextHistory.push({
-        playerId: candidate.id,
-        playerName: candidate.name,
-        amount: 0,
-        type: 'pass',
-      });
-      searchFrom = candidate.id;
-    } else {
-      nextActive = candidate.id;
-      break;
-    }
-  }
-
-  if (!nextActive) {
-    closeLotAsSoldServer(room, bidder.id, amount, nextHistory);
-    return;
-  }
-
-  const bidCount = nextHistory.filter((b) => b.type === 'bid').length;
-  room.gameState = {
-    ...prev,
-    currentBid: amount,
-    highestBidderId: bidder.id,
-    passedPlayerIds: nextPassed,
-    activePlayerId: nextActive,
-    bidHistory: nextHistory,
-    lotUndoStack: [],
-  };
-  startTurnTimer(room);
-  broadcastRoom(room, { type: 'bid', intensity: bidCount });
-}
-
-/** Hot Potato: puts a push or a take on the table. */
-function settlePotato(room: RoomRecord, next: AuctionGameState): void {
+/** Puts a player's move on the table: starts the next clock, or shows how the lot ended. */
+function settleMove(room: RoomRecord, next: AuctionGameState, move: 'bid' | 'pass' = 'pass'): void {
   if (next === room.gameState) return;
   room.gameState = next;
   if (next.phase === 'BIDDING') {
     startTurnTimer(room);
-    broadcastRoom(room, { type: 'bid', intensity: next.bidHistory.length });
+    const intensity = next.bidHistory.filter((b) => b.type === 'bid').length;
+    broadcastRoom(room, move === 'bid' ? { type: 'bid', intensity } : { type: 'pass' });
     return;
   }
-  const { playerName, city } = next.lastSold!;
   room.bidLimits.clear();
   clearRoomTimers(room);
-  broadcastRoom(room, { type: 'sold', winnerName: playerName, itemName: city.name });
-  scheduleRoomTimer(room, 4000, () => {
-    if (room.gameState?.phase === 'SOLD_BANNER') advanceAfterResolutionServer(room, false);
-  });
-}
-
-function performPassServer(room: RoomRecord, passerId: string): void {
-  const prev = room.gameState;
-  if (!prev || prev.phase !== 'BIDDING' || !prev.currentCity) return;
-  if (prev.activePlayerId !== passerId) return;
-  if (prev.hotPotato) return settlePotato(room, takeLot(prev));
-  const passer = prev.players.find((p) => p.id === passerId);
-  if (!passer) return;
-
-  const nextPassed = [...prev.passedPlayerIds, passer.id];
-  const nextHistory: AuctionGameState['bidHistory'] = [
-    ...prev.bidHistory,
-    { playerId: passer.id, playerName: passer.name, amount: 0, type: 'pass' },
-  ];
-
-  if (prev.highestBidderId) {
-    const nextActive = getNextEligiblePlayerId(
-      prev.players,
-      passer.id,
-      [...nextPassed, prev.highestBidderId],
-      prev.citiesPerPlayer
-    );
-    if (!nextActive) {
-      closeLotAsSoldServer(room, prev.highestBidderId, prev.currentBid, nextHistory);
-      return;
-    }
-    room.gameState = {
-      ...prev,
-      passedPlayerIds: nextPassed,
-      activePlayerId: nextActive,
-      bidHistory: nextHistory,
-      lotUndoStack: [],
-    };
-    startTurnTimer(room);
-    broadcastRoom(room, { type: 'pass' });
+  if (next.phase === 'UNSOLD_BANNER' || !next.lastSold) {
+    broadcastRoom(room, { type: 'unsold' });
+    scheduleRoomTimer(room, 2500, () => advanceRoom(room));
     return;
   }
-
-  const nextActive = getNextEligiblePlayerId(
-    prev.players,
-    passer.id,
-    nextPassed,
-    prev.citiesPerPlayer
-  );
-  if (!nextActive) {
-    closeLotAsUnsoldServer(room, nextPassed, nextHistory);
-    return;
-  }
-
-  room.gameState = {
-    ...prev,
-    passedPlayerIds: nextPassed,
-    activePlayerId: nextActive,
-    bidHistory: nextHistory,
-    lotUndoStack: [],
-  };
-  startTurnTimer(room);
-  broadcastRoom(room, { type: 'pass' });
-}
-
-function closeLotAsUnsoldServer(
-  room: RoomRecord,
-  passedPlayerIds: string[],
-  bidHistory: AuctionGameState['bidHistory']
-): void {
-  const prev = room.gameState;
-  if (!prev || !prev.currentCity) return;
-  room.bidLimits.clear();
-  room.gameState = {
-    ...prev,
-    phase: 'UNSOLD_BANNER',
-    passedPlayerIds,
-    bidHistory,
-    lotUndoStack: [],
-    lastUnsold: prev.currentCity,
-    lastSold: null,
-    unsoldHistory: [
-      ...prev.unsoldHistory,
-      {
-        city: prev.currentCity,
-        lotNumber: prev.lotNumber,
-        isReplacement: prev.isReplacementLot,
-      },
-    ],
-  };
-  clearRoomTimers(room);
-  broadcastRoom(room, { type: 'unsold' });
-  scheduleRoomTimer(room, 2500, () => {
-    if (!room.gameState || room.gameState.phase !== 'UNSOLD_BANNER') return;
-    advanceAfterResolutionServer(room, true);
-  });
+  const { playerName, city, price } = next.lastSold;
+  broadcastRoom(room, { type: 'sold', winnerName: playerName, itemName: city.name, ...(!next.hotPotato && { price }) });
+  const spoken = `Sold! ${city.name} to ${playerName} for ${price} dollars.`;
+  scheduleRoomTimer(room, next.hotPotato ? 4000 : Math.max(3000, Math.min(5400, spoken.length * 76 + 900)), () => advanceRoom(room));
 }
 
 /** Sets up a newly drawn lot: whether it is sealed, and what each player privately knows about it. */
@@ -820,11 +669,12 @@ function openEnvelopes(room: RoomRecord): void {
     .filter((p) => p !== winner)
     .map((p) => entry(p, room.bidLimits.get(p.id) ?? 0))
     .sort((a, b) => a.amount - b.amount);
-  if (sale && winner) {
-    closeLotAsSoldServer(room, winner.id, sale.price, [...history, entry(winner, sale.price)]);
-  } else {
-    closeLotAsUnsoldServer(room, open.map((p) => p.id), history);
-  }
+  settleMove(
+    room,
+    sale && winner
+      ? sellLot(gs, winner.id, sale.price, [...history, entry(winner, sale.price)])
+      : shelveLot(gs, open.map((p) => p.id), history)
+  );
 }
 
 function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_MS): void {
@@ -834,11 +684,14 @@ function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_
     room.turnDeadlineAt = null;
     return;
   }
+  const isAway = (playerId: string) => !room.members.find((m) => m.id === playerId)?.connected;
+  if (room.members.every((m) => !m.connected)) return; // an empty table waits; `presenceChanged` starts it again
+  room.fullTurnEndsAt = deadline;
   if (gs.isSealedLot) {
     room.turnDeadlineAt = deadline;
     const msLeft = Math.max(0, deadline - Date.now());
     const waiting = getEligiblePlayers(gs.players, gs.citiesPerPlayer).some(
-      (p) => p.balance >= MIN_BID && !room.bidLimits.has(p.id)
+      (p) => p.balance >= MIN_BID && !room.bidLimits.has(p.id) && !isAway(p.id)
     );
     scheduleRoomTimer(room, waiting ? msLeft : Math.min(LIMIT_BID_DELAY_MS, msLeft), () => openEnvelopes(room));
     return;
@@ -846,6 +699,7 @@ function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_
   const activeIdAtStart = gs.activePlayerId;
   const lotAtStart = gs.lotNumber;
   const histLenAtStart = gs.bidHistory.length;
+  if (isAway(activeIdAtStart)) deadline = Math.min(deadline, Date.now() + ABSENT_TURN_MS);
   room.turnDeadlineAt = deadline;
   const msLeft = Math.max(0, deadline - Date.now());
   const isStuck = gs.hotPotato && !gs.players.some((p) => p.id === activeIdAtStart && p.balance >= MIN_BID); // cannot open
@@ -864,11 +718,21 @@ function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_
     const nextBid = getMinRequiredBid(curr.currentBid);
     // Read the limit now, not when the timer started: the player may have left since.
     if (nextBid <= (room.bidLimits.get(activeIdAtStart) ?? 0)) {
-      performBidServer(room, activeIdAtStart, nextBid);
+      settleMove(room, placeBid(curr, nextBid), 'bid');
     } else {
-      performPassServer(room, activeIdAtStart);
+      settleMove(room, passTurn(curr));
     }
   });
+}
+
+/** Call before broadcasting that a player came or went: it can shorten, restore, stop or restart the clock. */
+function presenceChanged(room: RoomRecord, member: InternalMember): void {
+  const gs = room.gameState;
+  if (gs?.phase !== 'BIDDING') return;
+  if (room.turnDeadlineAt === null) startTurnTimer(room);
+  else if (gs.isSealedLot || gs.activePlayerId === member.id || room.members.every((m) => !m.connected)) {
+    startTurnTimer(room, room.fullTurnEndsAt);
+  }
 }
 
 function startRevealingPhaseTimer(room: RoomRecord): void {
@@ -881,221 +745,34 @@ function startRevealingPhaseTimer(room: RoomRecord): void {
   });
 }
 
-function closeLotAsSoldServer(
-  room: RoomRecord,
-  winnerId: string,
-  finalPrice: number,
-  bidHistory: AuctionGameState['bidHistory']
-): void {
-  const prev = room.gameState;
-  if (!prev || !prev.currentCity) return;
-  const city = prev.currentCity;
-  const winner = prev.players.find((p) => p.id === winnerId);
-  if (!winner) return;
-  room.bidLimits.clear();
-
-  const updatedPlayers = prev.players.map((p) =>
-    p.id === winnerId
-      ? {
-          ...p,
-          balance: p.balance - finalPrice,
-          cities: [
-            ...p.cities,
-            {
-              city,
-              price: finalPrice,
-              lotNumber: prev.lotNumber,
-              isFreeAutoAward: false,
-              bidCount: bidHistory.filter((b) => b.type === 'bid').length,
-            },
-          ],
-        }
-      : p
-  );
-
-  room.gameState = {
-    ...prev,
-    phase: 'SOLD_BANNER',
-    players: updatedPlayers,
-    soldCount: prev.soldCount + 1,
-    previousWinnerId: winnerId,
-    currentBid: finalPrice,
-    highestBidderId: winnerId,
-    bidHistory,
-    lotUndoStack: [],
-    lastSold: {
-      city,
-      playerId: winnerId,
-      playerName: winner.name,
-      price: finalPrice,
-      wasAutoAward: false,
-      lotNumber: prev.lotNumber,
-    },
-    lastUnsold: null,
-  };
-
+/** Moves the room on from a settled lot or from free picks. */
+function advanceRoom(room: RoomRecord): void {
+  if (!room.gameState) return;
   clearRoomTimers(room);
-  broadcastRoom(room, {
-    type: 'sold',
-    winnerName: winner.name,
-    price: finalPrice,
-    itemName: city.name,
-  });
-
-  const spokenPhrase = `Sold! ${city.name} to ${winner.name} for ${finalPrice} dollars.`;
-  const waitMs = Math.max(3000, Math.min(5400, spokenPhrase.length * 76 + 900));
-  scheduleRoomTimer(room, waitMs, () => {
-    if (!room.gameState || room.gameState.phase !== 'SOLD_BANNER') return;
-    advanceAfterResolutionServer(room, false);
-  });
-}
-
-function advanceAfterResolutionServer(room: RoomRecord, wasUnsold: boolean): void {
-  const prev = room.gameState;
-  if (!prev) return;
-  clearRoomTimers(room);
-
-  const eligible = getEligiblePlayers(prev.players, prev.citiesPerPlayer);
-
-  if (eligible.length === 0) {
-    room.gameState = {
-      ...prev,
-      currentCity: null,
-      phase: 'REVEAL_CEREMONY',
-      autoAwardQueue: null,
-      revealedCityIds: [],
-      activeRevealCityId: null,
-    };
-    room.autoAwardSync = null;
-    room.revealSync = {
-      autoPlay: false,
-      paceMode: 'normal',
-      activeRevealId: null,
-      beat: 'idle',
-      revealedCityIds: [],
-    };
-    broadcastRoom(room, { type: 'scoreReveal', highScore: true });
-    return;
-  }
-
-  if (eligible.length === 1) {
-    const sole = eligible[0];
-    const needed = prev.citiesPerPlayer - sole.cities.length;
-    const collected = collectCitiesForAutoAward(needed, null, prev.deck, prev.reserveDeck);
-    room.gameState = {
-      ...prev,
-      deck: collected.deck,
-      reserveDeck: collected.reserveDeck,
-      currentCity: null,
-      phase: 'AUTO_AWARD',
-      autoAwardQueue: {
-        playerId: sole.id,
-        playerName: sole.name,
-        cities: collected.awarded,
-        reason: 'last_eligible',
-      },
-      bidHistory: [],
-      passedPlayerIds: [],
-      currentBid: 0,
-      highestBidderId: null,
-    };
-    room.autoAwardSync = {
-      revealedIds: [],
-      rouletteIdx: null,
-      rouletteHolding: false,
-      rouletteLabel: '',
-      latestCityId: null,
-      finished: false,
-    };
-    refreshTeasers(room);
-    broadcastRoom(room, { type: 'reveal' });
-    scheduleAutoAwardChoreography(room);
-    return;
-  }
-
-  const anyoneCanOpen = eligible.some((p) => p.balance >= MIN_BID);
-  if (!anyoneCanOpen) {
-    const target = [...eligible].sort((a, b) => a.cities.length - b.cities.length)[0];
-    const collected = collectCitiesForAutoAward(1, null, prev.deck, prev.reserveDeck);
-    room.gameState = {
-      ...prev,
-      deck: collected.deck,
-      reserveDeck: collected.reserveDeck,
-      currentCity: null,
-      phase: 'AUTO_AWARD',
-      autoAwardQueue: {
-        playerId: target.id,
-        playerName: target.name,
-        cities: collected.awarded,
-        reason: 'no_funds',
-      },
-      bidHistory: [],
-      passedPlayerIds: [],
-      currentBid: 0,
-      highestBidderId: null,
-    };
-    room.autoAwardSync = {
-      revealedIds: [],
-      rouletteIdx: null,
-      rouletteHolding: false,
-      rouletteLabel: '',
-      latestCityId: null,
-      finished: false,
-    };
-    refreshTeasers(room);
-    broadcastRoom(room, { type: 'reveal' });
-    scheduleAutoAwardChoreography(room);
-    return;
-  }
-
-  const drawn = drawNextCity(prev.deck, prev.reserveDeck);
-  if (!drawn.city) {
-    room.gameState = {
-      ...prev,
-      deck: drawn.deck,
-      reserveDeck: drawn.reserveDeck,
-      phase: 'REVEAL_CEREMONY',
-      revealedCityIds: [],
-      activeRevealCityId: null,
-    };
-    room.autoAwardSync = null;
-    room.revealSync = {
-      autoPlay: false,
-      paceMode: 'normal',
-      activeRevealId: null,
-      beat: 'idle',
-      revealedCityIds: [],
-    };
-    broadcastRoom(room, { type: 'scoreReveal', highScore: true });
-    return;
-  }
-
-  const openingPlayerId = nextOpenerId(prev, prev.players, wasUnsold);
-
-  room.gameState = {
-    ...prev,
-    deck: drawn.deck,
-    reserveDeck: drawn.reserveDeck,
-    lotNumber: prev.lotNumber + 1,
-    currentCity: drawn.city,
-    isReplacementLot: wasUnsold,
-    openingPlayerId,
-    activePlayerId: openingPlayerId,
-    currentBid: 0,
-    highestBidderId: null,
-    passedPlayerIds: [],
-    bidHistory: [],
-    lotUndoStack: [],
-    lastSold: null,
-    lastUnsold: null,
-    autoAwardQueue: null,
-    phase: 'REVEALING',
-  };
+  const next = nextLot(room.gameState);
+  room.gameState = next;
   room.autoAwardSync = null;
-  prepareLot(room);
-  refreshTeasers(room);
-  broadcastRoom(room, { type: 'reveal' });
-  startRevealingPhaseTimer(room);
+  if (next.phase === 'REVEALING') {
+    prepareLot(room);
+    refreshTeasers(room);
+    broadcastRoom(room, { type: 'reveal' });
+    startRevealingPhaseTimer(room);
+  } else if (next.phase === 'AUTO_AWARD') {
+    room.autoAwardSync = {
+      revealedIds: [],
+      rouletteIdx: null,
+      rouletteHolding: false,
+      rouletteLabel: '',
+      latestCityId: null,
+      finished: false,
+    };
+    refreshTeasers(room);
+    broadcastRoom(room, { type: 'reveal' });
+    scheduleAutoAwardChoreography(room);
+  } else {
+    room.revealSync = { autoPlay: false, paceMode: 'normal', activeRevealId: null, beat: 'idle', revealedCityIds: [] };
+    broadcastRoom(room, { type: 'scoreReveal', highScore: true });
+  }
 }
 
 function revealAutoAwardSlotServer(room: RoomRecord, slotIdx: number, fromManual = false): void {
@@ -1201,35 +878,10 @@ function confirmAutoAwardServer(room: RoomRecord): void {
   if (!gs || gs.phase !== 'AUTO_AWARD' || !gs.autoAwardQueue) return;
   clearRoomTimers(room);
 
-  const { playerId, cities } = gs.autoAwardQueue;
-  const startLot = gs.lotNumber + 1;
-  const updatedPlayers = gs.players.map((p) => {
-    if (p.id !== playerId) return p;
-    return {
-      ...p,
-      cities: [
-        ...p.cities,
-        ...cities.map((c, idx) => ({
-          city: c,
-          price: 0,
-          lotNumber: startLot + idx,
-          isFreeAutoAward: true,
-          bidCount: 0,
-        })),
-      ],
-    };
-  });
-
-  room.gameState = {
-    ...gs,
-    players: updatedPlayers,
-    soldCount: gs.soldCount + cities.length,
-    lotNumber: gs.lotNumber + cities.length,
-    autoAwardQueue: null,
-  };
+  room.gameState = grantFreePicks(gs);
   room.autoAwardSync = null;
   broadcastRoom(room, { type: 'sold' });
-  advanceAfterResolutionServer(room, false);
+  advanceRoom(room);
 }
 
 function triggerRevealNextItem(room: RoomRecord, spokenMode: boolean): void {
@@ -1380,6 +1032,15 @@ function startNewMatchInRoom(room: RoomRecord, shuffleOrder: boolean): void {
   startRevealingPhaseTimer(room);
 }
 
+/** Between matches: gives up the seats of players who left, so the next one does not deal them in. */
+function removeAbsentMembers(room: RoomRecord): void {
+  for (const m of room.members) {
+    if (!m.connected && m.disconnectTimer) clearTimeout(m.disconnectTimer);
+  }
+  room.members = room.members.filter((m) => m.connected);
+  if (!room.members.some((m) => m.id === room.hostId) && room.members[0]) room.hostId = room.members[0].id;
+}
+
 function promoteNextHostIfNeeded(room: RoomRecord, immediate = false): void {
   const currentHost = room.members.find((m) => m.id === room.hostId);
   if (currentHost && currentHost.connected) {
@@ -1449,6 +1110,7 @@ function detachSocketFromRoom(ws: WebSocket, explicitLeave: boolean): void {
       // Mid-game: keep seat so other players' portfolios stay intact, mark offline
       member.connected = false;
       member.disconnectedAt = Date.now();
+      presenceChanged(room, member);
       if (room.hostId === memberId) {
         promoteNextHostIfNeeded(room, true);
       } else {
@@ -1458,6 +1120,7 @@ function detachSocketFromRoom(ws: WebSocket, explicitLeave: boolean): void {
   } else {
     member.connected = false;
     member.disconnectedAt = Date.now();
+    presenceChanged(room, member);
     if (room.hostId === memberId) {
       promoteNextHostIfNeeded(room, false);
     }
@@ -1529,6 +1192,7 @@ function createRoomRecord(
     timers: new Set(),
     phaseToken: 0,
     turnDeadlineAt: null,
+    fullTurnEndsAt: 0,
     hostTransferTimer: null,
     sseClients: new Set(),
     lastActivityAt: Date.now(),
@@ -1628,6 +1292,7 @@ function removeMemberFromRoomExplicit(room: RoomRecord, memberId: string): void 
   } else {
     member.connected = false;
     member.disconnectedAt = Date.now();
+    presenceChanged(room, member);
     if (room.hostId === memberId) {
       promoteNextHostIfNeeded(room, true);
     } else {
@@ -1649,6 +1314,7 @@ function markMemberConnected(room: RoomRecord, member: InternalMember): void {
     room.hostTransferTimer = null;
   }
   if (wasOffline) {
+    presenceChanged(room, member);
     broadcastRoom(room);
   }
 }
@@ -1661,6 +1327,7 @@ function scheduleMemberOffline(room: RoomRecord, member: InternalMember): void {
     if (member.sseCount > 0 || (member.socket && member.socket.readyState === WebSocket.OPEN)) return;
     member.connected = false;
     member.disconnectedAt = Date.now();
+    presenceChanged(room, member);
     if (room.hostId === member.id) {
       promoteNextHostIfNeeded(room, false);
     }
@@ -1760,12 +1427,7 @@ function handleMessage(ws: WebSocket, raw: unknown): void {
       }
     }
     member.socket = ws;
-    member.connected = true;
-    member.disconnectedAt = null;
-    if (room.hostId === member.id && room.hostTransferTimer) {
-      clearTimeout(room.hostTransferTimer);
-      room.hostTransferTimer = null;
-    }
+    markMemberConnected(room, member);
     meta.roomCode = code;
     meta.memberId = member.id;
 
@@ -1903,30 +1565,23 @@ function executeRoomCommand(
       room.autoAwardSync = null;
       room.revealSync = null;
       room.currentMatchReceipt = null;
-      // Remove players who left permanently during the game
-      room.members = room.members.filter((m) => m.connected);
-      if (!room.members.some((m) => m.id === room.hostId) && room.members[0]) {
-        room.hostId = room.members[0].id;
-      }
+      removeAbsentMembers(room);
       broadcastRoom(room);
       return;
     }
 
-    case 'room:playAgain': {
-      if (!isHost) return;
-      if (room.members.length < MIN_PLAYERS) return;
-      if (room.settings.quiz) {
-        if (room.race?.over) startRace(room);
+    case 'room:playAgain':
+    case 'room:rematchShuffled': {
+      const isRematch = msg.type === 'room:rematchShuffled';
+      const isOver = room.settings.quiz ? room.race?.over && !isRematch : room.gameState?.phase === 'RESULTS';
+      if (!isHost || !isOver) return;
+      if (room.members.filter((m) => m.connected).length < MIN_PLAYERS) {
+        onError('NEED_PLAYERS', 'Everyone else has left. Go back to the lobby to invite players.');
         return;
       }
-      startNewMatchInRoom(room, false);
-      return;
-    }
-
-    case 'room:rematchShuffled': {
-      if (!isHost) return;
-      if (room.members.length < MIN_PLAYERS || room.settings.quiz) return;
-      startNewMatchInRoom(room, true);
+      removeAbsentMembers(room);
+      if (room.settings.quiz) startRace(room);
+      else startNewMatchInRoom(room, isRematch);
       return;
     }
 
@@ -1957,7 +1612,7 @@ function executeRoomCommand(
       }
 
       room.bidLimits.delete(caller.id);
-      performBidServer(room, bidder.id, msg.amount);
+      settleMove(room, placeBid(prev, msg.amount), 'bid');
       return;
     }
 
@@ -1969,7 +1624,7 @@ function executeRoomCommand(
         return;
       }
       room.bidLimits.delete(caller.id);
-      performPassServer(room, caller.id);
+      settleMove(room, passTurn(prev));
       return;
     }
 
@@ -2020,7 +1675,7 @@ function executeRoomCommand(
       if (!room.gameState) return;
       if (room.gameState.phase !== 'SOLD_BANNER' && room.gameState.phase !== 'UNSOLD_BANNER') return;
       if (!isHost) return;
-      advanceAfterResolutionServer(room, room.gameState.phase === 'UNSOLD_BANNER');
+      advanceRoom(room);
       return;
     }
 
@@ -2045,7 +1700,7 @@ function executeRoomCommand(
       const gs = room.gameState;
       if (!gs || !isHost) return;
       if (gs.phase === 'SOLD_BANNER' || gs.phase === 'UNSOLD_BANNER') {
-        advanceAfterResolutionServer(room, gs.phase === 'UNSOLD_BANNER');
+        advanceRoom(room);
       }
       return;
     }
@@ -2180,6 +1835,7 @@ async function startServer(): Promise<void> {
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (isProduction) res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     next();
   });
@@ -2737,7 +2393,7 @@ async function startServer(): Promise<void> {
       express.static(staticRoot, {
         maxAge: '1d',
         setHeaders: (res, filePath) => {
-          if (filePath.endsWith('index.html')) {
+          if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
             res.setHeader('Cache-Control', 'no-cache');
           } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
@@ -2745,11 +2401,23 @@ async function startServer(): Promise<void> {
         },
       })
     );
+    // A file that is gone is a 404, not the app: after a deploy, an open tab must notice that its old files went away.
+    app.use('/assets', (_req, res) => {
+      res.status(404).type('text').send('Not found');
+    });
     app.get('/{*path}', (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(staticRoot, 'index.html'));
     });
   }
+
+  // Clients read every API answer as JSON, errors included.
+  app.use('/api', ((err, _req, res, next) => {
+    if (res.headersSent) return next(err);
+    const status = typeof err?.status === 'number' && err.status < 500 ? err.status : 500;
+    if (status === 500) console.error('Request failed:', err instanceof Error ? err.message : 'unknown error');
+    res.status(status).json({ ok: false, code: 'BAD_REQUEST', message: 'Could not read that request.' });
+  }) as express.ErrorRequestHandler);
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({

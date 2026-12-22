@@ -1,17 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import {
-  createUserWithEmailAndPassword,
-  onAuthStateChanged,
-  sendEmailVerification,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-  updateProfile,
-  type Auth,
-  type User,
-} from 'firebase/auth';
-import { auth, googleProvider, isFirebaseConfigured, testConnection } from '../lib/firebase';
+import type { User } from 'firebase/auth';
+import { isFirebaseConfigured } from '../lib/firebaseConfig';
 import {
   loadMyProfile,
   updateProfileDisplayName,
@@ -61,8 +50,8 @@ MESSAGES['auth/wrong-password'] = MESSAGES['auth/user-not-found'] = MESSAGES['au
 
 const NOT_AN_ERROR = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'];
 
-/** The link in the email leads back to the game. */
-const mailSettings = () => ({ url: window.location.origin });
+const loadFirebase = () => import('../lib/firebase');
+type Firebase = Awaited<ReturnType<typeof loadFirebase>>;
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -77,7 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isFirebaseConfigured || !auth) {
+    if (!isFirebaseConfigured) {
       setAuthReady(true);
       setFirebaseAvailable(false);
       setCloudStatus('guest');
@@ -85,13 +74,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     let active = true;
-    testConnection().then((ok) => {
-      if (active) setFirebaseAvailable(ok);
-    });
-
-    const unsub = onAuthStateChanged(
-      auth,
-      (nextUser) => {
+    let unsub = () => {};
+    const fail = () => {
+      if (!active) return;
+      setAuthReady(true);
+      setFirebaseAvailable(false);
+      setCloudStatus('offline');
+    };
+    loadFirebase().then(({ watchUser }) => {
+      if (!active) return;
+      unsub = watchUser((nextUser) => {
         if (!active) return;
         const isConfirmed = nextUser?.emailVerified ?? false;
         setUser(isConfirmed ? nextUser : null);
@@ -101,14 +93,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setProfile(null);
           setCloudStatus('guest');
         }
-      },
-      () => {
-        if (!active) return;
-        setAuthReady(true);
-        setFirebaseAvailable(false);
-        setCloudStatus('offline');
-      }
-    );
+      }, fail);
+    }, fail);
 
     return () => {
       active = false;
@@ -136,15 +122,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [authReady, user, refreshProfile]);
 
   /** Runs one account action, and says what went wrong in plain words. */
-  const attempt = useCallback(async (action: (auth: Auth) => Promise<unknown>): Promise<boolean> => {
-    if (!auth) {
+  const attempt = useCallback(async (action: (firebase: Firebase) => Promise<unknown>): Promise<boolean> => {
+    if (!isFirebaseConfigured) {
       setAuthError('Cloud sign-in is not configured on this deployment yet. Guest play works normally.');
       return false;
     }
     setAuthBusy(true);
     setAuthError(null);
     try {
-      await action(auth);
+      await action(await loadFirebase());
       return true;
     } catch (err) {
       const code = (err as { code?: string })?.code ?? 'unknown';
@@ -157,37 +143,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const signInWithGoogle = useCallback(() => attempt((a) => signInWithPopup(a, googleProvider)), [attempt]);
-
+  const signInWithGoogle = useCallback(() => attempt((f) => f.signInWithGoogle()), [attempt]);
   const signInWithEmail = useCallback(
-    (email: string, password: string) => attempt((a) => signInWithEmailAndPassword(a, email, password)),
+    (email: string, password: string) => attempt((f) => f.signInWithEmail(email, password)),
     [attempt]
   );
-
   const createAccount = useCallback(
-    (name: string, email: string, password: string) =>
-      attempt(async (a) => {
-        const { user: created } = await createUserWithEmailAndPassword(a, email, password);
-        await updateProfile(created, { displayName: name.trim().slice(0, 40) });
-        await sendEmailVerification(created, mailSettings());
-      }),
+    (name: string, email: string, password: string) => attempt((f) => f.createAccount(name, email, password)),
     [attempt]
   );
-
   const sendConfirmation = useCallback(
-    () => attempt(async () => unconfirmed && sendEmailVerification(unconfirmed, mailSettings())),
+    () => attempt(async (f) => unconfirmed && f.sendConfirmation(unconfirmed)),
     [attempt, unconfirmed]
   );
-
-  const sendPasswordReset = useCallback(
-    (email: string) =>
-      attempt((a) =>
-        sendPasswordResetEmail(a, email, mailSettings()).catch((err: { code?: string }) => {
-          if (err.code !== 'auth/user-not-found') throw err; // do not tell strangers who has an account
-        })
-      ),
-    [attempt]
-  );
+  const sendPasswordReset = useCallback((email: string) => attempt((f) => f.sendPasswordReset(email)), [attempt]);
 
   const checkConfirmation = useCallback(async () => {
     if (!unconfirmed) return false;
@@ -198,7 +167,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       return false; // asked again when the player returns to this tab
     }
-    if (auth?.currentUser !== unconfirmed) return false;
+    if ((await loadFirebase()).auth.currentUser !== unconfirmed) return false; // signed out in the meantime
     setUnconfirmed(null);
     setUser(unconfirmed);
     return true;
@@ -214,7 +183,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [unconfirmed, checkConfirmation]);
 
   const signOutUser = useCallback(async () => {
-    if (!auth) {
+    if (!isFirebaseConfigured) {
       setProfile(null);
       setCloudStatus('guest');
       return;
@@ -222,7 +191,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthBusy(true);
     setAuthError(null);
     try {
-      await signOut(auth);
+      await (await loadFirebase()).signOutUser();
       setProfile(null);
       setCloudStatus('guest');
     } catch {

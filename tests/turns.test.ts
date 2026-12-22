@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createNewGameState } from '../src/engine/auction';
+import { botMove, seatBots } from '../src/engine/bots';
+import { canUndo, grantFreePicks, nextLot, passTurn, placeBid, undoTurn, withUndo } from '../src/engine/turns';
+import type { AuctionGameState } from '../src/types/game';
+import { parseLocalMatch } from '../src/utils/localMatch';
+import { parseSettings } from '../src/utils/settings';
+
+function table(balances: number[], options: { picks?: number; hotPotato?: boolean; bots?: boolean[] } = {}): AuctionGameState {
+  const { picks = 2, hotPotato = false, bots = [] } = options;
+  const state = createNewGameState(balances.map((_, i) => `P${i + 1}`), 'cities', false, false, 1000, picks, 'classic', hotPotato);
+  return {
+    ...state,
+    phase: 'BIDDING',
+    botSeed: 'test',
+    openingPlayerId: 'player-1',
+    activePlayerId: 'player-1',
+    players: seatBots(state.players.map((p, i) => ({ ...p, balance: balances[i] })), bots),
+  };
+}
+
+test('a bid moves the turn on, and players who cannot top it pass at once', () => {
+  const open = table([500, 40, 500]);
+  const bid = placeBid(open, 50);
+  assert.deepEqual([bid.currentBid, bid.highestBidderId, bid.activePlayerId], [50, 'player-1', 'player-3']);
+  assert.deepEqual(bid.passedPlayerIds, ['player-2']);
+  assert.deepEqual(bid.bidHistory.map((b) => [b.playerId, b.type]), [['player-1', 'bid'], ['player-2', 'pass']]);
+
+  const sold = passTurn(bid);
+  assert.equal(sold.phase, 'SOLD_BANNER');
+  assert.deepEqual([sold.players[0].balance, sold.players[0].cities.length, sold.lastSold?.price], [450, 1, 50]);
+});
+
+test('a bid nobody can top sells the lot', () => {
+  const sold = placeBid(table([500, 40, 55]), 50);
+  assert.deepEqual([sold.phase, sold.lastSold?.playerId, sold.bidHistory.length], ['SOLD_BANNER', 'player-1', 3]);
+});
+
+test('moves that are not allowed change nothing', () => {
+  const open = table([100, 100]);
+  for (const amount of [0, 5, 110, 10.5, NaN]) assert.equal(placeBid(open, amount), open, String(amount));
+  const raised = placeBid(open, 50);
+  assert.equal(placeBid(raised, 55), raised, 'a raise is at least $10');
+  assert.equal(passTurn({ ...open, phase: 'SOLD_BANNER' }).phase, 'SOLD_BANNER');
+  assert.equal(grantFreePicks(open), open);
+});
+
+test('a lot nobody wants is replaced, and the same player opens again', () => {
+  const unsold = passTurn(passTurn(table([100, 100])));
+  assert.deepEqual([unsold.phase, unsold.unsoldHistory.length, unsold.soldCount], ['UNSOLD_BANNER', 1, 0]);
+  const next = nextLot(unsold);
+  assert.deepEqual([next.phase, next.lotNumber, next.isReplacementLot, next.openingPlayerId], ['REVEALING', 2, true, 'player-1']);
+});
+
+test('the last player fills up for free, then the reveal opens', () => {
+  let state = table([100, 100]);
+  for (let i = 0; i < 2; i++) state = { ...nextLot(passTurn(placeBid({ ...state, activePlayerId: 'player-1' }, 10))), phase: 'BIDDING' };
+  const free = nextLot({ ...state, phase: 'SOLD_BANNER', currentCity: null, autoAwardQueue: null });
+  assert.deepEqual([free.phase, free.autoAwardQueue?.playerId, free.autoAwardQueue?.cities.length], ['AUTO_AWARD', 'player-2', 2]);
+  const done = nextLot(grantFreePicks(free));
+  assert.equal(done.phase, 'REVEAL_CEREMONY');
+  assert.ok(done.players.every((p) => p.cities.length === 2));
+});
+
+test('with nobody able to open, free picks go to the shortest portfolio one at a time', () => {
+  const free = nextLot({ ...table([5, 0]), phase: 'SOLD_BANNER' });
+  assert.deepEqual([free.phase, free.autoAwardQueue?.reason, free.autoAwardQueue?.cities.length], ['AUTO_AWARD', 'no_funds', 1]);
+});
+
+test('undo takes back the last human move, along with what the computer did since', () => {
+  const start = table([500, 500, 500], { bots: [false, true, true] });
+  assert.equal(canUndo(start), false);
+  let state = withUndo(start, placeBid(start, 10));
+  state = withUndo(state, placeBid(state, 20));
+  state = withUndo(state, placeBid(state, 30));
+  assert.equal(state.lotUndoStack.length, 3);
+  const back = undoTurn(state);
+  assert.deepEqual([back.activePlayerId, back.currentBid, back.bidHistory.length, canUndo(back)], ['player-1', 0, 0, false]);
+});
+
+function playOut(state: AuctionGameState): { turns: number; state: AuctionGameState } {
+  for (let turns = 0; turns < 20_000; turns++) {
+    if (state.phase === 'REVEAL_CEREMONY') return { turns, state };
+    if (state.phase === 'REVEALING') state = { ...state, phase: 'BIDDING' };
+    else if (state.phase === 'AUTO_AWARD') state = nextLot(grantFreePicks(state));
+    else if (state.phase !== 'BIDDING') state = nextLot(state);
+    else {
+      const amount = botMove(state);
+      const next = amount === null ? passTurn(state) : placeBid(state, amount);
+      assert.notEqual(next, state, `a computer player tried ${amount}, which is not allowed`);
+      state = next;
+    }
+  }
+  throw new Error('the match never ended');
+}
+
+test('computer players only make legal moves and always finish with full portfolios', () => {
+  for (const hotPotato of [false, true]) {
+    for (let i = 0; i < 40; i++) {
+      const seats = 2 + (i % 7);
+      const { state } = playOut({
+        ...table(Array(seats).fill(1000), { picks: 6, hotPotato, bots: Array(seats).fill(true) }),
+        botSeed: `game ${i}`,
+      });
+      assert.ok(state.players.every((p) => p.cities.length === 6 && p.balance >= 0));
+    }
+  }
+});
+
+test('a computer player keeps its mind made up, and sits out for people', () => {
+  const state = table([1000, 1000], { bots: [true, false] });
+  assert.equal(botMove(state), botMove(structuredClone(state)));
+  assert.equal(botMove({ ...state, activePlayerId: 'player-2' }), null);
+});
+
+test('an unfinished match survives storage; damaged, old or finished ones are ignored', () => {
+  const state = placeBid(table([500, 500]), 20);
+  const now = Date.now();
+  const raw = JSON.stringify({ savedAt: now, state });
+  assert.deepEqual(parseLocalMatch(raw, now), JSON.parse(JSON.stringify(state)));
+  assert.equal(parseLocalMatch(raw, now + 8 * 86_400_000), null);
+  assert.equal(parseLocalMatch(JSON.stringify({ savedAt: now, state: { ...state, phase: 'RESULTS' } }), now), null);
+  assert.equal(parseLocalMatch(JSON.stringify({ savedAt: now, state: { ...state, players: [{}] } }), now), null);
+  for (const junk of [null, '', '{', 'null', '[]', '{"savedAt":1}']) assert.equal(parseLocalMatch(junk, now), null);
+});
+
+test('stored settings fall back one by one', () => {
+  const defaults = parseSettings(null);
+  assert.deepEqual([defaults.names.length, defaults.budget, defaults.picks, defaults.soundEnabled], [4, 1000, 6, true]);
+  const mixed = parseSettings(JSON.stringify({ names: ['Ana', 'Bo'], bots: [false, true], budget: -5, picks: 99, mode: 'countries', commission: 'constructor', soundEnabled: false, music: 7, effects: 0 }));
+  assert.deepEqual(
+    [mixed.names, mixed.bots, mixed.budget, mixed.picks, mixed.mode, mixed.commission, mixed.soundEnabled, mixed.music, mixed.effects],
+    [['Ana', 'Bo'], [false, true], 1000, 6, 'countries', 'classic', false, 0.5, 0]
+  );
+  assert.deepEqual(parseSettings(JSON.stringify({ names: ['Ana', 'Bo'], bots: [true, true] })).bots, [false, false], 'somebody has to play');
+  for (const junk of ['{', 'null', '[]', '7']) assert.deepEqual(parseSettings(junk), defaults);
+});

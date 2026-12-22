@@ -14,7 +14,7 @@ You get $1000. Tokyo is up. Your friend just bid $400. Are they a genius or a fo
 
 <a href="https://meridian-auction.onrender.com"><img src="docs/readme/play.svg" width="230" alt="Play now" /></a>
 
-<sub>Free · no sign-up · no download · 2–8 players · first load can take a minute while the server wakes up</sub>
+<sub>Free · no sign-up · no download · 1–8 players · first visit can take a minute while the server wakes up</sub>
 
 </div>
 
@@ -81,6 +81,10 @@ Five map and flag quizzes. Play alone or race your friends.
 </tr>
 </table>
 
+**Nobody around?** Give the other seats to the computer. It guesses scores as badly as people do, and never peeks.<br />
+**No signal?** After one visit, everything but online rooms and leaderboards works offline.<br />
+**Closed the tab?** Your match is waiting where you left it.
+
 ## Your controller
 
 | Key | Move |
@@ -114,7 +118,7 @@ React 19 and Vite in the browser, one Express server that owns every online room
 
 | | |
 | :-- | :-- |
-| Check | `npm run lint` and `npm test` (tests need Java 21+) |
+| Check | `npm run lint` and `npm test` (tests need Java 21+ and Chrome) |
 | Accounts | Copy `.env.example` to `.env` and fill it in |
 | Deploy | [`render.yaml`](render.yaml) runs it on Render's free plan. Merging to `main` goes live. |
 | Status | [`STATUS.md`](STATUS.md) |

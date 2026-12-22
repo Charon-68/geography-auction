@@ -64,12 +64,16 @@ export interface AcquiredCity {
   bidCount: number;
 }
 
+export type BotPersona = 'shark' | 'bargain' | 'wildcard';
+
 export interface Player {
   id: string;
   name: string;
   color: string;
   balance: number;
   cities: AcquiredCity[];
+  /** Pass & Play only: the computer plays this seat. See `engine/bots.ts`. */
+  bot?: BotPersona;
 }
 
 export interface BidEntry {
@@ -155,6 +159,8 @@ export interface AuctionGameState {
   activeRevealCityId: string | null;
   soundEnabled: boolean;
   voiceEnabled: boolean;
+  /** Pass & Play with computer players: what their guesses are drawn from. */
+  botSeed?: string;
 }
 
 export interface CityValuation extends AcquiredCity {
