@@ -16,7 +16,7 @@ const GUIDES = {
     goal: 'Collect the places with the highest total score.',
     steps: [
       { title: 'See the place', text: 'Its score out of 100 stays hidden until the end, so judge it from what you know.' },
-      { title: 'Bid or pass', text: 'Each bid must beat the last by at least $10. Online you have 10 seconds a turn.' },
+      { title: 'Bid or pass', text: 'You have 10 seconds on your turn. Each bid must beat the last by at least $10.' },
       { title: 'Last one standing buys it', text: 'Once you pass, you are out for that place. The highest bidder pays and keeps it.' },
       { title: 'Fill every slot', text: 'Then all scores are revealed. The highest total wins.' },
     ],
