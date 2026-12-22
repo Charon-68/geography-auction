@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Eye, FastForward, Pause, Play } from 'lucide-react';
 import type { City, CommissionId, GameMode, Player } from '../types/game';
-import { computeGameAnalytics, revealOrder, scoreInsight } from '../engine/auction';
+import { computeGameAnalytics, formatPoints, revealOrder, scoreInsight } from '../engine/auction';
 import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
 import { WorldAtlasMap } from './WorldAtlasMap';
@@ -367,7 +367,7 @@ export function RevealCeremony({
       schedule(
         () => {
           audio.speak(
-            `${item.cityName}, ${item.total} points.`,
+            `${item.cityName}, ${formatPoints(item.total)} points.`,
             isFast ? 1.15 : 1.0,
             1.02,
             () => {
@@ -486,7 +486,7 @@ export function RevealCeremony({
           {!canControlReveal ? (
             <span className="text-sm font-semibold text-[#434B3E] dark:text-[#B8B09E]">
               {activeRevealItem
-                ? `${activeRevealItem.cityName} · ${animatedScore}`
+                ? `${activeRevealItem.cityName} · ${formatPoints(animatedScore)}`
                 : allRevealed
                   ? 'Waiting for host…'
                   : autoPlay
@@ -556,7 +556,7 @@ export function RevealCeremony({
                   <Eye className="h-4 w-4" />
                   <span>
                     {activeRevealItem
-                      ? `${activeRevealItem.cityName} · ${animatedScore}`
+                      ? `${activeRevealItem.cityName} · ${formatPoints(animatedScore)}`
                       : `Reveal ${displayItem?.cityName ?? 'Next'}`}
                   </span>
                 </AtlasButton>
@@ -708,10 +708,10 @@ export function RevealCeremony({
 
                 <div className="text-right shrink-0">
                   <span className="font-mono-tabular text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-                    {row.revealedScore.toLocaleString()}
+                    {formatPoints(row.revealedScore)}
                   </span>
                   <span className="ml-1 font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">
-                    / {(citiesPerPlayer * 500).toLocaleString()}
+                    / {(citiesPerPlayer * 100).toLocaleString()}
                   </span>
                 </div>
               </div>
@@ -787,7 +787,7 @@ export function RevealCeremony({
                               transition={{ duration: 0.25 }}
                             >
                               <div className="font-mono-tabular text-sm font-bold text-[#1F2922] dark:text-[#EAE3D2] whitespace-nowrap">
-                                <span>{ac.city.total}</span>{' '}
+                                <span>{formatPoints(ac.city.total)}</span>{' '}
                                 <span className={`text-[11px] font-semibold ${accentTextClass}`}>
                                   (${fairValue})
                                 </span>
@@ -877,7 +877,7 @@ export function RevealCeremony({
                 <>
                   <div className="flex items-baseline gap-2.5">
                     <span className="font-mono-tabular text-4xl sm:text-5xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-                      {animatedScore}
+                      {formatPoints(animatedScore)}
                     </span>
                     <motion.span
                       initial={{ opacity: 0, x: -6 }}

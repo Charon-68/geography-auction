@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Minus, Plus, Share2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { formatPoints } from '../engine/auction';
 import {
   DAILY_BUDGET, DAILY_LOTS, DAILY_PICKS, dailyMode, dailySeed, dailyStandings, maxLimit, playDaily, type DailyState,
 } from '../engine/daily';
@@ -292,7 +293,7 @@ function DailyResult({ state, save, onSubmitted, onPlay, onExit, onOpenCloud }: 
             You came {ordinal(mine.rank)}.
           </h1>
           <p className={`mt-2 font-mono-tabular text-lg ${BODY}`}>
-            {mine.totalScore.toLocaleString('en-US')} / {mine.maxPossible.toLocaleString('en-US')}
+            {formatPoints(mine.totalScore)} / {formatPoints(mine.maxPossible)}
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
@@ -317,7 +318,7 @@ function DailyResult({ state, save, onSubmitted, onPlay, onExit, onOpenCloud }: 
                     {s.rank}. {s.player.name}
                   </span>
                   <span className="font-mono-tabular font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-                    {s.totalScore.toLocaleString('en-US')}
+                    {formatPoints(s.totalScore)}
                   </span>
                 </div>
                 <ul className={`mt-1.5 space-y-1 text-sm ${BODY}`}>
@@ -327,7 +328,7 @@ function DailyResult({ state, save, onSubmitted, onPlay, onExit, onOpenCloud }: 
                       <CountryFlag country={city.country} isoCode={city.isoCode} className="h-3 w-4 shrink-0 rounded-[1px]" />
                       <span className="min-w-0 flex-1 truncate">{city.name}</span>
                       <span className={`font-mono-tabular text-xs ${MUTED}`}>{price === 0 ? 'free' : `$${price}`}</span>
-                      <span className="w-9 text-right font-mono-tabular font-semibold">{city.total}</span>
+                      <span className="w-9 text-right font-mono-tabular font-semibold">{formatPoints(city.total)}</span>
                     </li>
                   ))}
                 </ul>
@@ -420,7 +421,7 @@ function DailyBoard({
                 <span className={`w-6 font-mono-tabular ${MUTED}`}>{i + 1}</span>
                 <span className="min-w-0 flex-1 truncate font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{row.displayName}</span>
                 {row.streak > 1 && <span className={`text-xs ${MUTED}`}>{row.streak} days</span>}
-                <span className="font-mono-tabular font-bold text-[#1F2922] dark:text-[#EAE3D2]">{row.score.toLocaleString('en-US')}</span>
+                <span className="font-mono-tabular font-bold text-[#1F2922] dark:text-[#EAE3D2]">{formatPoints(row.score)}</span>
               </li>
             ))}
           </ol>

@@ -5,6 +5,7 @@ import {
   createSeededRng, dailyMode, dailySeed, dailyStandings, getUtcDayKey, isLimitList, isOpenDay, maxLimit, playDaily, resolveSealedLot,
   DAILY_PICKS, type DailyState,
 } from '../src/engine/daily';
+import { formatPoints } from '../src/engine/auction';
 import { buildDailyShareText } from '../src/utils/share';
 
 const day = (n: number) => getUtcDayKey(new Date(Date.UTC(2026, 0, 1 + n)));
@@ -97,7 +98,7 @@ test('the share text shows the result without naming a lot', () => {
   const { state } = playThrough(day(1), averageBidder(day(1)));
   const text = buildDailyShareText(state, day(1), 'https://example.test');
   const mine = dailyStandings(state).find((s) => s.player.id === state.players[0].id)!;
-  assert.ok(text.includes(day(1)) && text.includes(`${mine.totalScore.toLocaleString('en-US')} / 1,500`), text);
+  assert.ok(text.includes(day(1)) && text.includes(`${formatPoints(mine.totalScore)} / 300`), text);
   assert.equal(text.match(/🟩|🟨|🟥/gu)?.length, DAILY_PICKS);
   for (const { city } of state.players.flatMap((p) => p.cities)) assert.ok(!text.includes(city.name), city.name);
 });

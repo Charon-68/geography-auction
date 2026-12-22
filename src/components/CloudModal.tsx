@@ -12,6 +12,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
+import { formatPoints } from '../engine/auction';
 import { useAuth } from '../contexts/AuthContext';
 import {
   loadMyMatches,
@@ -251,7 +252,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">
                       <span>{profile?.gamesPlayed ?? 0} games</span>
                       <span>{profile?.wins ?? 0} wins</span>
-                      <span>Best {(profile?.bestScore ?? 0).toLocaleString()}</span>
+                      <span>Best {formatPoints(profile?.bestScore ?? 0)}</span>
                       {dailyStreak > 0 && <span>Daily streak {dailyStreak}d</span>}
                     </div>
                   </div>
@@ -382,7 +383,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
                                 {entry.normalizedPct.toFixed(1)}%
                               </strong>{' '}
                               <span className="text-[#66614F] dark:text-[#8A96A3]">
-                                ({entry.score})
+                                ({formatPoints(entry.score)})
                               </span>
                             </td>
                             <td className="px-4 py-2.5 text-right text-[#434B3E] dark:text-[#B8B09E] truncate max-w-[120px]">
@@ -423,7 +424,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
                           </div>
                           <div className="text-right font-mono-tabular shrink-0">
                             <div className="font-bold text-sm text-[#1F2922] dark:text-[#EAE3D2]">
-                              {m.playerScore.toLocaleString()} / {m.maxScore.toLocaleString()}
+                              {formatPoints(m.playerScore)} / {formatPoints(m.maxScore)}
                             </div>
                             <div className="text-[#66614F] dark:text-[#8A96A3] truncate max-w-[110px]">
                               MVP: {m.mvpName}
@@ -447,7 +448,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
                           </div>
                           <div className="text-right font-mono-tabular shrink-0">
                             <div className="font-bold text-sm text-[#1F2922] dark:text-[#EAE3D2]">
-                              {m.playerScore.toLocaleString()} / {m.maxScore.toLocaleString()}
+                              {formatPoints(m.playerScore)} / {formatPoints(m.maxScore)}
                             </div>
                             <div className="text-[#66614F] dark:text-[#8A96A3] truncate max-w-[110px]">
                               MVP: {m.mvpName}
@@ -488,7 +489,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
                         </div>
                         <div className="text-right font-mono-tabular shrink-0">
                           <div className="font-bold text-sm text-[#1F2922] dark:text-[#EAE3D2]">
-                            {rec.championScore.toLocaleString()}
+                            {formatPoints(rec.championScore)}
                           </div>
                           <div className="text-[#66614F] dark:text-[#8A96A3] truncate max-w-[110px]">
                             MVP: {rec.mvpName}

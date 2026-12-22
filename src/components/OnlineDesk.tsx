@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { toPoints } from '../engine/auction';
 import type { FieldNote } from '../engine/hidden';
 import { FACTORS, type Player } from '../types/game';
 import { STAMPS, type StampEvent, type StampKind } from '../types/multiplayer';
@@ -83,7 +84,7 @@ export function FieldNoteCard({ note }: { note: FieldNote }) {
     <p className="atlas-plate-soft flex flex-wrap items-baseline justify-between gap-x-4 rounded-lg px-4 py-2.5 text-sm text-[#434B3E] dark:text-[#B8B09E]">
       <span>
         <strong className="text-[#1F2922] dark:text-[#EAE3D2]">Your field note.</strong> {factor.label}:{' '}
-        <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">{note.score}/50</strong>
+        <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">{toPoints(note.score)}/10</strong>
       </span>
       <span className="text-xs text-[#66614F] dark:text-[#8A96A3]">Only you see this</span>
     </p>

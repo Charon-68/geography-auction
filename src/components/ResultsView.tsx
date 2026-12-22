@@ -24,7 +24,7 @@ import type { AuctionGameState, CityValuation } from '../types/game';
 import type { SignedMatchReceipt } from '../types/multiplayer';
 import type { CloudSyncStatus } from '../services/cloudSync';
 import { FACTORS } from '../types/game';
-import { computeGameAnalytics } from '../engine/auction';
+import { computeGameAnalytics, formatPoints, toPoints } from '../engine/auction';
 import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
 import { WorldAtlasMap } from './WorldAtlasMap';
@@ -148,9 +148,9 @@ export function ResultsView({
     () =>
       analytics.standings.map((s) => ({
         name: s.player.name,
-        score: s.totalScore,
+        score: toPoints(s.totalScore),
         spent: s.totalSpent,
-        avg: s.averageScore,
+        avg: toPoints(s.averageScore),
         color: s.player.color,
       })),
     [analytics.standings]
@@ -160,7 +160,7 @@ export function ResultsView({
     return COMMISSIONS[state.commission].factors.map((f) => {
       const point: Record<string, string | number> = { factor: f.shortLabel };
       analytics.standings.forEach((s) => {
-        point[s.player.id] = s.factorAverages[f.index];
+        point[s.player.id] = toPoints(s.factorAverages[f.index]);
       });
       return point;
     });
@@ -174,7 +174,7 @@ export function ResultsView({
         ownerName: v.ownerName,
         ownerColor: v.ownerColor,
         price: v.price,
-        score: v.city.total,
+        score: toPoints(v.city.total),
         fairValue: v.fairValue,
         valueGap: v.valueGap,
         isFree: v.isFreeAutoAward,
@@ -242,13 +242,13 @@ export function ResultsView({
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-[#434B3E] dark:text-[#B8B09E]">
             <span className="font-mono-tabular">
               <strong className="text-xl text-[#1F2922] dark:text-[#EAE3D2]">
-                {champion?.totalScore.toLocaleString()}
+                {champion && formatPoints(champion.totalScore)}
               </strong>{' '}
-              / {maxPossibleScore.toLocaleString()} pts
+              / {formatPoints(maxPossibleScore)} pts
             </span>
             <span aria-hidden="true" className="text-[#A69577] dark:text-[#566473]">·</span>
             <span className="font-mono-tabular">
-              Avg {champion?.averageScore} / {unitSingular.toLowerCase()}
+              Avg {champion && formatPoints(champion.averageScore)} / {unitSingular.toLowerCase()}
             </span>
             <span aria-hidden="true" className="text-[#A69577] dark:text-[#566473]">·</span>
             <span className="font-mono-tabular">${champion?.totalSpent} spent</span>
@@ -386,10 +386,10 @@ export function ResultsView({
                   </div>
                 </td>
                 <td className="px-5 py-3.5 text-right font-mono-tabular font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-                  {s.totalScore.toLocaleString()}
+                  {formatPoints(s.totalScore)}
                 </td>
                 <td className="px-5 py-3.5 text-right font-mono-tabular text-[#434B3E] dark:text-[#B8B09E]">
-                  {s.averageScore}
+                  {formatPoints(s.averageScore)}
                 </td>
                 <td className="px-5 py-3.5 text-right font-mono-tabular text-[#434B3E] dark:text-[#B8B09E]">
                   ${s.totalSpent}
@@ -398,7 +398,7 @@ export function ResultsView({
                   ${s.unspent}
                 </td>
                 <td className="px-5 py-3.5 text-right font-mono-tabular font-semibold text-[#2E5A3E] dark:text-[#52A875]">
-                  {s.efficiency}
+                  {formatPoints(s.efficiency)}
                 </td>
                 <td className="px-5 py-3.5 text-xs text-[#434B3E] dark:text-[#B8B09E]">
                   {s.bestCity ? (
@@ -409,7 +409,7 @@ export function ResultsView({
                         className="h-3 w-4 rounded-[1px] border border-[#1F2922]/20 dark:border-white/20"
                       />
                       <span className="font-medium text-[#1F2922] dark:text-[#EAE3D2]">
-                        {s.bestCity.city.name} ({s.bestCity.city.total})
+                        {s.bestCity.city.name} ({formatPoints(s.bestCity.city.total)})
                       </span>
                     </span>
                   ) : (
@@ -450,7 +450,7 @@ export function ResultsView({
               </div>
               <div className="font-mono-tabular text-right">
                 <span className="text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-                  {analytics.mvpCity.city.total}
+                  {formatPoints(analytics.mvpCity.city.total)}
                 </span>{' '}
                 <span className={`text-sm font-semibold ${accentTextClass}`}>
                   (${analytics.mvpCity.fairValue})
@@ -498,7 +498,7 @@ export function ResultsView({
             metric={analytics.mostExpensive ? `$${analytics.mostExpensive.price}` : '—'}
             subtext={
               analytics.mostExpensive
-                ? `${analytics.mostExpensive.ownerName} · ${analytics.mostExpensive.city.total} ($${analytics.mostExpensive.fairValue})`
+                ? `${analytics.mostExpensive.ownerName} · ${formatPoints(analytics.mostExpensive.city.total)} ($${analytics.mostExpensive.fairValue})`
                 : ''
             }
           />
@@ -522,7 +522,7 @@ export function ResultsView({
                   tickLine={false}
                 />
                 <YAxis
-                  domain={[0, maxPossibleScore]}
+                  domain={[0, toPoints(maxPossibleScore)]}
                   tick={{ fill: chartTheme.tickMuted, fontSize: 11 }}
                   axisLine={false}
                   tickLine={false}
@@ -586,7 +586,7 @@ export function ResultsView({
                 <PolarAngleAxis dataKey="factor" tick={{ fill: chartTheme.tick, fontSize: 11 }} />
                 <PolarRadiusAxis
                   angle={90}
-                  domain={[0, 50]}
+                  domain={[0, 10]}
                   tick={{ fill: chartTheme.tickMuted, fontSize: 10 }}
                   axisLine={false}
                 />
@@ -627,7 +627,7 @@ export function ResultsView({
             </h2>
           </div>
           <div className="text-xs font-mono-tabular font-semibold text-[#434B3E] dark:text-[#B8B09E]">
-            Avg {analytics.poolAvgScore} · Total ${analytics.totalMoneySpent.toLocaleString()}
+            Avg {formatPoints(analytics.poolAvgScore)} · Total ${analytics.totalMoneySpent.toLocaleString()}
           </div>
         </div>
         <div className="h-[300px] w-full">
@@ -648,8 +648,8 @@ export function ResultsView({
                 dataKey="score"
                 name="Score"
                 domain={[
-                  Math.max(100, Math.floor(analytics.poolMinScore / 20) * 20 - 20),
-                  Math.min(500, Math.ceil(analytics.poolMaxScore / 20) * 20 + 20),
+                  Math.max(20, Math.floor(toPoints(analytics.poolMinScore) / 5) * 5 - 5),
+                  Math.min(100, Math.ceil(toPoints(analytics.poolMaxScore) / 5) * 5 + 5),
                 ]}
                 tick={{ fill: chartTheme.tick, fontSize: 11 }}
                 axisLine={false}
@@ -657,7 +657,7 @@ export function ResultsView({
               />
               <ZAxis range={[105, 105]} />
               <ReferenceLine
-                y={analytics.poolAvgScore}
+                y={toPoints(analytics.poolAvgScore)}
                 stroke={chartTheme.refLine}
                 strokeDasharray="4 4"
                 strokeOpacity={0.7}
@@ -684,7 +684,7 @@ export function ResultsView({
                       <div className="mt-2 space-y-1 font-mono-tabular">
                         <div className="flex justify-between gap-5">
                           <span className="text-[#66614F] dark:text-[#8A96A3]">Score:</span>
-                          <span className="font-bold text-[#1F2922] dark:text-[#EAE3D2]">{d.score} / 500</span>
+                          <span className="font-bold text-[#1F2922] dark:text-[#EAE3D2]">{d.score} / 100</span>
                         </div>
                         <div className="flex justify-between gap-5">
                           <span className="text-[#66614F] dark:text-[#8A96A3]">Paid:</span>
@@ -825,7 +825,7 @@ export function ResultsView({
                           #{item.lotNumber}
                         </td>
                         <td className="px-5 py-3.5 text-right font-mono-tabular whitespace-nowrap">
-                          <span className="font-bold text-[#1F2922] dark:text-[#EAE3D2]">{item.city.total}</span>
+                          <span className="font-bold text-[#1F2922] dark:text-[#EAE3D2]">{formatPoints(item.city.total)}</span>
                           <span className={`ml-1.5 text-xs font-semibold ${accentTextClass}`}>
                             (${item.fairValue})
                           </span>
@@ -858,7 +858,7 @@ export function ResultsView({
                                   <div key={f.key} className={COMMISSIONS[state.commission].factors.includes(f) ? '' : 'opacity-60'}>
                                     <div className="flex items-center justify-between text-xs mb-1">
                                       <span className="text-[#434B3E] dark:text-[#B8B09E] truncate pr-2">{f.shortLabel}</span>
-                                      <span className="font-mono-tabular font-bold text-[#1F2922] dark:text-[#EAE3D2]">{val}</span>
+                                      <span className="font-mono-tabular font-bold text-[#1F2922] dark:text-[#EAE3D2]">{formatPoints(val)}</span>
                                     </div>
                                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#D7C9AC] dark:bg-[#222F3D]">
                                       <div
@@ -889,7 +889,7 @@ export function ResultsView({
             <table className="w-full min-w-[680px] text-left text-sm">
               <thead className="atlas-rule-b bg-[#EFE5CE]/60 dark:bg-[#0B1117]/65 text-xs font-semibold text-[#434B3E] dark:text-[#B8B09E]">
                 <tr>
-                  <th className="px-5 py-3.5">Factor (max {maxFactorScore} / team)</th>
+                  <th className="px-5 py-3.5">Factor (max {formatPoints(maxFactorScore)} / team)</th>
                   {analytics.standings.map((s) => (
                     <th key={s.player.id} className="px-5 py-3.5 text-right">
                       <span className="inline-flex items-center gap-2">
@@ -925,9 +925,9 @@ export function ResultsView({
                         return (
                           <td key={s.player.id} className="px-5 py-3.5 text-right font-mono-tabular">
                             <span className={isLeader ? `font-bold ${accentTextClass}` : 'text-[#434B3E] dark:text-[#B8B09E]'}>
-                              {val}
+                              {formatPoints(val)}
                             </span>
-                            <span className="ml-1.5 text-[11px] text-[#66614F] dark:text-[#8A96A3]">({avg})</span>
+                            <span className="ml-1.5 text-[11px] text-[#66614F] dark:text-[#8A96A3]">({formatPoints(avg)})</span>
                           </td>
                         );
                       })}
@@ -969,9 +969,9 @@ export function ResultsView({
                     </div>
                     <div className="text-right font-mono-tabular shrink-0">
                       <div className={`text-base font-bold ${accentTextClass}`}>
-                        {item.city.total}
+                        {formatPoints(item.city.total)}
                       </div>
-                      <div className="text-[11px] text-[#66614F] dark:text-[#8A96A3]">/ 500</div>
+                      <div className="text-[11px] text-[#66614F] dark:text-[#8A96A3]">/ 100</div>
                     </div>
                   </div>
                 ))}
@@ -1016,7 +1016,7 @@ export function ResultsView({
                 </div>
                 <div className="text-right font-mono-tabular shrink-0">
                   <div className="font-bold text-sm text-[#1F2922] dark:text-[#EAE3D2]">
-                    {rec.championScore.toLocaleString()}
+                    {formatPoints(rec.championScore)}
                   </div>
                   <div className="text-[10px] text-[#66614F] dark:text-[#8A96A3] truncate max-w-[90px]">
                     {rec.mvpName}
