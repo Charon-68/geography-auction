@@ -115,6 +115,25 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
 
               <section className="pt-5 atlas-rule-t">
                 <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-2.5">
+                  Hidden Information (online)
+                </h3>
+                <p>The host can switch on either or both in the room settings.</p>
+                <ul className="mt-2.5 space-y-1">
+                  <li>
+                    <strong className="text-[#1F2922] dark:text-[#EAE3D2]">Sealed lots:</strong> one lot in six has no
+                    turns. Everyone names a secret maximum within 10 seconds. The highest wins and pays $10 more than the
+                    next one, never more than its own. The first envelope in wins a tie.
+                  </li>
+                  <li>
+                    <strong className="text-[#1F2922] dark:text-[#EAE3D2]">Field notes:</strong> each player privately
+                    sees one factor score per lot. Classic commission only, because elsewhere one factor gives most of
+                    the score away.
+                  </li>
+                </ul>
+              </section>
+
+              <section className="pt-5 atlas-rule-t">
+                <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-2.5">
                   Daily Meridian
                 </h3>
                 <p>

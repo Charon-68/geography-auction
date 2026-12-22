@@ -17,7 +17,8 @@ import {
   revealOrder,
 } from './src/engine/auction';
 import { isCommissionId } from './src/engine/commissions';
-import { dailyMode, dailySeed, dailyStandings, isLimitList, isOpenDay, playDaily } from './src/engine/daily';
+import { dailyMode, dailySeed, dailyStandings, isLimitList, isOpenDay, playDaily, resolveSealedLot } from './src/engine/daily';
+import { dealFieldNotes, SEALED_EVERY, type FieldNote } from './src/engine/hidden';
 import {
   CITIES_PER_PLAYER,
   MIN_BID,
@@ -88,7 +89,9 @@ interface RoomRecord {
   soundSeq: number;
   lastSoundEvent: SyncedSoundEvent | null;
   upcomingTeaserNames: string[];
-  bidLimits: Map<string, number>; // this lot only
+  bidLimits: Map<string, number>; // this lot only, in the order they arrived
+  fieldNotes: Map<string, FieldNote>; // this lot only
+  sealedLot: number; // the sealed lot in the current block of SEALED_EVERY
   lastStamp: StampEvent | null;
   timers: Set<NodeJS.Timeout>;
   phaseToken: number;
@@ -312,7 +315,10 @@ function sanitizeSettings(
   const minBudget = Math.max(50, citiesPerPlayer * MIN_BID);
   const startingBudget = Math.max(minBudget, Math.min(50_000, rawBudget));
   const commission = isCommissionId(patch.commission) ? patch.commission : current.commission;
-  return { mode, commission, startingBudget, citiesPerPlayer };
+  const sealedLots = typeof patch.sealedLots === 'boolean' ? patch.sealedLots : current.sealedLots;
+  const fieldNotes =
+    commission === 'classic' && (typeof patch.fieldNotes === 'boolean' ? patch.fieldNotes : current.fieldNotes);
+  return { mode, commission, startingBudget, citiesPerPlayer, sealedLots, fieldNotes };
 }
 
 function generateRoomCode(): string {
@@ -424,6 +430,14 @@ function buildSanitizedGameState(room: RoomRecord): AuctionGameState | null {
   };
 }
 
+/** What only this player may see. Everything else in a snapshot reaches the whole room. */
+function privateView(room: RoomRecord, viewerId: string): Pick<RoomSnapshot, 'myLimit' | 'myNote'> {
+  return {
+    myLimit: room.bidLimits.get(viewerId) ?? null,
+    myNote: room.gameState?.currentCity ? room.fieldNotes.get(viewerId) ?? null : null,
+  };
+}
+
 function buildSnapshot(room: RoomRecord, viewerId: string): RoomSnapshot {
   const members: RoomMember[] = room.members
     .slice()
@@ -484,7 +498,7 @@ function buildSnapshot(room: RoomRecord, viewerId: string): RoomSnapshot {
     turnDurationMs: TURN_DURATION_MS,
     matchReceipt: room.gameState?.phase === 'RESULTS' ? room.currentMatchReceipt : null,
     stamp: room.lastStamp,
-    myLimit: room.bidLimits.get(viewerId) ?? null,
+    ...privateView(room, viewerId),
     serverTime: Date.now(),
   };
 }
@@ -507,7 +521,7 @@ function broadcastRoom(room: RoomRecord, soundCue?: SoundCuePayload): void {
   const shared = buildSnapshot(room, '');
   const messageFor = (viewerId: string): ServerMessage => ({
     type: 'room:state',
-    snapshot: { ...shared, myLimit: room.bidLimits.get(viewerId) ?? null },
+    snapshot: { ...shared, ...privateView(room, viewerId) },
   });
   for (const member of room.members) {
     if (member.connected && member.socket) {
@@ -646,30 +660,7 @@ function performPassServer(room: RoomRecord, passerId: string): void {
     prev.citiesPerPlayer
   );
   if (!nextActive) {
-    room.bidLimits.clear();
-    room.gameState = {
-      ...prev,
-      phase: 'UNSOLD_BANNER',
-      passedPlayerIds: nextPassed,
-      bidHistory: nextHistory,
-      lotUndoStack: [],
-      lastUnsold: prev.currentCity,
-      lastSold: null,
-      unsoldHistory: [
-        ...prev.unsoldHistory,
-        {
-          city: prev.currentCity,
-          lotNumber: prev.lotNumber,
-          isReplacement: prev.isReplacementLot,
-        },
-      ],
-    };
-    clearRoomTimers(room);
-    broadcastRoom(room, { type: 'unsold' });
-    scheduleRoomTimer(room, 2500, () => {
-      if (!room.gameState || room.gameState.phase !== 'UNSOLD_BANNER') return;
-      advanceAfterResolutionServer(room, true);
-    });
+    closeLotAsUnsoldServer(room, nextPassed, nextHistory);
     return;
   }
 
@@ -684,11 +675,89 @@ function performPassServer(room: RoomRecord, passerId: string): void {
   broadcastRoom(room, { type: 'pass' });
 }
 
+function closeLotAsUnsoldServer(
+  room: RoomRecord,
+  passedPlayerIds: string[],
+  bidHistory: AuctionGameState['bidHistory']
+): void {
+  const prev = room.gameState;
+  if (!prev || !prev.currentCity) return;
+  room.bidLimits.clear();
+  room.gameState = {
+    ...prev,
+    phase: 'UNSOLD_BANNER',
+    passedPlayerIds,
+    bidHistory,
+    lotUndoStack: [],
+    lastUnsold: prev.currentCity,
+    lastSold: null,
+    unsoldHistory: [
+      ...prev.unsoldHistory,
+      {
+        city: prev.currentCity,
+        lotNumber: prev.lotNumber,
+        isReplacement: prev.isReplacementLot,
+      },
+    ],
+  };
+  clearRoomTimers(room);
+  broadcastRoom(room, { type: 'unsold' });
+  scheduleRoomTimer(room, 2500, () => {
+    if (!room.gameState || room.gameState.phase !== 'UNSOLD_BANNER') return;
+    advanceAfterResolutionServer(room, true);
+  });
+}
+
+/** Sets up a newly drawn lot: whether it is sealed, and what each player privately knows about it. */
+function prepareLot(room: RoomRecord): void {
+  const gs = room.gameState;
+  if (!gs || !gs.currentCity) return;
+  if ((gs.lotNumber - 1) % SEALED_EVERY === 0) room.sealedLot = gs.lotNumber + crypto.randomInt(SEALED_EVERY);
+  const isSealedLot = room.settings.sealedLots && gs.lotNumber === room.sealedLot;
+  room.gameState = { ...gs, isSealedLot, activePlayerId: isSealedLot ? '' : gs.activePlayerId };
+  room.fieldNotes = room.settings.fieldNotes
+    ? dealFieldNotes(gs.currentCity, getEligiblePlayers(gs.players, gs.citiesPerPlayer).map((p) => p.id))
+    : new Map();
+}
+
+/** Settles a sealed lot. Losing offers are shown; the winner's own maximum is not. */
+function openEnvelopes(room: RoomRecord): void {
+  const gs = room.gameState;
+  if (!gs || gs.phase !== 'BIDDING' || !gs.isSealedLot) return;
+  const sale = resolveSealedLot([...room.bidLimits].map(([playerId, limit]) => ({ playerId, limit })));
+  const entry = (p: Player, amount: number): AuctionGameState['bidHistory'][number] => ({
+    playerId: p.id,
+    playerName: p.name,
+    amount,
+    type: amount > 0 ? 'bid' : 'pass',
+  });
+  const open = getEligiblePlayers(gs.players, gs.citiesPerPlayer);
+  const winner = open.find((p) => p.id === sale?.winnerId);
+  const history = open
+    .filter((p) => p !== winner)
+    .map((p) => entry(p, room.bidLimits.get(p.id) ?? 0))
+    .sort((a, b) => a.amount - b.amount);
+  if (sale && winner) {
+    closeLotAsSoldServer(room, winner.id, sale.price, [...history, entry(winner, sale.price)]);
+  } else {
+    closeLotAsUnsoldServer(room, open.map((p) => p.id), history);
+  }
+}
+
 function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_MS): void {
   clearRoomTimers(room);
   const gs = room.gameState;
-  if (!gs || gs.phase !== 'BIDDING' || !gs.activePlayerId) {
+  if (!gs || gs.phase !== 'BIDDING' || !(gs.activePlayerId || gs.isSealedLot)) {
     room.turnDeadlineAt = null;
+    return;
+  }
+  if (gs.isSealedLot) {
+    room.turnDeadlineAt = deadline;
+    const msLeft = Math.max(0, deadline - Date.now());
+    const waiting = getEligiblePlayers(gs.players, gs.citiesPerPlayer).some(
+      (p) => p.balance >= MIN_BID && !room.bidLimits.has(p.id)
+    );
+    scheduleRoomTimer(room, waiting ? msLeft : Math.min(LIMIT_BID_DELAY_MS, msLeft), () => openEnvelopes(room));
     return;
   }
   const activeIdAtStart = gs.activePlayerId;
@@ -940,6 +1009,7 @@ function advanceAfterResolutionServer(room: RoomRecord, wasUnsold: boolean): voi
     phase: 'REVEALING',
   };
   room.autoAwardSync = null;
+  prepareLot(room);
   refreshTeasers(room);
   broadcastRoom(room, { type: 'reveal' });
   startRevealingPhaseTimer(room);
@@ -1220,6 +1290,7 @@ function startNewMatchInRoom(room: RoomRecord, shuffleOrder: boolean): void {
   room.autoAwardSync = null;
   room.revealSync = null;
   room.currentMatchReceipt = null;
+  prepareLot(room);
   refreshTeasers(room);
   broadcastRoom(room, { type: 'reveal' });
   startRevealingPhaseTimer(room);
@@ -1329,6 +1400,8 @@ function createRoomRecord(
       commission: 'classic',
       startingBudget: STARTING_BUDGET,
       citiesPerPlayer: CITIES_PER_PLAYER,
+      sealedLots: false,
+      fieldNotes: false,
     },
     rawSettings
   );
@@ -1363,6 +1436,8 @@ function createRoomRecord(
     lastSoundEvent: null,
     upcomingTeaserNames: [],
     bidLimits: new Map(),
+    fieldNotes: new Map(),
+    sealedLot: 0,
     lastStamp: null,
     timers: new Set(),
     phaseToken: 0,
@@ -1801,10 +1876,11 @@ function executeRoomCommand(
         onError('INVALID_LIMIT', `Set a limit in steps of $${MIN_INCREMENT}, up to $${player.balance}.`);
         return;
       } else {
+        room.bidLimits.delete(caller.id); // a changed limit goes to the back, which settles ties on a sealed lot
         room.bidLimits.set(caller.id, limit);
       }
       // Keep the current deadline, so toggling a limit cannot buy more time.
-      if (gs.phase === 'BIDDING' && gs.activePlayerId === caller.id) {
+      if (gs.phase === 'BIDDING' && (gs.isSealedLot || gs.activePlayerId === caller.id)) {
         startTurnTimer(room, room.turnDeadlineAt ?? undefined);
       }
       // Not broadcast: other players must not learn that a limit was set. HTTP callers get it in the response.

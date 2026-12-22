@@ -119,6 +119,8 @@ export interface AuctionGameState {
   totalTargetLots: number;
   soldCount: number;
   isReplacementLot: boolean;
+  /** Online only: everyone sends one secret maximum, so `activePlayerId` is empty. */
+  isSealedLot?: boolean;
   // Turn tracking
   openingPlayerId: string;
   activePlayerId: string;

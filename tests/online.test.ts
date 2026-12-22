@@ -6,6 +6,8 @@ import { after, before, test } from 'node:test';
 import { PROJECT_ID, signInTestUser } from './emulator';
 import { revealOrder } from '../src/engine/auction';
 import { dailyMode, dailySeed, dailyStandings, getUtcDayKey, playDaily } from '../src/engine/daily';
+import { CITIES } from '../src/data/cities';
+import { FACTORS } from '../src/types/game';
 import type { RoomSettings, RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
 
 const PORT = 3987;
@@ -273,10 +275,10 @@ test('the daily streak grows from yesterday\'s stored entry', async () => {
 type Seat = { playerId: string; sessionToken: string };
 
 /** A guest room on its first lot, still in REVEALING, so limits can be set before the clock starts. */
-async function startRoom() {
+async function startRoom(options: Partial<RoomSettings> = {}) {
   const created = await call('/api/rooms/create', {
     playerName: 'Host',
-    settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100 },
+    settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100, ...options },
   });
   const roomCode: string = created.data.roomCode;
   const joined = await call('/api/rooms/join', { roomCode, playerName: 'Guest' });
@@ -287,7 +289,7 @@ async function startRoom() {
     (await call(`/api/rooms/${roomCode}/state`, undefined, { ...bearer(seat.sessionToken), 'X-Player-Id': seat.playerId })).data
       .snapshot;
   const until = async (phase: string): Promise<RoomSnapshot> => {
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 120; i++) {
       const snap = await view(host);
       if (snap.gameState?.phase === phase) return snap;
       await new Promise((r) => setTimeout(r, 100));
@@ -323,6 +325,86 @@ test('bid limits bid for the player, stay private and end with the lot', async (
   await send(host, { type: 'auction:setLimit', limit: 0 });
   await send(guest, { type: 'auction:setLimit', limit: 0 });
   await until('UNSOLD_BANNER');
+});
+
+/** Passes every open lot until a sealed one is up for bids. */
+async function playToSealedLot({ host, guest, send, view }: Awaited<ReturnType<typeof startRoom>>) {
+  for (let step = 0; step < 80; step++) {
+    await new Promise((r) => setTimeout(r, 50)); // stay under the per-IP rate limit
+    const gs = (await view(host)).gameState!;
+    if (gs.phase === 'REVEALING') await send(host, { type: 'auction:revealComplete' });
+    else if (gs.phase !== 'BIDDING') await send(host, { type: 'auction:nextLot' });
+    else if (gs.isSealedLot) return gs;
+    else await send(gs.activePlayerId === host.playerId ? host : guest, { type: 'auction:pass' });
+  }
+  throw new Error('no sealed lot');
+}
+
+test('sealed lots take one secret envelope each, once in every six lots', async () => {
+  const room = await startRoom({ sealedLots: true });
+  const { host, guest, send, view, until } = room;
+  const nextSealed = () => playToSealedLot(room);
+
+  const first = await nextSealed();
+  assert.ok(first.lotNumber <= 6, `lot ${first.lotNumber}`);
+  assert.equal(first.activePlayerId, '', 'nobody is on the clock');
+  const { turnDeadlineAt } = await view(host);
+  for (const seat of [host, guest]) {
+    assert.equal((await send(seat, { type: 'auction:bid', amount: 10 })).data.code, 'NOT_YOUR_TURN');
+    assert.equal((await send(seat, { type: 'auction:pass' })).data.code, 'NOT_YOUR_TURN');
+  }
+  await send(host, { type: 'auction:setLimit', limit: 40 });
+  await send(host, { type: 'auction:setLimit', limit: null });
+  await send(host, { type: 'auction:setLimit', limit: 60 });
+  await send(host, { type: 'auction:setLimit', limit: 50 });
+  const other = await view(guest);
+  assert.equal(other.myLimit, null);
+  assert.equal(other.turnDeadlineAt, turnDeadlineAt, 'an envelope never moves the clock');
+  await send(guest, { type: 'auction:setLimit', limit: 60 });
+  await send(host, { type: 'auction:setLimit', limit: 60 }); // a changed envelope goes to the back
+  const tie = (await until('SOLD_BANNER')).gameState!;
+  assert.ok(Date.now() < turnDeadlineAt!, 'closes as soon as every envelope is in');
+  assert.deepEqual([tie.lastSold!.playerId, tie.lastSold!.price], [guest.playerId, 60], 'the first $60 wins the tie');
+  assert.deepEqual(tie.bidHistory.map((b) => [b.playerId, b.amount]), [[host.playerId, 60], [guest.playerId, 60]]);
+
+  const second = await nextSealed();
+  assert.ok(second.lotNumber > 6 && second.lotNumber <= 12, `lot ${second.lotNumber}`);
+  await send(host, { type: 'auction:setLimit', limit: 90 });
+  const sold = await until('SOLD_BANNER'); // the guest never answers, so this waits out the clock
+  assert.deepEqual([sold.gameState!.lastSold!.playerId, sold.gameState!.lastSold!.price], [host.playerId, 10]);
+  assert.deepEqual(sold.gameState!.bidHistory.map((b) => [b.type, b.amount]), [['pass', 0], ['bid', 10]], "the winner's real maximum stays private");
+});
+
+test('a sealed lot nobody wants goes unsold', async () => {
+  const room = await startRoom({ sealedLots: true });
+  const { host, guest, send, until } = room;
+  const { lotNumber } = await playToSealedLot(room);
+  for (const seat of [host, guest]) await send(seat, { type: 'auction:setLimit', limit: 0 });
+  const gs = (await until('UNSOLD_BANNER')).gameState!;
+  assert.equal(gs.unsoldHistory.at(-1)!.lotNumber, lotNumber);
+});
+
+test('field notes are true, private and only for Classic', async () => {
+  const { host, guest, send, view } = await startRoom({ fieldNotes: true });
+  const [mine, theirs] = [await view(host), await view(guest)];
+  const lot = CITIES.find((c) => c.id === mine.gameState!.currentCity!.id)!;
+  for (const { myNote } of [mine, theirs]) {
+    assert.equal(myNote!.score, lot.scores[FACTORS.find((f) => f.key === myNote!.factor)!.index]);
+  }
+  assert.notEqual(mine.myNote!.factor, theirs.myNote!.factor);
+  const { myNote: _mine, serverTime: _now, ...rest } = mine;
+  const { myNote: _theirs, serverTime: _then, ...guestRest } = theirs;
+  assert.deepEqual(rest, guestRest, 'nothing else in the snapshot hints at a note');
+  assert.equal(mine.gameState!.currentCity!.total, 0);
+
+  await send(host, { type: 'room:backToLobby' });
+  const set = async (settings: object) => (await send(host, { type: 'room:updateSettings', settings })).data.snapshot.settings;
+  assert.equal((await set({ fieldNotes: 'no', sealedLots: 1 })).fieldNotes, true, 'only true and false count');
+  assert.equal((await set({})).sealedLots, false);
+  assert.equal((await set({ commission: 'heritage' })).fieldNotes, false);
+  assert.equal((await set({ fieldNotes: true })).fieldNotes, false);
+  await send(host, { type: 'room:start' });
+  assert.equal((await view(host)).myNote, null);
 });
 
 test('a limit never extends the clock, and a manual move or leaving clears it', async () => {

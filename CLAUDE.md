@@ -19,7 +19,8 @@ Use npm (`package-lock.json` is the only lockfile). Node 22.9 or newer.
 ## How it fits together
 - `src/engine/auction.ts` holds the rules, shared by Pass & Play (in `App.tsx`) and the server. A commission (`src/engine/commissions.ts`) rescores the pool before the deck is dealt, so everything after reads `city.total`.
 - Online: the client posts commands to `/api/rooms/action` and gets snapshots over SSE, with polling as fallback (`src/hooks/useMultiplayerRoom.ts`). `/ws` exists but the client does not use it.
-- Everything in a room snapshot reaches every player, except `myLimit`, which `broadcastRoom` fills in per viewer. Hide unrevealed data in `buildSnapshot` / `buildSanitizedGameState`.
+- Everything in a room snapshot reaches every player, except what `privateView` adds per viewer (`myLimit`, `myNote`). Hide unrevealed data in `buildSnapshot` / `buildSanitizedGameState`.
+- A sealed lot is `BIDDING` with `isSealedLot` set and an empty `activePlayerId`; players answer with `auction:setLimit`. Ties go to the first limit in, so `bidLimits` insertion order matters.
 - At RESULTS the server signs one receipt. `/api/matches/submit` checks the ID token, signature, expiry and seat owner, then writes four documents in one transaction (`server/firebaseAdmin.ts`), so a replay returns 409. Only Classic matches write the leaderboard one.
 - Daily Meridian (`src/engine/daily.ts`) is a pure replay of a seed plus the player's limits. The browser plays it alone; `/api/daily/submit` takes the limits, replays them and stores the score, so never trust a score from the client.
 - Clients never read or write `/leaderboard` or `/dailyEntries` directly. Pass & Play matches go to `/matches` and `/users` under `firestore.rules`.

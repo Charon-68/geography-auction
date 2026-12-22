@@ -8,7 +8,8 @@ import { LocationPostcard } from './LocationPostcard';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { AtlasButton, BrassGavelIcon, CompassRoseIcon } from './AtlasControls';
 import { CommissionNote } from './Commission';
-import { BidLimit, StampBar } from './OnlineDesk';
+import type { FieldNote } from '../engine/hidden';
+import { BidLimit, FieldNoteCard, StampBar } from './OnlineDesk';
 import { fetchLocationPhoto } from '../utils/locationPhoto';
 import { audio } from '../utils/sound';
 
@@ -33,6 +34,7 @@ interface AuctionStageProps {
   serverTime?: number;
   myLimit?: number | null;
   onSetLimit?: (limit: number | null) => void;
+  myNote?: FieldNote | null;
   stamp?: StampEvent | null;
   onStamp?: (stamp: StampKind) => void;
   onRevealAutoPickSlot?: (slotIdx: number) => void;
@@ -94,6 +96,7 @@ export function AuctionStage({
   serverTime,
   myLimit = null,
   onSetLimit,
+  myNote = null,
   stamp = null,
   onStamp,
   onRevealAutoPickSlot,
@@ -201,7 +204,7 @@ export function AuctionStage({
   }, [onPass]);
 
   useEffect(() => {
-    if (state.phase !== 'BIDDING' || !state.activePlayerId) {
+    if (state.phase !== 'BIDDING' || !(state.activePlayerId || state.isSealedLot)) {
       localDeadlineRef.current = null;
       autoPassedTurnKeyRef.current = null;
       setRemainingMs(turnDurationMs);
@@ -236,7 +239,7 @@ export function AuctionStage({
     tick();
     const id = window.setInterval(tick, 60);
     return () => window.clearInterval(id);
-  }, [state.phase, state.activePlayerId, onlineMode, turnDeadlineAt, turnDurationMs, turnKey]);
+  }, [state.phase, state.activePlayerId, state.isSealedLot, onlineMode, turnDeadlineAt, turnDurationMs, turnKey]);
 
   const timerPct = Math.max(0, Math.min(100, (remainingMs / Math.max(turnDurationMs, 1)) * 100));
   const timerSeconds = Math.ceil(remainingMs / 1000);
@@ -606,6 +609,59 @@ export function AuctionStage({
   );
   const isBiddingWar = state.phase === 'BIDDING' && (bidCountOnLot >= 4 || isHighStakesBid);
 
+  // Shared by the active bidder's desk and the sealed desk
+  const turnClock = (
+    <div className="mt-3.5 flex items-center gap-2.5">
+      <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#1F2922]/12 dark:bg-white/12">
+        <div
+          className={`h-full rounded-full transition-[width,background-color] duration-75 ease-linear ${
+            timerTone === 'critical'
+              ? 'bg-[#B84A35] dark:bg-[#E56A54]'
+              : timerTone === 'warn'
+                ? 'bg-[#C6922C] dark:bg-[#E5B85B]'
+                : 'bg-[#2E5A3E] dark:bg-[#52A875]'
+          }`}
+          style={{ width: `${timerPct}%` }}
+        />
+      </div>
+      <span
+        className={`font-mono-tabular text-xs font-bold w-8 text-right shrink-0 ${
+          timerTone === 'critical'
+            ? 'text-[#B84A35] dark:text-[#E56A54]'
+            : timerTone === 'warn'
+              ? 'text-[#8B5A2B] dark:text-[#E5B85B]'
+              : 'text-[#1F2922] dark:text-[#EAE3D2]'
+        }`}
+        aria-live="off"
+      >
+        {timerSeconds}s
+      </span>
+    </div>
+  );
+
+  const lotMap = (
+    <WorldAtlasMap
+      compact
+      showOrnament={false}
+      highlightIsoCode={focalLot?.isoCode}
+      highlightCountryName={focalLot?.country}
+      players={state.players}
+      className="aspect-[2.05/1]"
+    />
+  );
+
+  const limitDesk =
+    me && onSetLimit && me.cities.length < state.citiesPerPlayer && me.balance >= minRequired && !passedSet.has(me.id) ? (
+      <BidLimit
+        key={state.lotNumber}
+        limit={myLimit}
+        minBid={minRequired}
+        balance={me.balance}
+        onSetLimit={onSetLimit}
+        sealed={state.isSealedLot}
+      />
+    ) : null;
+
   // Dynamic bidder-tinted background style using semantic plate token for both light and dark modes
   const bidderPanelStyle =
     state.phase === 'BIDDING' && activePlayer
@@ -850,6 +906,7 @@ export function AuctionStage({
             </AnimatePresence>
 
             <CommissionNote id={state.commission} />
+            {onlineMode && myNote && <FieldNoteCard note={myNote} />}
 
             {/* Clean Bid / Leader Ledger Strip */}
             <div className="atlas-plate rounded-xl px-5 py-4 flex items-center justify-between gap-4">
@@ -859,7 +916,9 @@ export function AuctionStage({
                     ? 'Hammer price'
                     : state.currentBid > 0
                       ? 'Highest bid'
-                      : 'Opening'}
+                      : state.isSealedLot
+                        ? 'Sealed, from'
+                        : 'Opening'}
                 </div>
                 <div className="font-mono-tabular text-3xl sm:text-4xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                   <RollingCurrency
@@ -912,9 +971,9 @@ export function AuctionStage({
             {state.phase === 'REVEALING' ? (
               <div className="flex h-full min-h-[280px] flex-col items-center justify-center text-center">
                 <p className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-                  {openingPlayer?.name}
+                  {state.isSealedLot ? 'Sealed lot' : openingPlayer?.name}
                 </p>
-                {(!onlineMode || isHost || openingPlayer?.id === myPlayerId) && (
+                {(!onlineMode || isHost || (!state.isSealedLot && openingPlayer?.id === myPlayerId)) && (
                   <AtlasButton variant="paper" size="sm" onClick={onRevealComplete} className="mt-5">
                     Open Bidding
                   </AtlasButton>
@@ -977,6 +1036,31 @@ export function AuctionStage({
                   )}
                 </div>
               </div>
+            ) : state.isSealedLot ? (
+              <div>
+                <div className="flex items-start justify-between gap-4">
+                  <h3 className="font-display-soft text-2xl sm:text-3xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
+                    Sealed lot
+                  </h3>
+                  {me && (
+                    <div className="shrink-0 text-right font-mono-tabular font-semibold">
+                      <div className="text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">${me.balance}</div>
+                      <div className="text-[11px] text-[#434B3E] dark:text-[#B8B09E]">
+                        {me.cities.length}/{state.citiesPerPlayer}
+                      </div>
+                    </div>
+                  )}
+                </div>
+                {turnClock}
+                {limitDesk ?? (
+                  <p className="mt-4 text-sm font-semibold text-[#434B3E] dark:text-[#B8B09E]">Waiting for the other envelopes…</p>
+                )}
+                <p className="mt-4 text-sm text-[#434B3E] dark:text-[#B8B09E]">
+                  Everyone names one secret maximum. The highest wins and pays $10 more than the next one, never more
+                  than its own. The first envelope in wins a tie.
+                </p>
+                <div className="mt-5">{lotMap}</div>
+              </div>
             ) : activePlayer ? (
               <>
               <form onSubmit={handleSubmitBid} className="flex flex-1 flex-col justify-between">
@@ -1029,33 +1113,7 @@ export function AuctionStage({
                       </div>
                     </div>
 
-                    {/* 10-Second Turn Countdown Bar */}
-                    <div className="mt-3.5 flex items-center gap-2.5">
-                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#1F2922]/12 dark:bg-white/12">
-                        <div
-                          className={`h-full rounded-full transition-[width,background-color] duration-75 ease-linear ${
-                            timerTone === 'critical'
-                              ? 'bg-[#B84A35] dark:bg-[#E56A54]'
-                              : timerTone === 'warn'
-                                ? 'bg-[#C6922C] dark:bg-[#E5B85B]'
-                                : 'bg-[#2E5A3E] dark:bg-[#52A875]'
-                          }`}
-                          style={{ width: `${timerPct}%` }}
-                        />
-                      </div>
-                      <span
-                        className={`font-mono-tabular text-xs font-bold w-8 text-right shrink-0 ${
-                          timerTone === 'critical'
-                            ? 'text-[#B84A35] dark:text-[#E56A54]'
-                            : timerTone === 'warn'
-                              ? 'text-[#8B5A2B] dark:text-[#E5B85B]'
-                              : 'text-[#1F2922] dark:text-[#EAE3D2]'
-                        }`}
-                        aria-live="off"
-                      >
-                        {timerSeconds}s
-                      </span>
-                    </div>
+                    {turnClock}
                   </div>
 
                   {/* One-Tap Instant Quick Raise Buttons */}
@@ -1163,14 +1221,7 @@ export function AuctionStage({
 
                   {/* Compact Live Inset World Map (the ONLY map during bidding) */}
                   <div className="mt-5">
-                    <WorldAtlasMap
-                      compact
-                      showOrnament={false}
-                      highlightIsoCode={focalLot?.isoCode}
-                      highlightCountryName={focalLot?.country}
-                      players={state.players}
-                      className="aspect-[2.05/1]"
-                    />
+                    {lotMap}
                   </div>
                 </div>
 
@@ -1250,15 +1301,7 @@ export function AuctionStage({
                   </div>
                 )}
               </form>
-              {me && onSetLimit && me.cities.length < state.citiesPerPlayer && me.balance >= minRequired && !passedSet.has(me.id) && (
-                <BidLimit
-                  key={state.lotNumber}
-                  limit={myLimit}
-                  minBid={minRequired}
-                  balance={me.balance}
-                  onSetLimit={onSetLimit}
-                />
-              )}
+              {limitDesk}
               </>
             ) : null}
           </aside>
@@ -1291,13 +1334,15 @@ export function AuctionStage({
 
             const statusText = isFull
               ? 'Complete'
-              : isActive
-                ? 'On the clock'
-                : isLeading
-                  ? 'Leading'
-                  : isPassed
-                    ? 'Passed'
-                    : 'Waiting';
+              : state.phase === 'BIDDING' && state.isSealedLot
+                ? 'Sealed bid'
+                : isActive
+                  ? 'On the clock'
+                  : isLeading
+                    ? 'Leading'
+                    : isPassed
+                      ? 'Passed'
+                      : 'Waiting';
 
             return (
               <div
