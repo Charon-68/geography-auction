@@ -17,6 +17,7 @@ import {
   revealOrder,
 } from './src/engine/auction';
 import { isCommissionId } from './src/engine/commissions';
+import { dailyMode, dailySeed, dailyStandings, isLimitList, isOpenDay, playDaily } from './src/engine/daily';
 import {
   CITIES_PER_PLAYER,
   MIN_BID,
@@ -1978,6 +1979,13 @@ function authenticateHttpMember(
   return { ok: true, room, member };
 }
 
+/** The name a player asked to be listed under, or their account's. */
+function submittedName(raw: unknown, accountName: string): string {
+  const cleaned =
+    typeof raw === 'string' ? raw.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+  return cleaned || accountName || 'Player';
+}
+
 async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
@@ -2013,6 +2021,7 @@ async function startServer(): Promise<void> {
   app.use('/api/receipts', rateLimitMiddleware(20));
   app.use('/api/matches', rateLimitMiddleware(20));
   app.use('/api/leaderboard', rateLimitMiddleware(30));
+  app.use('/api/daily', rateLimitMiddleware(30));
 
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -2132,10 +2141,6 @@ async function startServer(): Promise<void> {
     const playerScore = receipt.playerScores[playerId];
     const normalizedPct = Number(((playerScore / receipt.maxScore) * 100).toFixed(1));
     const won = playerScore === receipt.championScore;
-    const safeDisplayName =
-      typeof body.displayName === 'string' && body.displayName.trim()
-        ? body.displayName.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40)
-        : verifiedUser.displayName;
     const playedAt = new Date(receipt.issuedAt).toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
@@ -2149,7 +2154,7 @@ async function startServer(): Promise<void> {
         receiptId: receipt.receiptId,
         nonce: receipt.nonce,
         ownerUid: verifiedUser.uid,
-        displayName: safeDisplayName || 'Player',
+        displayName: submittedName(body.displayName, verifiedUser.displayName),
         mode: receipt.mode,
         commission: receipt.commission,
         championName: receipt.championName,
@@ -2212,6 +2217,64 @@ async function startServer(): Promise<void> {
         code: 'PERSISTENCE_UNAVAILABLE',
         message: 'Could not load leaderboard right now.',
       });
+    }
+  });
+
+  // The client sends its limits, never a score: the server replays the day to work it out.
+  app.post('/api/daily/submit', async (req, res) => {
+    const idToken = getBearerToken(req);
+    const verifiedUser = idToken ? await firebaseRuntime.verifyFirebaseIdToken(idToken, true) : null;
+    if (!verifiedUser) {
+      res.status(401).json({ ok: false, code: 'AUTH_REQUIRED', message: 'Sign in with Google to save your Daily result.' });
+      return;
+    }
+    const body = isPlainSafeObject(req.body) ? req.body : {};
+    const { dayKey, limits } = body;
+    if (!isOpenDay(dayKey)) {
+      res.status(400).json({ ok: false, code: 'DAY_CLOSED', message: 'That day has closed. Play today\u2019s match instead.' });
+      return;
+    }
+    const mode = dailyMode(dayKey);
+    const state = isLimitList(limits) ? playDaily(dailySeed(dayKey), mode, limits) : null;
+    // Every limit must have been used: extra ones mean this is not a match anyone could have played.
+    const finishedEarly = state && playDaily(dailySeed(dayKey), mode, (limits as number[]).slice(0, -1)).current === null;
+    if (!state || state.current || finishedEarly) {
+      res.status(400).json({ ok: false, code: 'INVALID_LIMITS', message: 'This Daily result is incomplete or invalid.' });
+      return;
+    }
+    const mine = dailyStandings(state).find((s) => s.player.id === state.players[0].id)!;
+    try {
+      const { entry, alreadyPlayed } = await firebaseRuntime.ledger.submitDaily({
+        dayKey,
+        ownerUid: verifiedUser.uid,
+        displayName: submittedName(body.displayName, verifiedUser.displayName),
+        mode,
+        score: mine.totalScore,
+        rank: mine.rank,
+      });
+      if (alreadyPlayed) {
+        res.status(409).json({ ok: false, code: 'DAILY_ALREADY_PLAYED', message: 'Your first result today stands.', entry });
+        return;
+      }
+      res.json({ ok: true, entry });
+    } catch (err) {
+      console.error('Daily persistence failed:', err instanceof Error ? err.message : 'unknown error');
+      res.status(503).json({ ok: false, code: 'PERSISTENCE_UNAVAILABLE', message: 'Could not save your result right now.' });
+    }
+  });
+
+  app.get('/api/daily/leaderboard', async (req, res) => {
+    // Only open days, so made-up dates cannot spend the free read quota.
+    if (!isOpenDay(req.query.day)) {
+      res.status(400).json({ ok: false, code: 'DAY_CLOSED', message: 'Only today\u2019s leaderboard is available.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      res.json({ ok: true, items: await firebaseRuntime.ledger.getDailyLeaderboard(req.query.day) });
+    } catch (err) {
+      console.error('Daily leaderboard read failed:', err instanceof Error ? err.message : 'unknown error');
+      res.status(503).json({ ok: false, code: 'PERSISTENCE_UNAVAILABLE', message: 'Could not load the leaderboard right now.' });
     }
   });
 

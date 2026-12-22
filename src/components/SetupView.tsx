@@ -4,14 +4,17 @@ import { ArrowRight, Minus, Plus, Shuffle } from 'lucide-react';
 import { CITY_STATS } from '../data/cities';
 import { COUNTRY_STATS } from '../data/countries';
 import { COMMISSIONS } from '../engine/commissions';
+import { DAILY_BUDGET, DAILY_PICKS, dailyMode, getUtcDayKey } from '../engine/daily';
 import {
   CommissionId,
   FACTORS,
   GameMode,
   PLAYER_COLORS,
+  PlayFormat,
 } from '../types/game';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
+import { DailyPanel, type DailyPlay } from './DailyView';
 import { OnlineEntryCard } from './OnlineLobby';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { audio } from '../utils/sound';
@@ -30,8 +33,8 @@ interface SetupViewProps {
   initialNames: string[];
   initialBudget: number;
   initialPicksPerPlayer: number;
-  playFormat: 'local' | 'online';
-  onPlayFormatChange: (format: 'local' | 'online') => void;
+  playFormat: PlayFormat;
+  onPlayFormatChange: (format: PlayFormat) => void;
   initialRoomCode?: string;
   onlineBusy: boolean;
   onlineError: string | null;
@@ -44,6 +47,7 @@ interface SetupViewProps {
     startingBudget: number,
     picksPerPlayer: number
   ) => void;
+  onPlayDaily: (play: DailyPlay) => void;
 }
 
 export function SetupView({
@@ -63,6 +67,7 @@ export function SetupView({
   onCreateOnlineRoom,
   onJoinOnlineRoom,
   onStart,
+  onPlayDaily,
 }: SetupViewProps) {
   const [playerCount, setPlayerCount] = useState<number>(
     initialNames.length >= 2 && initialNames.length <= 8 ? initialNames.length : 4
@@ -79,7 +84,8 @@ export function SetupView({
     return base;
   });
 
-  const isCountries = mode === 'countries';
+  const isDaily = playFormat === 'daily';
+  const isCountries = (isDaily ? dailyMode(getUtcDayKey()) : mode) === 'countries';
   const stats = isCountries ? COUNTRY_STATS : CITY_STATS;
   const unitLabel = isCountries ? 'countries' : 'cities';
   const parsedBudget = Number(budgetInput);
@@ -87,7 +93,8 @@ export function SetupView({
     ? Math.max(50, Math.min(50000, Math.round(parsedBudget / 10) * 10))
     : 1000;
   const totalLots = playerCount * picksPerPlayer;
-  const maxScore = picksPerPlayer * 500;
+  const shownPicks = isDaily ? DAILY_PICKS : picksPerPlayer;
+  const shownCommission = isDaily ? 'classic' : commission;
 
   const handleNameChange = (idx: number, val: string) => {
     setNames((prev) => {
@@ -133,9 +140,10 @@ export function SetupView({
                 className="font-display-soft font-bold tracking-tight text-[#1F2922] dark:text-[#EAE3D2] leading-[1.03]"
                 style={{ fontSize: 'clamp(2.5rem, 4.9vw, 4.15rem)', textWrap: 'balance' }}
               >
-                {isCountries ? 'World Countries Auction.' : 'World Cities Auction.'}
+                {isDaily ? 'Daily Meridian.' : isCountries ? 'World Countries Auction.' : 'World Cities Auction.'}
               </h1>
 
+              {!isDaily && <>
               <div className="mt-6">
                 <AtlasSegmented<GameMode>
                   value={mode}
@@ -155,6 +163,7 @@ export function SetupView({
                   accent={isCountries ? 'ocean' : 'forest'}
                 />
               </div>
+              </>}
             </div>
 
             <div className="mt-7">
@@ -175,7 +184,7 @@ export function SetupView({
           >
             <div className="atlas-plate h-full rounded-xl p-6 sm:p-8 flex flex-col">
               <div className="mb-5">
-                <AtlasSegmented<'local' | 'online'>
+                <AtlasSegmented<PlayFormat>
                   value={playFormat}
                   onChange={(next) => {
                     onClearOnlineError();
@@ -185,11 +194,15 @@ export function SetupView({
                   options={[
                     { value: 'local', label: 'Pass & Play' },
                     { value: 'online', label: 'Online Room' },
+                    { value: 'daily', label: 'Daily' },
                   ]}
+                  className="[&>button]:px-2 sm:[&>button]:px-3.5"
                 />
               </div>
 
-              {playFormat === 'online' ? (
+              {isDaily ? (
+                <DailyPanel onPlay={onPlayDaily} />
+              ) : playFormat === 'online' ? (
                 <OnlineEntryCard
                   mode={mode}
                   commission={commission}
@@ -402,19 +415,19 @@ export function SetupView({
           </div>
           <div>
             <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-              ${effectiveBudget.toLocaleString()}
+              ${(isDaily ? DAILY_BUDGET : effectiveBudget).toLocaleString()}
             </div>
             <div className="mt-1 text-xs text-[#66614F] dark:text-[#8A96A3]">Buy-in</div>
           </div>
           <div>
             <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-              {picksPerPlayer}
+              {shownPicks}
             </div>
             <div className="mt-1 text-xs text-[#66614F] dark:text-[#8A96A3]">Per player</div>
           </div>
           <div>
             <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-              {maxScore.toLocaleString()}
+              {(shownPicks * 500).toLocaleString()}
             </div>
             <div className="mt-1 text-xs text-[#66614F] dark:text-[#8A96A3]">Max score</div>
           </div>
@@ -425,14 +438,14 @@ export function SetupView({
       <section id="scoring-factors" className="mx-auto max-w-[1440px] px-4 pt-4 pb-16 sm:px-6 lg:px-10">
         <div className="flex items-baseline justify-between gap-4 pb-5 atlas-rule-b">
           <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">Scoring Factors</h2>
-          <span className="font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">{commission === 'classic' ? '50 each' : '3 count'} · 500 max</span>
+          <span className="font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">{shownCommission === 'classic' ? '50 each' : '3 count'} · 500 max</span>
         </div>
 
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-x-8 gap-y-4">
           {FACTORS.map((f, idx) => (
             <div
               key={f.key}
-              className={`pb-3.5 atlas-rule-b flex items-baseline gap-2.5 ${COMMISSIONS[commission].factors.includes(f) ? '' : 'opacity-60'}`}
+              className={`pb-3.5 atlas-rule-b flex items-baseline gap-2.5 ${COMMISSIONS[shownCommission].factors.includes(f) ? '' : 'opacity-60'}`}
             >
               <span className="font-mono-tabular text-xs font-semibold text-[#B84A35] dark:text-[#D9A744]">
                 {String(idx + 1).padStart(2, '0')}

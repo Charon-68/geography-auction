@@ -114,6 +114,17 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
               </section>
 
               <section className="pt-5 atlas-rule-t">
+                <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-2.5">
+                  Daily Meridian
+                </h3>
+                <p>
+                  One shared set of lots per UTC day: win three of them against three bots. Set one secret maximum per
+                  lot. The highest wins and pays $10 more than the next one, never more than its own. Ties go to you.
+                  Your first result of the day counts, and playing on consecutive days builds a streak.
+                </p>
+              </section>
+
+              <section className="pt-5 atlas-rule-t">
                 <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-3">
                   Keyboard Shortcuts
                 </h3>

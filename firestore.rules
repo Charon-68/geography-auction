@@ -123,29 +123,6 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
-    function isValidDailyAttempt(data) {
-      return data.ownerId is string &&
-        isValidId(data.ownerId) &&
-        data.ownerId == request.auth.uid &&
-        data.displayName is string &&
-        data.displayName.size() >= 1 &&
-        data.displayName.size() <= 40 &&
-        data.dayKey is string &&
-        data.dayKey.size() == 10 &&
-        data.dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
-        isCurrentUtcDay(data.dayKey) &&
-        data.mode in ['cities', 'countries'] &&
-        data.score is int &&
-        data.score >= 0 &&
-        data.score <= 3000 &&
-        data.rank is int &&
-        data.rank >= 1 &&
-        data.rank <= 4 &&
-        data.verified == false &&
-        data.visibility == 'public' &&
-        data.createdAt is timestamp;
-    }
-
     // ---- 1. Owner-Only User Profiles (Zero public PII / zero list scraping / zero pre-seeded stats) ----
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -254,27 +231,9 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // ---- 5. One-Per-User-Per-Day Personal Daily Attempt (Locked to current UTC date, unverified) ----
+    // ---- 5. Daily Meridian Results (scored and written by POST /api/daily/submit; no direct client access) ----
     match /dailyEntries/{entryId} {
-      allow get: if isValidId(entryId) && isOwner(existing().ownerId);
-      allow list: if false;
-
-      allow create: if isVerifiedUser() &&
-        isValidId(entryId) &&
-        incoming().keys().hasAll([
-          'ownerId', 'displayName', 'dayKey', 'mode', 'score', 'rank',
-          'verified', 'visibility', 'createdAt'
-        ]) &&
-        incoming().keys().hasOnly([
-          'ownerId', 'displayName', 'dayKey', 'mode', 'score', 'rank',
-          'verified', 'visibility', 'createdAt'
-        ]) &&
-        entryId == incoming().dayKey + '_' + request.auth.uid &&
-        incoming().createdAt == request.time &&
-        isValidDailyAttempt(incoming());
-
-      allow update: if false;
-      allow delete: if false;
+      allow read, write: if false;
     }
 
     // ---- 6. Server-Only Replay Protection Collections (Admin SDK only; all client access denied) ----

@@ -18,7 +18,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { anonymousDb, signInTestUser } from './emulator';
-import { getUtcDayKey, nextDailyStreak } from '../src/engine/daily';
+import { getUtcDayKey } from '../src/engine/daily';
 
 const open: Firestore[] = [];
 after(() => Promise.all(open.map((db) => terminate(db))));
@@ -41,13 +41,6 @@ const localMatch = (uid: string) => ({
   ownerId: uid, mode: 'cities', source: 'local', verified: false, championName: 'A', championScore: 900,
   playerScore: 900, maxScore: 1000, playerCount: 2, citiesPerPlayer: 2, mvpName: 'Rome', mvpScore: 450,
   won: true, dayKey: '', receiptSig: '', receiptId: '', playedAt: 'Dec 22', createdAt: serverTimestamp(),
-});
-
-test('nextDailyStreak counts consecutive UTC days', () => {
-  assert.deepEqual(nextDailyStreak('', 0, '2026-03-01'), 1);
-  assert.deepEqual(nextDailyStreak('2026-03-01', 4, '2026-03-01'), 4);
-  assert.deepEqual(nextDailyStreak('2026-02-28', 4, '2026-03-01'), 5);
-  assert.deepEqual(nextDailyStreak('2026-02-27', 4, '2026-03-01'), 1);
 });
 
 test('owner can archive local matches and advance the streak once per day', async () => {
@@ -90,15 +83,15 @@ test('users cannot read or forge what is not theirs', async () => {
   }
 });
 
-test('leaderboard and daily entries are not directly readable', async () => {
+test('leaderboard and daily entries are closed to clients', async () => {
   const { uid, db } = await newUser('daily');
   const today = daysAgo(0);
   const entry = doc(db, 'dailyEntries', `${today}_${uid}`);
-  await setDoc(entry, {
+  await denied(setDoc(entry, {
     ownerId: uid, displayName: 'P', dayKey: today, mode: 'cities', score: 1500, rank: 1,
     verified: false, visibility: 'public', createdAt: serverTimestamp(),
-  });
-  assert.ok((await getDoc(entry)).exists());
+  }));
+  await denied(getDoc(entry));
 
   const anon = anonymousDb();
   open.push(anon);

@@ -5,20 +5,24 @@ Updated 2026-12-22.
 ## Working (covered by `npm test` or checked by hand)
 - Pass & Play, online rooms, server-side turn clock, sealed scores
 - Verified match submission, leaderboard and match history, persistence across a restart, replay rejection (against Firebase emulators)
-- Firestore rules, daily streaks
+- Firestore rules
 - Gameplay plan phase 1: private bid limits ("Bid for me up to", "Pass this lot"), stamps, QR invite, share result, cash per open slot, steadier fair value, one-line score insight
 - Gameplay plan phase 2: commissions (Heritage, Escape, Refuge; Classic is the default), and a reveal that saves each player's best lot for last. Commission matches are saved but not ranked.
+- Gameplay plan phase 3: Daily Meridian (same lots for everyone each UTC day, against three bots) with its own leaderboard and streak, and practice with random lots. Streaks count Daily only; Pass & Play no longer advances them.
 
 ## Before production is fully live
 - [x] `VITE_FIREBASE_*` variables are in the live build; Google sign-in is offered (checked 2026-12-22)
 - [x] Google provider enabled and `meridian-auction.onrender.com` authorized
 - [x] `firestore.rules` and `firestore.indexes.json` deployed to `meridian-production-12b4a` on 2026-12-22. Indexes are built; `/api/leaderboard` answers 200.
+- [ ] Deploy the phase 3 `firestore.rules` and `firestore.indexes.json`. Until the index is built the Daily leaderboard says it could not load; playing and saving still work.
 - [ ] Set Render → Settings → Auto-Deploy to "After CI Checks Pass" (`render.yaml` only applies if the service is managed by a Blueprint)
 - [ ] On production: Google sign-in, a two-account match, leaderboard after a restart, match history
 
 ## Known limits
 - City and country scores ship in the browser bundle, so a determined player can look them up.
-- Someone with two accounts can farm the leaderboard.
+- Someone with two accounts can farm the leaderboard, or practise the Daily on one and score on the other.
+- Changing city or country scores, or the bots, changes the Daily being played that day. Results already saved stay as they are.
+- The live Daily streak is remembered per browser: on a new device it appears after that day's match is saved.
 - Rooms live in one server's memory: a deploy or restart ends live games. Render Free sleeps when idle, so the first visit can take up to a minute.
 - The client bundle is 2 MB (611 kB gzipped).
 - GitHub may not offer branch protection for a private repository on a free plan, so "no direct pushes to `main`" is a convention.
@@ -29,7 +33,7 @@ Updated 2026-12-22.
 See [the gameplay plan](docs/plans/2026-12-22-gameplay-plan.md). In order:
 1. Done: faster, livelier matches
 2. Done: commissions, optional three-factor scoring
-3. Daily Meridian and practice against bots
+3. Done: Daily Meridian and practice against bots
 4. Hidden information, only after real playtests
 
 Maintenance: load charts only on the results screen; Express 5 and lucide-react 1.x.

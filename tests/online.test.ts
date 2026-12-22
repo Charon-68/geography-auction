@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { PROJECT_ID, signInTestUser } from './emulator';
 import { revealOrder } from '../src/engine/auction';
+import { dailyMode, dailySeed, dailyStandings, getUtcDayKey, playDaily } from '../src/engine/daily';
 import type { RoomSettings, RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
 
 const PORT = 3987;
@@ -204,6 +205,69 @@ test('a commission match is recorded once but stays off the leaderboard', async 
   const board = await call('/api/leaderboard?limit=50');
   assert.equal(board.status, 200);
   assert.ok(!board.data.items.some((i: { receiptId: string }) => i.receiptId === receipt.receiptId));
+});
+
+/** Limits for a whole day: $200 on every lot until the portfolio is full. */
+function dailyLimits(dayKey: string) {
+  const limits: number[] = [];
+  let state = playDaily(dailySeed(dayKey), dailyMode(dayKey), limits);
+  while (state.current) {
+    limits.push(200);
+    state = playDaily(dailySeed(dayKey), dailyMode(dayKey), limits);
+  }
+  const mine = dailyStandings(state).find((s) => s.player.id === state.players[0].id)!;
+  return { limits, score: mine.totalScore, rank: mine.rank };
+}
+
+test('the server scores a daily from its limits, once per player per day', async () => {
+  const [erin, frank] = [await signInTestUser('erin'), await signInTestUser('frank')];
+  const today = getUtcDayKey();
+  const { limits, score, rank } = dailyLimits(today);
+  const submit = (idToken: string, body: object) => call('/api/daily/submit', body, bearer(idToken));
+
+  assert.equal((await call('/api/daily/submit', { dayKey: today, limits })).status, 401);
+  const bad = [undefined, 'x', [15], [-10], [1010], ['200'], limits.slice(0, -1), [...limits, 200]];
+  for (const l of bad) {
+    const res = await submit(erin.idToken, { dayKey: today, limits: l });
+    assert.deepEqual([res.status, res.data.code], [400, 'INVALID_LIMITS'], JSON.stringify(l));
+  }
+  for (const n of [-1, 2]) {
+    const dayKey = getUtcDayKey(new Date(Date.now() - n * 86_400_000));
+    assert.equal((await submit(erin.idToken, { dayKey, limits: dailyLimits(dayKey).limits })).data.code, 'DAY_CLOSED', dayKey);
+  }
+
+  const first = await submit(erin.idToken, { dayKey: today, limits, displayName: 'Erin', score: 1500 });
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  assert.deepEqual(first.data.entry, { displayName: 'Erin', score, rank, streak: 1 });
+  const race = await Promise.all([1, 2].map(() => submit(frank.idToken, { dayKey: today, limits })));
+  assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
+
+  const again = await submit(erin.idToken, { dayKey: today, limits, displayName: 'Other' });
+  assert.deepEqual([again.status, again.data.code], [409, 'DAILY_ALREADY_PLAYED']);
+  assert.deepEqual(again.data.entry, first.data.entry, 'the first result stands');
+
+  const board = await call(`/api/daily/leaderboard?day=${today}`);
+  assert.equal(board.status, 200);
+  assert.equal(board.data.items.length, 2);
+  assert.deepEqual(Object.keys(board.data.items[0]).sort(), ['displayName', 'rank', 'score', 'streak']);
+  assert.ok(!JSON.stringify(board.data).includes(erin.uid));
+  for (const day of ['', 'x', '2020-01-01']) assert.equal((await call(`/api/daily/leaderboard?day=${day}`)).status, 400, day);
+});
+
+test('the daily streak grows from yesterday\'s stored entry', async () => {
+  const gina = await signInTestUser('gina');
+  const today = getUtcDayKey();
+  const yesterday = getUtcDayKey(new Date(Date.now() - 86_400_000));
+  // Written straight to the emulator, as the server would have done yesterday.
+  const url = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${PROJECT_ID}/databases/(default)/documents/dailyEntries?documentId=${yesterday}_${gina.uid}`;
+  const seeded = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { streak: { integerValue: '4' } } }),
+  });
+  assert.equal(seeded.status, 200);
+  const res = await call('/api/daily/submit', { dayKey: today, limits: dailyLimits(today).limits }, bearer(gina.idToken));
+  assert.equal(res.data.entry.streak, 5, JSON.stringify(res.data));
 });
 
 type Seat = { playerId: string; sessionToken: string };

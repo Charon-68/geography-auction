@@ -1,16 +1,9 @@
-import { getPoolForMode } from './auction';
-import { MIN_BID, MIN_INCREMENT, type City, type GameMode } from '../types/game';
+import { computeGameAnalytics, createInitialPlayers, getPoolForMode } from './auction';
+import { MIN_BID, MIN_INCREMENT, type City, type GameMode, type Player, type PlayerStanding } from '../types/game';
 
 /** Returns the current UTC day key in YYYY-MM-DD format for zero-cost global daily challenges. */
 export function getUtcDayKey(date = new Date()): string {
   return date.toISOString().slice(0, 10);
-}
-
-/** Streak after a match on `today`: unchanged on the same day, +1 after yesterday, otherwise restarts at 1. */
-export function nextDailyStreak(lastPlayedDay: string, streak: number, today: string): number {
-  if (lastPlayedDay === today) return streak;
-  const yesterday = getUtcDayKey(new Date(Date.parse(today) - 86_400_000));
-  return lastPlayedDay === yesterday ? streak + 1 : 1;
 }
 
 /** Deterministic string -> 32-bit FNV-1a seed hash. */
@@ -44,82 +37,121 @@ function seededShuffle<T>(items: T[], rng: () => number): T[] {
   return arr;
 }
 
-/** Alternates Cities and Countries by day parity, yielding the exact same 6-lot market worldwide. */
-export function buildDailyChallenge(dayKey = getUtcDayKey()): {
-  dayKey: string;
-  mode: GameMode;
-  deck: City[];
-  budget: number;
-  lotsPerPlayer: number;
-} {
-  const rng = createSeededRng(`meridian-daily-v1:${dayKey}`);
-  const dayNum = Math.floor(Date.parse(`${dayKey}T00:00:00Z`) / 86_400_000);
-  const mode: GameMode = dayNum % 2 === 0 ? 'cities' : 'countries';
-  const pool = getPoolForMode(mode);
-
-  const high = seededShuffle(pool.filter((c) => c.tier === 'high'), rng).slice(0, 8);
-  const med = seededShuffle(pool.filter((c) => c.tier === 'medium'), rng).slice(0, 10);
-  const low = seededShuffle(pool.filter((c) => c.tier === 'low'), rng).slice(0, 6);
-
-  return {
-    dayKey,
-    mode,
-    deck: seededShuffle([...high, ...med, ...low], rng),
-    budget: 1000,
-    lotsPerPlayer: 6,
-  };
-}
+export const DAILY_PICKS = 3;
+export const DAILY_BUDGET = 1000;
+/** Lots per match from each tier: 12, one for every slot at a table of four. */
+const DECK_MIX = { high: 4, medium: 5, low: 3 } as const;
+export const DAILY_LOTS = DECK_MIX.high + DECK_MIX.medium + DECK_MIX.low;
+/** How long yesterday's match is still accepted, for games played across UTC midnight. */
+const GRACE_MS = 10 * 60_000;
 
 export type BotPersona = 'shark' | 'bargain' | 'wildcard';
 
-export interface BotDecisionContext {
-  persona: BotPersona;
+/** `nerve` scales what a bot pays; `blur` is how far it can misjudge a score. Tuned by simulation (tests/daily.test.ts). */
+const BOTS: Record<BotPersona, { name: string; nerve: number; blur: number }> = {
+  shark: { name: 'Shark', nerve: 1.25, blur: 280 },
+  bargain: { name: 'Bargain Hunter', nerve: 1, blur: 240 },
+  wildcard: { name: 'Wildcard', nerve: 1.1, blur: 320 },
+};
+const PERSONAS = Object.keys(BOTS) as BotPersona[];
+
+export interface DailyLot {
   city: City;
-  currentBid: number;
-  balance: number;
-  remainingSlots: number;
-  lotNumber: number;
-  rng?: () => number;
+  winnerId: string;
+  price: number;
 }
 
-/**
- * Pure rule-based AI auction bidder (zero LLM/API calls, zero cost).
- * Returns the next bid integer, or null to pass.
- */
-export function computeRuleBasedBotBid(ctx: BotDecisionContext): number | null {
-  const { persona, city, currentBid, balance, remainingSlots, lotNumber } = ctx;
-  const rng = ctx.rng ?? createSeededRng(`${city.id}:${lotNumber}:${persona}:${currentBid}`);
-  const minReq = currentBid === 0 ? MIN_BID : currentBid + MIN_INCREMENT;
+export interface DailyState {
+  /** The player is always first, then the three bots. */
+  players: Player[];
+  lots: DailyLot[];
+  /** The lot waiting for the player's limit, or null once the match is over. */
+  current: City | null;
+}
 
-  if (remainingSlots <= 0 || balance < minReq) return null;
+/** Cities on even days, countries on odd ones. */
+export function dailyMode(dayKey: string): GameMode {
+  return Math.floor(Date.parse(dayKey) / 86_400_000) % 2 === 0 ? 'cities' : 'countries';
+}
 
-  // Estimate fair willingness-to-pay from the hidden score with imperfect human-like noise.
-  const avgPerSlot = balance / Math.max(remainingSlots, 1);
-  const tierBase = city.tier === 'high' ? 1.32 : city.tier === 'medium' ? 0.96 : 0.62;
-  const noise = 0.86 + rng() * 0.28;
+/** Today, or yesterday just after midnight. */
+export function isOpenDay(dayKey: unknown, now = Date.now()): dayKey is string {
+  return dayKey === getUtcDayKey(new Date(now)) || dayKey === getUtcDayKey(new Date(now - GRACE_MS));
+}
 
-  const personaFactor =
-    persona === 'shark'
-      ? city.tier === 'high'
-        ? 1.24
-        : 0.9
-      : persona === 'bargain'
-        ? city.tier === 'low'
-          ? 0.92
-          : 0.84
-        : 0.8 + rng() * 0.45;
+export function dailySeed(dayKey: string): string {
+  return `meridian-daily-v1:${dayKey}`;
+}
 
-  const maxWilling = Math.min(balance, Math.round((avgPerSlot * tierBase * personaFactor * noise) / 10) * 10);
+/** Whether untrusted input could be a player's limits: one $10 step per lot, 0 to pass. */
+export function isLimitList(raw: unknown): raw is number[] {
+  return (
+    Array.isArray(raw) &&
+    raw.length <= DAILY_LOTS &&
+    raw.every((n) => Number.isInteger(n) && n >= 0 && n <= DAILY_BUDGET && n % MIN_INCREMENT === 0)
+  );
+}
 
-  if (minReq > maxWilling) return null;
+/** The most a player can offer while keeping $10 for each other open slot. */
+export function maxLimit(player: Player): number {
+  return player.balance - MIN_BID * (DAILY_PICKS - player.cities.length - 1);
+}
 
-  // Sharks occasionally jump by +20 or +30 to apply pressure.
-  const jump =
-    persona === 'shark' && maxWilling >= minReq + 20 && rng() < 0.35
-      ? MIN_INCREMENT * (rng() < 0.6 ? 2 : 3)
-      : MIN_INCREMENT;
+/** Highest limit wins at $10 over the next one, never above its own. Ties go to the earlier seat. */
+export function resolveSealedLot(limits: { playerId: string; limit: number }[]): { winnerId: string; price: number } | null {
+  const [first, second] = limits.filter((l) => l.limit >= MIN_BID).sort((a, b) => b.limit - a.limit);
+  if (!first) return null;
+  return { winnerId: first.playerId, price: Math.min(first.limit, (second?.limit ?? 0) + MIN_INCREMENT) };
+}
 
-  const target = currentBid === 0 ? Math.max(MIN_BID, Math.min(maxWilling, jump * 2)) : currentBid + jump;
-  const rounded = Math.max(minReq, Math.min(balance, Math.round(target / 10) * 10));
-  return rounded <= maxWilling ? rounded : minReq;
+export function botLimit(persona: BotPersona, city: City, balance: number, openSlots: number, rng: () => number): number {
+  const { nerve, blur } = BOTS[persona];
+  const seen = city.total + (rng() + rng() - 1) * blur;
+  const worth = Math.max(0.05, (seen - 125) / 160); // 1 is an average lot
+  return Math.max(MIN_BID, Math.round(((balance / openSlots) * nerve * worth) / MIN_INCREMENT) * MIN_INCREMENT);
+}
+
+/** Replays a match from the start, so the browser and the server always agree on the score. */
+export function playDaily(seed: string, mode: GameMode, limits: number[]): DailyState {
+  const rng = createSeededRng(seed);
+  const pool = getPoolForMode(mode);
+  const deck = seededShuffle(
+    (['high', 'medium', 'low'] as const).flatMap((tier) =>
+      seededShuffle(pool.filter((c) => c.tier === tier), rng).slice(0, DECK_MIX[tier])
+    ),
+    rng
+  );
+  const players = createInitialPlayers(['You', ...PERSONAS.map((p) => BOTS[p].name)], DAILY_BUDGET);
+  const [me] = players;
+  const lots: DailyLot[] = [];
+  let used = 0;
+
+  for (const [i, city] of deck.entries()) {
+    const open = players.filter((p) => p.cities.length < DAILY_PICKS);
+    let sale: { winnerId: string; price: number };
+    if (open.length === 1) {
+      sale = { winnerId: open[0].id, price: 0 }; // as in every mode, the last player fills up for free
+    } else {
+      if (open[0] === me && used >= limits.length) return { players, lots, current: city };
+      sale = resolveSealedLot(
+        open.map((p) => {
+          const persona = PERSONAS[players.indexOf(p) - 1];
+          const want = persona
+            ? botLimit(persona, city, p.balance, DAILY_PICKS - p.cities.length, createSeededRng(`${seed}:${i}:${persona}`))
+            : limits[used++];
+          return { playerId: p.id, limit: Math.min(want, maxLimit(p)) };
+        })
+      )!; // two players are open, so at least one is a bot, and bots always offer $10
+    }
+    const winner = players.find((p) => p.id === sale.winnerId)!;
+    winner.balance -= sale.price;
+    winner.cities.push({ city, price: sale.price, lotNumber: i + 1, isFreeAutoAward: sale.price === 0, bidCount: 1 });
+    lots.push({ city, ...sale });
+  }
+  return { players, lots, current: null };
+}
+
+/** Final places, best first. Equal scores share a rank. */
+export function dailyStandings(state: DailyState): PlayerStanding[] {
+  return computeGameAnalytics(state.players, DAILY_PICKS, DAILY_BUDGET).standings;
 }

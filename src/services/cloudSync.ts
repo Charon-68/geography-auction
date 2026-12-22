@@ -24,9 +24,9 @@ import {
   isQuotaExceededError,
   OperationType,
 } from '../lib/firebase';
-import { getUtcDayKey, nextDailyStreak } from '../engine/daily';
 import type { CommissionId, GameMode } from '../types/game';
 import type {
+  DailyEntry,
   ServerLeaderboardEntry,
   ServerVerifiedMatch,
   SignedMatchReceipt,
@@ -289,11 +289,6 @@ export async function saveLocalMatchToCloud(
     const prevWins = existingData ? Number(existingData.wins ?? 0) : 0;
     const prevBest = existingData ? Number(existingData.bestScore ?? 0) : 0;
     const prevTotal = existingData ? Number(existingData.totalScore ?? 0) : 0;
-    const prevStreak = existingData ? Number(existingData.streakCurrent ?? 0) : 0;
-    const prevBestStreak = existingData ? Number(existingData.streakBest ?? 0) : 0;
-    const prevDay = existingData ? String(existingData.lastPlayedDay ?? '') : '';
-    const today = getUtcDayKey();
-    const streak = nextDailyStreak(prevDay, prevStreak, today);
 
     const batch = writeBatch(db);
     const matchRef = doc(db, 'matches', safeMatchId);
@@ -324,9 +319,6 @@ export async function saveLocalMatchToCloud(
       wins: prevWins + (won ? 1 : 0),
       bestScore: payload.commission === 'classic' ? Math.max(prevBest, safePlayerScore) : prevBest,
       totalScore: prevTotal + safePlayerScore,
-      streakCurrent: streak,
-      streakBest: Math.max(prevBestStreak, streak),
-      lastPlayedDay: today,
       updatedAt: serverTimestamp(),
     });
 
@@ -530,6 +522,38 @@ export async function loadServerLeaderboard(
     return { items, status: 'synced', fromCache: false };
   } catch {
     return { items: [], status: 'offline', fromCache: false };
+  }
+}
+
+/** Sends the limits, not the score: the server replays the match itself. */
+export async function submitDailyResult(
+  user: User,
+  dayKey: string,
+  limits: number[]
+): Promise<{ entry: DailyEntry } | { entry: null; message: string; canRetry: boolean }> {
+  try {
+    // Right after sign-in the chosen name may not be loaded yet, and the leaderboard is public.
+    const [idToken, { profile }] = await Promise.all([user.getIdToken(), loadMyProfile(user)]);
+    const res = await fetch('/api/daily/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({ dayKey, limits, displayName: profile?.displayName }),
+    });
+    const data = (await res.json()) as { entry?: DailyEntry; message?: string };
+    if (data.entry) return { entry: data.entry }; // a 409 carries the result that already counts
+    return { entry: null, message: data.message ?? 'Could not save your result.', canRetry: res.status >= 429 };
+  } catch {
+    return { entry: null, message: 'Could not reach the server. Your result is kept in this browser.', canRetry: true };
+  }
+}
+
+/** A day's top scores, or null when they cannot be loaded. */
+export async function loadDailyLeaderboard(dayKey: string): Promise<DailyEntry[] | null> {
+  try {
+    const res = await fetch(`/api/daily/leaderboard?day=${dayKey}`);
+    return res.ok ? ((await res.json()) as { items: DailyEntry[] }).items : null;
+  } catch {
+    return null;
   }
 }
 
