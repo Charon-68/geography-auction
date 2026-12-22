@@ -21,8 +21,15 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,SOFT,wght@0,9..144,0..100,400;0,9..144,0..100,500;0,9..144,0..100,600;0,9..144,0..100,700;0,9..144,0..100,800;1,9..144,0..100,400;1,9..144,0..100,600&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
+    <script>
+      try {
+        if (localStorage.getItem('meridian_theme') === 'dark') {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    </script>
   </head>
-  <body class="bg-[#F2E9D5] text-[#1F2922] antialiased selection:bg-[#C6922C]/30 selection:text-[#1F2922]">
+  <body class="bg-[#F2E9D5] text-[#1F2922] dark:bg-[#0E141B] dark:text-[#EAE3D2] antialiased selection:bg-[#C6922C]/30 selection:text-[#1F2922] dark:selection:text-[#FAF4E6]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

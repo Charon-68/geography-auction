@@ -93,8 +93,8 @@ export function OnlineEntryCard({
     <div className="flex h-full flex-col justify-between">
       <div>
         <div className="flex items-baseline justify-between gap-4 pb-4 atlas-rule-b">
-          <h2 className="font-display-soft text-2xl font-bold text-[#1F2922]">Online Room</h2>
-          <span className="font-mono-tabular text-xs font-medium text-[#66614F]">2–8 players</span>
+          <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">Online Room</h2>
+          <span className="font-mono-tabular text-xs font-medium text-[#66614F] dark:text-[#8A96A3]">2–8 players</span>
         </div>
 
         <div className="mt-5">
@@ -114,7 +114,7 @@ export function OnlineEntryCard({
 
         <form onSubmit={subTab === 'create' ? handleCreate : handleJoin} className="mt-6 space-y-5">
           <div>
-            <label htmlFor="online-name" className="block text-xs font-semibold text-[#1F2922] mb-1.5">
+            <label htmlFor="online-name" className="block text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-1.5">
               Your name
             </label>
             <input
@@ -124,13 +124,13 @@ export function OnlineEntryCard({
               value={playerName}
               onChange={(e) => setPlayerName(e.target.value)}
               placeholder="Enter nickname"
-              className="h-12 w-full rounded-lg border-[1.5px] border-[#BFA988] bg-[#FCF8EE] px-3.5 text-sm font-semibold text-[#1F2922] placeholder-[#8F7F63] focus:border-[#1F2922] focus:outline-none transition-colors"
+              className="h-12 w-full rounded-lg border-[1.5px] border-[#BFA988] dark:border-[#324152] bg-[#FCF8EE] dark:bg-[#1C2733] px-3.5 text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2] placeholder-[#8F7F63] dark:placeholder-[#6B7987] focus:border-[#1F2922] dark:focus:border-[#D9A744] focus:outline-none transition-colors"
             />
           </div>
 
           {subTab === 'join' && (
             <div>
-              <label htmlFor="online-code" className="block text-xs font-semibold text-[#1F2922] mb-1.5">
+              <label htmlFor="online-code" className="block text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-1.5">
                 Room code
               </label>
               <input
@@ -146,13 +146,13 @@ export function OnlineEntryCard({
                   if (error) onClearError();
                 }}
                 placeholder="AB4K"
-                className="h-14 w-full rounded-lg border-[1.5px] border-[#1F2922] bg-[#FCF8EE] px-4 text-center font-mono-tabular text-2xl font-bold tracking-[0.35em] text-[#1F2922] placeholder-[#BFA988] focus:outline-none focus:ring-2 focus:ring-[#1F2922]/25"
+                className="h-14 w-full rounded-lg border-[1.5px] border-[#1F2922] dark:border-[#39485A] bg-[#FCF8EE] dark:bg-[#1C2733] px-4 text-center font-mono-tabular text-2xl font-bold tracking-[0.35em] text-[#1F2922] dark:text-[#EAE3D2] placeholder-[#BFA988] dark:placeholder-[#566473] focus:outline-none focus:ring-2 focus:ring-[#1F2922]/25 dark:focus:ring-[#D9A744]/40"
               />
             </div>
           )}
 
           {error && (
-            <p className="rounded-lg border border-[#B84A35]/40 bg-[#B84A35]/10 px-3.5 py-2.5 text-xs font-semibold text-[#B84A35]">
+            <p className="rounded-lg border border-[#B84A35]/40 bg-[#B84A35]/10 px-3.5 py-2.5 text-xs font-semibold text-[#B84A35] dark:text-[#E5836B]">
               {error}
             </p>
           )}
@@ -257,9 +257,9 @@ export function OnlineLobbyView({
           <div>
             <div className="flex flex-wrap items-center justify-between gap-4 pb-5 atlas-rule-b">
               <div>
-                <div className="text-xs font-semibold text-[#66614F]">Room Code</div>
+                <div className="text-xs font-semibold text-[#66614F] dark:text-[#8A96A3]">Room Code</div>
                 <div className="mt-1 flex items-center gap-3">
-                  <span className="font-mono-tabular text-4xl sm:text-5xl font-bold tracking-[0.22em] text-[#1F2922]">
+                  <span className="font-mono-tabular text-4xl sm:text-5xl font-bold tracking-[0.22em] text-[#1F2922] dark:text-[#EAE3D2]">
                     {roomCode}
                   </span>
                 </div>
@@ -271,7 +271,7 @@ export function OnlineLobbyView({
                   size="sm"
                   onClick={() => void copyText(roomCode, 'code')}
                 >
-                  {copiedCode ? <Check className="h-3.5 w-3.5 text-[#2E5A3E]" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedCode ? <Check className="h-3.5 w-3.5 text-[#2E5A3E] dark:text-[#6EC292]" /> : <Copy className="h-3.5 w-3.5" />}
                   <span>{copiedCode ? 'Copied' : 'Code'}</span>
                 </AtlasButton>
                 <AtlasButton
@@ -286,17 +286,17 @@ export function OnlineLobbyView({
             </div>
 
             {connectionState === 'reconnecting' && (
-              <div className="mt-4 rounded-lg border border-[#C6922C]/60 bg-[#FFF5D6] px-3.5 py-2 text-xs font-semibold text-[#8B5A2B]">
+              <div className="mt-4 rounded-lg border border-[#C6922C]/60 bg-[#FFF5D6] dark:bg-[#2E2514] px-3.5 py-2 text-xs font-semibold text-[#8B5A2B] dark:text-[#E5B85B]">
                 Reconnecting…
               </div>
             )}
 
             <div className="mt-6 flex items-center justify-between">
-              <div className="inline-flex items-center gap-2 text-sm font-bold text-[#1F2922]">
-                <Users className="h-4 w-4 text-[#434B3E]" />
+              <div className="inline-flex items-center gap-2 text-sm font-bold text-[#1F2922] dark:text-[#EAE3D2]">
+                <Users className="h-4 w-4 text-[#434B3E] dark:text-[#B8B09E]" />
                 <span>Players ({members.length}/8)</span>
               </div>
-              <span className="font-mono-tabular text-xs text-[#66614F]">
+              <span className="font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">
                 {totalLots} {unitLabel}
               </span>
             </div>
@@ -309,21 +309,21 @@ export function OnlineLobbyView({
                     key={m.id}
                     className={`flex items-center justify-between gap-3 rounded-xl border-[1.5px] px-4 py-3 transition-colors ${
                       isMe
-                        ? 'border-[#1F2922] bg-[#FCF8EE] shadow-[2px_3px_0_rgba(31,41,34,0.12)]'
-                        : 'border-[#CBBBA0] bg-[#FAF4E6]'
+                        ? 'border-[#1F2922] dark:border-[#D9A744] bg-[#FCF8EE] dark:bg-[#1C2733] shadow-[2px_3px_0_rgba(31,41,34,0.12)] dark:shadow-[2px_3px_0_rgba(0,0,0,0.45)]'
+                        : 'border-[#CBBBA0] dark:border-[#263240] bg-[#FAF4E6] dark:bg-[#121A22]'
                     } ${!m.connected ? 'opacity-55' : ''}`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className="h-3.5 w-3.5 rounded-sm border border-[#1F2922]/50 shrink-0"
+                        className="h-3.5 w-3.5 rounded-sm border border-[#1F2922]/50 dark:border-white/25 shrink-0"
                         style={{ backgroundColor: m.color }}
                         aria-hidden="true"
                       />
-                      <span className="truncate font-semibold text-sm text-[#1F2922]">
+                      <span className="truncate font-semibold text-sm text-[#1F2922] dark:text-[#EAE3D2]">
                         {m.name}
                       </span>
                       {isMe && (
-                        <span className="font-mono-tabular text-[11px] font-semibold text-[#66614F] shrink-0">
+                        <span className="font-mono-tabular text-[11px] font-semibold text-[#66614F] dark:text-[#8A96A3] shrink-0">
                           You
                         </span>
                       )}
@@ -332,13 +332,13 @@ export function OnlineLobbyView({
                     <div className="flex items-center gap-2 shrink-0">
                       {m.isHost && (
                         <Crown
-                          className="h-4 w-4 text-[#C6922C]"
+                          className="h-4 w-4 text-[#C6922C] dark:text-[#E5B85B]"
                           aria-label="Host"
                         />
                       )}
                       <span
                         className={`h-2.5 w-2.5 rounded-full ${
-                          m.connected ? 'bg-[#2E5A3E]' : 'bg-[#B84A35]'
+                          m.connected ? 'bg-[#2E5A3E] dark:bg-[#52A875]' : 'bg-[#B84A35] dark:bg-[#D96953]'
                         }`}
                         title={m.connected ? 'Online' : 'Offline'}
                       />
@@ -347,7 +347,7 @@ export function OnlineLobbyView({
                           type="button"
                           onClick={() => onKickMember(m.id)}
                           aria-label={`Remove ${m.name}`}
-                          className="rounded p-0.5 text-[#66614F] hover:bg-[#E8DCC2] hover:text-[#B84A35] transition-colors"
+                          className="rounded p-0.5 text-[#66614F] dark:text-[#8A96A3] hover:bg-[#E8DCC2] dark:hover:bg-[#222F3D] hover:text-[#B84A35] dark:hover:text-[#E5836B] transition-colors"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -377,7 +377,7 @@ export function OnlineLobbyView({
                 <ArrowRight className="h-4 w-4" />
               </AtlasButton>
             ) : (
-              <span className="text-sm font-semibold text-[#434B3E]">
+              <span className="text-sm font-semibold text-[#434B3E] dark:text-[#B8B09E]">
                 Waiting for host…
               </span>
             )}
@@ -388,15 +388,15 @@ export function OnlineLobbyView({
         <aside className="lg:col-span-5 atlas-plate rounded-2xl p-6 sm:p-8 flex flex-col justify-between">
           <div>
             <div className="flex items-baseline justify-between gap-4 pb-4 atlas-rule-b">
-              <h2 className="font-display-soft text-2xl font-bold text-[#1F2922]">Settings</h2>
-              <span className="text-xs font-medium text-[#66614F]">
+              <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">Settings</h2>
+              <span className="text-xs font-medium text-[#66614F] dark:text-[#8A96A3]">
                 {isHost ? 'Host' : 'Locked'}
               </span>
             </div>
 
             <div className="mt-6 space-y-6">
               <div>
-                <div className="text-xs font-semibold text-[#1F2922] mb-2">Deck</div>
+                <div className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-2">Deck</div>
                 <AtlasSegmented<GameMode>
                   value={settings.mode}
                   onChange={(nextMode) => {
@@ -412,8 +412,8 @@ export function OnlineLobbyView({
               </div>
 
               <div>
-                <div className="text-xs font-semibold text-[#1F2922] mb-2">Buy-in each</div>
-                <div className="font-mono-tabular text-3xl font-bold text-[#1F2922]">
+                <div className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-2">Buy-in each</div>
+                <div className="font-mono-tabular text-3xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                   ${settings.startingBudget.toLocaleString()}
                 </div>
                 {isHost && (
@@ -430,8 +430,8 @@ export function OnlineLobbyView({
                           }}
                           className={`rounded-lg py-2 font-mono-tabular text-xs font-bold transition-colors ${
                             active
-                              ? 'bg-[#1F2922] text-[#FAF4E6]'
-                              : 'bg-[#E8DCC2] text-[#434B3E] hover:bg-[#DECDA8]'
+                              ? 'bg-[#1F2922] dark:bg-[#D9A744] text-[#FAF4E6] dark:text-[#161F29]'
+                              : 'bg-[#E8DCC2] dark:bg-[#0B1117] text-[#434B3E] dark:text-[#9CA8B5] hover:bg-[#DECDA8] dark:hover:bg-[#222F3D]'
                           }`}
                         >
                           ${amt >= 1000 ? `${amt / 1000}k` : amt}
@@ -443,11 +443,11 @@ export function OnlineLobbyView({
               </div>
 
               <div>
-                <div className="text-xs font-semibold text-[#1F2922] mb-2">
+                <div className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-2">
                   {isCountries ? 'Countries each' : 'Cities each'}
                 </div>
                 {isHost ? (
-                  <div className="flex items-center justify-between rounded-xl border-[1.5px] border-[#BFA988] bg-[#FCF8EE] p-1.5">
+                  <div className="flex items-center justify-between rounded-xl border-[1.5px] border-[#BFA988] dark:border-[#324152] bg-[#FCF8EE] dark:bg-[#1C2733] p-1.5">
                     <button
                       type="button"
                       disabled={settings.citiesPerPlayer <= MIN_PICKS}
@@ -458,11 +458,11 @@ export function OnlineLobbyView({
                         });
                       }}
                       aria-label="Decrease picks per player"
-                      className="inline-flex h-10 w-11 items-center justify-center rounded-lg bg-[#E8DCC2] text-[#1F2922] hover:bg-[#DECDA8] disabled:opacity-35 transition-colors"
+                      className="inline-flex h-10 w-11 items-center justify-center rounded-lg bg-[#E8DCC2] dark:bg-[#0B1117] text-[#1F2922] dark:text-[#EAE3D2] hover:bg-[#DECDA8] dark:hover:bg-[#222F3D] disabled:opacity-35 transition-colors"
                     >
                       <Minus className="h-4 w-4" strokeWidth={2.5} />
                     </button>
-                    <span className="font-mono-tabular text-2xl font-bold text-[#1F2922]">
+                    <span className="font-mono-tabular text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                       {settings.citiesPerPlayer}
                     </span>
                     <button
@@ -475,13 +475,13 @@ export function OnlineLobbyView({
                         });
                       }}
                       aria-label="Increase picks per player"
-                      className="inline-flex h-10 w-11 items-center justify-center rounded-lg bg-[#E8DCC2] text-[#1F2922] hover:bg-[#DECDA8] disabled:opacity-35 transition-colors"
+                      className="inline-flex h-10 w-11 items-center justify-center rounded-lg bg-[#E8DCC2] dark:bg-[#0B1117] text-[#1F2922] dark:text-[#EAE3D2] hover:bg-[#DECDA8] dark:hover:bg-[#222F3D] disabled:opacity-35 transition-colors"
                     >
                       <Plus className="h-4 w-4" strokeWidth={2.5} />
                     </button>
                   </div>
                 ) : (
-                  <div className="font-mono-tabular text-3xl font-bold text-[#1F2922]">
+                  <div className="font-mono-tabular text-3xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                     {settings.citiesPerPlayer}
                   </div>
                 )}
@@ -490,14 +490,14 @@ export function OnlineLobbyView({
           </div>
 
           {error && (
-            <p className="mt-6 rounded-lg border border-[#B84A35]/40 bg-[#B84A35]/10 px-3.5 py-2.5 text-xs font-semibold text-[#B84A35]">
+            <p className="mt-6 rounded-lg border border-[#B84A35]/40 bg-[#B84A35]/10 px-3.5 py-2.5 text-xs font-semibold text-[#B84A35] dark:text-[#E5836B]">
               {error}
             </p>
           )}
 
-          <div className="mt-8 pt-4 atlas-rule-t flex items-center justify-between font-mono-tabular text-xs text-[#66614F]">
+          <div className="mt-8 pt-4 atlas-rule-t flex items-center justify-between font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">
             <span>Max score</span>
-            <span className="font-bold text-[#1F2922]">
+            <span className="font-bold text-[#1F2922] dark:text-[#EAE3D2]">
               {(settings.citiesPerPlayer * 500).toLocaleString()}
             </span>
           </div>

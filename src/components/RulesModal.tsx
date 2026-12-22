@@ -19,7 +19,7 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F2922]/55 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F2922]/55 dark:bg-black/70 p-4"
           onClick={onClose}
         >
           <motion.div
@@ -32,11 +32,11 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
           >
             <div className="flex items-start justify-between gap-4 pb-5 atlas-rule-b">
               <div>
-                <h2 className="font-display-soft text-2xl font-bold text-[#1F2922]">
+                <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                   Atlas Field Guide & Rules
                 </h2>
-                <p className="mt-1 text-sm text-[#434B3E]">
-                  Play either {CITY_STATS.total} world cities or {COUNTRY_STATS.total} sovereign countries around one laptop.
+                <p className="mt-1 text-sm text-[#434B3E] dark:text-[#B8B09E]">
+                  Play either {CITY_STATS.total} world cities or {COUNTRY_STATS.total} sovereign countries locally or online.
                 </p>
               </div>
               <AtlasButton
@@ -50,73 +50,70 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
               </AtlasButton>
             </div>
 
-            <div className="mt-6 space-y-6 text-sm text-[#434B3E] leading-relaxed">
+            <div className="mt-6 space-y-6 text-sm text-[#434B3E] dark:text-[#B8B09E] leading-relaxed">
               <section>
-                <h3 className="font-display text-base font-bold text-[#1F2922] mb-2.5">
+                <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-2.5">
                   How the Auction Plays
                 </h3>
-                <ul className="space-y-2 list-disc pl-5 marker:text-[#B84A35]">
+                <ul className="space-y-2 list-disc pl-5 marker:text-[#B84A35] dark:marker:text-[#D9A744]">
                   <li>
-                    Toggle between <strong className="text-[#2E5A3E]">Cities</strong> ({CITY_STATS.total} world cities) and{' '}
-                    <strong className="text-[#1E4D6B]">Countries</strong> ({COUNTRY_STATS.total} nations) before opening the floor.
+                    Toggle between <strong className="text-[#2E5A3E] dark:text-[#6EC292]">Cities</strong> ({CITY_STATS.total} world cities) and{' '}
+                    <strong className="text-[#1E4D6B] dark:text-[#7BB4D6]">Countries</strong> ({COUNTRY_STATS.total} nations) before opening the floor.
                   </li>
                   <li>
-                    Every player starts with <strong className="font-mono-tabular text-[#1F2922]">$1,000</strong> and must claim exactly{' '}
-                    <strong className="font-mono-tabular text-[#1F2922]">6</strong> locations. Unspent cash holds zero final score value.
+                    Every player receives the same buy-in (default <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">$1,000</strong>) and collects the chosen number of lots. Unspent cash holds zero final score value.
                   </li>
                   <li>
-                    Opening bids start at <strong className="font-mono-tabular text-[#1F2922]">$10</strong> with{' '}
-                    <strong className="font-mono-tabular text-[#1F2922]">$10</strong> minimum raises. Press the gavel button to run the live{' '}
-                    <em>“1, 2, 3 — Sold!”</em> countdown.
+                    Each turn has a <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">10-second</strong> clock—if time runs out, you automatically pass.
+                  </li>
+                  <li>
+                    Opening bids start at <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">$10</strong> with{' '}
+                    <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">$10</strong> minimum raises. Tapping any quick-raise price button places that bid instantly.
                   </li>
                   <li>
                     If everyone passes on a lot, it is stamped unsold and a replacement postcard is drawn.
                   </li>
                   <li>
                     When only one eligible player remains, their final slots auto-pick one by one for{' '}
-                    <strong className="font-mono-tabular text-[#2E5A3E]">$0</strong>.
-                  </li>
-                  <li>
-                    During the reveal ceremony, each location lights up on the world map with its pre-calculated expected fair bid in brackets{' '}
-                    <strong className="font-mono-tabular text-[#B84A35]">($est.)</strong> right beside the actual amount paid.
+                    <strong className="font-mono-tabular text-[#2E5A3E] dark:text-[#6EC292]">$0</strong>, then the Reveal Ceremony opens automatically.
                   </li>
                 </ul>
               </section>
 
               <section className="pt-5 atlas-rule-t">
-                <h3 className="font-display text-base font-bold text-[#1F2922] mb-3">
-                  10 Equal Factors (50 pts each · 500 max / lot · 3,000 max / team)
+                <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-3">
+                  10 Equal Factors (50 pts each · 500 max / lot)
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1.5">
                   {FACTORS.map((f, i) => (
                     <div key={f.key} className="flex items-center justify-between py-1.5 atlas-rule-b text-xs sm:text-sm">
                       <span>{i + 1}. {f.label}</span>
-                      <span className="font-mono-tabular text-xs font-semibold text-[#1E4D6B]">/ 50</span>
+                      <span className="font-mono-tabular text-xs font-semibold text-[#1E4D6B] dark:text-[#7BB4D6]">/ 50</span>
                     </div>
                   ))}
                 </div>
               </section>
 
               <section className="pt-5 atlas-rule-t">
-                <h3 className="font-display text-base font-bold text-[#1F2922] mb-3">
+                <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-3">
                   Keyboard Shortcuts
                 </h3>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                   <div>
-                    <span className="font-mono-tabular font-semibold text-[#2E5A3E]">Enter / B</span>
-                    <p className="text-[#66614F] mt-0.5">Place bid</p>
+                    <span className="font-mono-tabular font-semibold text-[#2E5A3E] dark:text-[#6EC292]">Enter / B</span>
+                    <p className="text-[#66614F] dark:text-[#8A96A3] mt-0.5">Place bid</p>
                   </div>
                   <div>
-                    <span className="font-mono-tabular font-semibold text-[#B84A35]">P</span>
-                    <p className="text-[#66614F] mt-0.5">Pass lot</p>
+                    <span className="font-mono-tabular font-semibold text-[#B84A35] dark:text-[#E5836B]">P</span>
+                    <p className="text-[#66614F] dark:text-[#8A96A3] mt-0.5">Pass lot</p>
                   </div>
                   <div>
-                    <span className="font-mono-tabular font-semibold text-[#1E4D6B]">1–4</span>
-                    <p className="text-[#66614F] mt-0.5">+$10 / +$20 / +$50 / +$100</p>
+                    <span className="font-mono-tabular font-semibold text-[#1E4D6B] dark:text-[#7BB4D6]">1–4</span>
+                    <p className="text-[#66614F] dark:text-[#8A96A3] mt-0.5">Instant +$10..$100</p>
                   </div>
                   <div>
-                    <span className="font-mono-tabular font-semibold text-[#1F2922]">Z</span>
-                    <p className="text-[#66614F] mt-0.5">Undo last call</p>
+                    <span className="font-mono-tabular font-semibold text-[#1F2922] dark:text-[#EAE3D2]">Z</span>
+                    <p className="text-[#66614F] dark:text-[#8A96A3] mt-0.5">Undo (local only)</p>
                   </div>
                 </div>
               </section>

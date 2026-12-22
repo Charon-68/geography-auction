@@ -69,6 +69,8 @@ export interface RoomSnapshot {
   revealSync: RevealSyncState | null;
   soundEvent: SyncedSoundEvent | null;
   upcomingTeaserNames: string[];
+  turnDeadlineAt?: number | null;
+  turnDurationMs?: number;
   serverTime: number;
 }
 

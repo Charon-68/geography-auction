@@ -52,13 +52,13 @@ const MAX_ZOOM = 6;
 // Natural Earth muted terrain palette varied deterministically by country index
 // so the atlas feels handcrafted and richly painted like a vintage illustrated globe.
 const TERRAIN_WASH = [
-  '#C9D3B0', // soft meadow sage
-  '#D8CFAF', // warm savannah sand
-  '#BBC8A1', // moss hillside
-  '#E0D5B8', // sunlit steppe cream
-  '#C2CCB0', // olive plain
-  '#D2C5A1', // desert parchment
-  '#B4C49F', // pine foothill
+  'var(--atlas-land-0)',
+  'var(--atlas-land-1)',
+  'var(--atlas-land-2)',
+  'var(--atlas-land-3)',
+  'var(--atlas-land-4)',
+  'var(--atlas-land-5)',
+  'var(--atlas-land-6)',
 ];
 
 interface CountryFeature {
@@ -420,7 +420,7 @@ export function WorldAtlasMap({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onDoubleClick={handleDoubleClick}
-      className={`group relative w-full overflow-hidden rounded-lg border-[1.5px] border-[#383226] atlas-ocean-lines select-none ${
+      className={`group relative w-full overflow-hidden rounded-lg border-[1.5px] border-[#383226] dark:border-[#2E3B4A] atlas-ocean-lines select-none ${
         isZoomed ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'
       } ${className}`}
     >
@@ -438,10 +438,10 @@ export function WorldAtlasMap({
             patternUnits="userSpaceOnUse"
             patternTransform="rotate(35)"
           >
-            <line x1="0" y1="0" x2="0" y2="6" stroke="#1F2922" strokeWidth="0.9" strokeOpacity="0.18" />
+            <line x1="0" y1="0" x2="0" y2="6" stroke="var(--atlas-hatch)" strokeWidth="0.9" strokeOpacity="0.18" />
           </pattern>
           <filter id={shadowId} x="-2%" y="-2%" width="104%" height="104%">
-            <feDropShadow dx="0" dy="1.2" stdDeviation="1" floodColor="#1E4D6B" floodOpacity="0.22" />
+            <feDropShadow dx="0" dy="1.2" stdDeviation="1" floodColor="var(--atlas-land-shadow)" floodOpacity="0.26" />
           </filter>
         </defs>
 
@@ -457,7 +457,7 @@ export function WorldAtlasMap({
           <path
             d={GRATICULE_PATH}
             fill="none"
-            stroke="#1E4D6B"
+            stroke="var(--atlas-graticule)"
             strokeWidth={0.6 * strokeScale}
             strokeOpacity="0.18"
           />
@@ -468,10 +468,10 @@ export function WorldAtlasMap({
             y1={MAP_HEIGHT / 2 + 12}
             x2={MAP_WIDTH - 40}
             y2={MAP_HEIGHT / 2 + 12}
-            stroke="#1E4D6B"
+            stroke="var(--atlas-graticule)"
             strokeWidth={0.8 * strokeScale}
             strokeDasharray={`${5 * strokeScale} ${5 * strokeScale}`}
-            strokeOpacity="0.26"
+            strokeOpacity="0.28"
           />
 
           {/* Countries & Territories */}
@@ -481,11 +481,11 @@ export function WorldAtlasMap({
               const isHighlighted = Boolean(activeIso && c.iso2 === activeIso);
               const primaryOwner = owners?.[0];
               const fill = isHighlighted
-                ? '#E2B857'
+                ? 'var(--atlas-highlight-fill)'
                 : primaryOwner
                   ? primaryOwner.color
                   : c.baseFill;
-              const stroke = isHighlighted ? '#B84A35' : '#3E3A2D';
+              const stroke = isHighlighted ? 'var(--atlas-highlight-stroke)' : 'var(--atlas-land-stroke)';
               const strokeWidth = (isHighlighted ? (compact ? 2.4 : 2.1) : 0.65) * invScale;
 
               return (
@@ -526,9 +526,9 @@ export function WorldAtlasMap({
               <path
                 d={routePathD}
                 fill="none"
-                stroke="#FAF4E6"
+                stroke="var(--atlas-route-halo)"
                 strokeWidth={3.2 * strokeScale}
-                strokeOpacity="0.7"
+                strokeOpacity="0.72"
                 strokeLinecap="round"
               />
               <path
@@ -546,7 +546,7 @@ export function WorldAtlasMap({
                   cy={pt.y}
                   r={3.5 * invScale}
                   fill={routeColor}
-                  stroke="#FAF4E6"
+                  stroke="var(--atlas-route-halo)"
                   strokeWidth={1.2 * invScale}
                 />
               ))}
@@ -627,7 +627,7 @@ export function WorldAtlasMap({
 
       {/* Hover-Only Vintage Atlas Zoom Controls (fade + slide smoothly on hover/focus) */}
       <div
-        className={`absolute right-2.5 top-2.5 z-20 flex items-center gap-1 rounded-lg border border-[#383226]/70 bg-[#FAF4E6]/92 p-1 shadow-[2px_2px_0_rgba(31,41,34,0.16)] transition-all duration-200 ease-out opacity-0 -translate-y-1 pointer-events-none group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto ${
+        className={`absolute right-2.5 top-2.5 z-20 flex items-center gap-1 rounded-lg border border-[#383226]/70 dark:border-[#39485A] bg-[#FAF4E6]/92 dark:bg-[#161F29]/92 p-1 shadow-[2px_2px_0_rgba(31,41,34,0.16)] dark:shadow-[2px_2px_0_rgba(0,0,0,0.45)] transition-all duration-200 ease-out opacity-0 -translate-y-1 pointer-events-none group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto ${
           compact ? 'gap-0.5 p-0.5' : ''
         }`}
       >
@@ -640,7 +640,7 @@ export function WorldAtlasMap({
           disabled={view.scale >= MAX_ZOOM - 0.01}
           aria-label="Zoom in map"
           title="Zoom in"
-          className={`inline-flex items-center justify-center rounded-md text-[#1F2922] hover:bg-[#E8DCC2] disabled:opacity-35 transition-colors ${
+          className={`inline-flex items-center justify-center rounded-md text-[#1F2922] dark:text-[#EAE3D2] hover:bg-[#E8DCC2] dark:hover:bg-[#222F3D] disabled:opacity-35 transition-colors ${
             compact ? 'h-6 w-6' : 'h-7 w-7'
           }`}
         >
@@ -655,7 +655,7 @@ export function WorldAtlasMap({
           disabled={view.scale <= MIN_ZOOM + 0.01}
           aria-label="Zoom out map"
           title="Zoom out"
-          className={`inline-flex items-center justify-center rounded-md text-[#1F2922] hover:bg-[#E8DCC2] disabled:opacity-35 transition-colors ${
+          className={`inline-flex items-center justify-center rounded-md text-[#1F2922] dark:text-[#EAE3D2] hover:bg-[#E8DCC2] dark:hover:bg-[#222F3D] disabled:opacity-35 transition-colors ${
             compact ? 'h-6 w-6' : 'h-7 w-7'
           }`}
         >
@@ -667,14 +667,14 @@ export function WorldAtlasMap({
           disabled={!isZoomed}
           aria-label="Reset map zoom"
           title="Reset zoom"
-          className={`inline-flex items-center justify-center rounded-md text-[#1F2922] hover:bg-[#E8DCC2] disabled:opacity-30 transition-colors ${
+          className={`inline-flex items-center justify-center rounded-md text-[#1F2922] dark:text-[#EAE3D2] hover:bg-[#E8DCC2] dark:hover:bg-[#222F3D] disabled:opacity-30 transition-colors ${
             compact ? 'h-6 w-6' : 'h-7 w-7'
           }`}
         >
           <RotateCcw className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} strokeWidth={2.2} />
         </button>
         {isZoomed && (
-          <span className="pl-1 pr-1.5 font-mono-tabular text-[10px] font-bold text-[#434B3E]">
+          <span className="pl-1 pr-1.5 font-mono-tabular text-[10px] font-bold text-[#434B3E] dark:text-[#B8B09E]">
             {view.scale.toFixed(1)}×
           </span>
         )}
@@ -684,7 +684,7 @@ export function WorldAtlasMap({
       {showOrnament && !compact && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-3 left-3 text-[#1E4D6B] opacity-75"
+          className="pointer-events-none absolute bottom-3 left-3 text-[#1E4D6B] dark:text-[#6B9AC0] opacity-75"
         >
           <CompassRoseIcon size={54} />
         </div>
@@ -694,7 +694,7 @@ export function WorldAtlasMap({
       {showOrnament && !compact && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-2.5 right-3 font-mono-tabular text-[10px] text-[#1E4D6B]/75"
+          className="pointer-events-none absolute bottom-2.5 right-3 font-mono-tabular text-[10px] text-[#1E4D6B]/75 dark:text-[#7FA8C9]/75"
         >
           Natural Earth Projection
         </div>
@@ -703,7 +703,7 @@ export function WorldAtlasMap({
       {/* Interactive Atlas Tooltip (zoom-aware coordinates) */}
       {!compact && hovered && tooltipPos && !isDragging && (
         <div
-          className="pointer-events-none absolute z-20 min-w-[160px] max-w-[240px] -translate-x-1/2 -translate-y-full rounded-lg border-[1.5px] border-[#1F2922] bg-[#FAF4E6] px-3 py-2 text-xs text-[#1F2922] shadow-[2px_3px_0_rgba(31,41,34,0.22)]"
+          className="pointer-events-none absolute z-20 min-w-[160px] max-w-[240px] -translate-x-1/2 -translate-y-full rounded-lg border-[1.5px] border-[#1F2922] dark:border-[#39485A] bg-[#FAF4E6] dark:bg-[#161F29] px-3 py-2 text-xs text-[#1F2922] dark:text-[#EAE3D2] shadow-[2px_3px_0_rgba(31,41,34,0.22)] dark:shadow-[2px_3px_0_rgba(0,0,0,0.55)]"
           style={{
             left: `${Math.min(86, Math.max(14, tooltipPos.x))}%`,
             top: `${Math.max(18, tooltipPos.y - 3)}%`,
@@ -711,7 +711,7 @@ export function WorldAtlasMap({
         >
           <div className="font-display font-semibold text-sm leading-tight">{hovered.name}</div>
           {hoveredOwners && hoveredOwners.length > 0 ? (
-            <div className="mt-1.5 space-y-1 border-t border-[#CBBBA0] pt-1.5">
+            <div className="mt-1.5 space-y-1 border-t border-[#CBBBA0] dark:border-[#263240] pt-1.5">
               {hoveredOwners.map((owner) => (
                 <div key={owner.playerName}>
                   <div className="flex items-center gap-1.5 font-semibold">
@@ -721,7 +721,7 @@ export function WorldAtlasMap({
                     />
                     <span>{owner.playerName}</span>
                   </div>
-                  <div className="pl-3.5 text-[11px] text-[#434B3E] font-mono-tabular">
+                  <div className="pl-3.5 text-[11px] text-[#434B3E] dark:text-[#B8B09E] font-mono-tabular">
                     {owner.items
                       .map((it) =>
                         showScores && it.total !== undefined
@@ -734,7 +734,7 @@ export function WorldAtlasMap({
               ))}
             </div>
           ) : (
-            <div className="mt-0.5 text-[11px] text-[#66614F]">
+            <div className="mt-0.5 text-[11px] text-[#66614F] dark:text-[#8A96A3]">
               {activeIso === hovered.iso2 ? 'Currently highlighted' : 'Unclaimed territory'}
             </div>
           )}

@@ -119,11 +119,11 @@ export function SetupView({
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-            className="flex flex-col justify-between lg:col-span-7"
+            className="flex flex-col justify-start lg:col-span-7"
           >
             <div>
               <h1
-                className="font-display-soft font-bold tracking-tight text-[#1F2922] leading-[1.03]"
+                className="font-display-soft font-bold tracking-tight text-[#1F2922] dark:text-[#EAE3D2] leading-[1.03]"
                 style={{ fontSize: 'clamp(2.5rem, 4.9vw, 4.15rem)', textWrap: 'balance' }}
               >
                 {isCountries ? 'World Countries Auction.' : 'World Cities Auction.'}
@@ -146,7 +146,7 @@ export function SetupView({
               <WorldAtlasMap
                 highlightIsoCode={isCountries ? 'JP' : 'IT'}
                 highlightCountryName={isCountries ? 'Japan' : 'Italy'}
-                className="aspect-[960/460] shadow-[4px_5px_0_rgba(31,41,34,0.12)]"
+                className="aspect-[960/460] shadow-[4px_5px_0_rgba(31,41,34,0.12)] dark:shadow-[4px_5px_0_rgba(0,0,0,0.45)]"
               />
             </div>
           </motion.div>
@@ -195,14 +195,14 @@ export function SetupView({
                 >
                 <div>
                   <div className="flex items-baseline justify-between gap-4 pb-4 atlas-rule-b">
-                    <h2 className="font-display-soft text-2xl font-bold text-[#1F2922]">Players</h2>
-                    <span className="font-mono-tabular text-xs font-medium text-[#66614F] whitespace-nowrap">
+                    <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">Players</h2>
+                    <span className="font-mono-tabular text-xs font-medium text-[#66614F] dark:text-[#8A96A3] whitespace-nowrap">
                       {totalLots} {unitLabel}
                     </span>
                   </div>
 
                   <div className="mt-6">
-                    <div className="grid grid-cols-7 gap-1.5 rounded-xl border-[1.5px] border-[#1F2922] bg-[#E8DCC2] p-1">
+                    <div className="grid grid-cols-7 gap-1.5 rounded-xl border-[1.5px] border-[#1F2922] dark:border-[#324152] bg-[#E8DCC2] dark:bg-[#0B1117] p-1">
                       {[2, 3, 4, 5, 6, 7, 8].map((count) => {
                         const active = count === playerCount;
                         return (
@@ -216,9 +216,9 @@ export function SetupView({
                             className={`h-10 rounded-lg font-mono-tabular text-sm font-bold transition-colors ${
                               active
                                 ? isCountries
-                                  ? 'bg-[#1E4D6B] text-[#FAF4E6] border border-[#1F2922]'
-                                  : 'bg-[#2E5A3E] text-[#FAF4E6] border border-[#1F2922]'
-                                : 'text-[#434B3E] hover:text-[#1F2922] hover:bg-[#FAF4E6]/70'
+                                  ? 'bg-[#1E4D6B] dark:bg-[#2B6E96] text-[#FAF4E6] border border-[#1F2922] dark:border-white/15'
+                                  : 'bg-[#2E5A3E] dark:bg-[#3E7C58] text-[#FAF4E6] border border-[#1F2922] dark:border-white/15'
+                                : 'text-[#434B3E] dark:text-[#9CA8B5] hover:text-[#1F2922] dark:hover:text-[#EAE3D2] hover:bg-[#FAF4E6]/70 dark:hover:bg-[#1C2733]'
                             }`}
                           >
                             {count}
@@ -236,7 +236,7 @@ export function SetupView({
                           audio.playClick();
                           handleShuffleNames();
                         }}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1E4D6B] hover:text-[#B84A35] transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1E4D6B] dark:text-[#7BB4D6] hover:text-[#B84A35] dark:hover:text-[#E5B85B] transition-colors whitespace-nowrap"
                       >
                         <Shuffle className="h-3 w-3" />
                         <span>Shuffle</span>
@@ -247,10 +247,10 @@ export function SetupView({
                       {Array.from({ length: playerCount }).map((_, idx) => (
                         <div
                           key={idx}
-                          className="flex items-center gap-2.5 rounded-lg border-[1.5px] border-[#BFA988] bg-[#FCF8EE] px-3 py-2.5 focus-within:border-[#1F2922] transition-colors"
+                          className="flex items-center gap-2.5 rounded-lg border-[1.5px] border-[#BFA988] dark:border-[#324152] bg-[#FCF8EE] dark:bg-[#1C2733] px-3 py-2.5 focus-within:border-[#1F2922] dark:focus-within:border-[#D9A744] transition-colors"
                         >
                           <span
-                            className="h-3.5 w-3.5 rounded-sm border border-[#1F2922]/50 shrink-0"
+                            className="h-3.5 w-3.5 rounded-sm border border-[#1F2922]/50 dark:border-white/25 shrink-0"
                             style={{ backgroundColor: PLAYER_COLORS[idx % PLAYER_COLORS.length] }}
                             aria-hidden="true"
                           />
@@ -261,9 +261,9 @@ export function SetupView({
                             onChange={(e) => handleNameChange(idx, e.target.value)}
                             placeholder={`Player ${idx + 1}`}
                             aria-label={`Player ${idx + 1} name`}
-                            className="w-full bg-transparent text-sm font-medium text-[#1F2922] placeholder-[#8F7F63] focus:outline-none"
+                            className="w-full bg-transparent text-sm font-medium text-[#1F2922] dark:text-[#EAE3D2] placeholder-[#8F7F63] dark:placeholder-[#6B7987] focus:outline-none"
                           />
-                          <span className="font-mono-tabular text-[11px] text-[#8F7F63] shrink-0">
+                          <span className="font-mono-tabular text-[11px] text-[#8F7F63] dark:text-[#788593] shrink-0">
                             {idx + 1}
                           </span>
                         </div>
@@ -274,11 +274,11 @@ export function SetupView({
                   {/* Shared Buy-in & Picks Per Player */}
                   <div className="mt-6 pt-5 atlas-rule-t grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
-                      <label htmlFor="buy-in-input" className="block text-xs font-semibold text-[#1F2922] mb-1.5">
+                      <label htmlFor="buy-in-input" className="block text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-1.5">
                         Buy-in each
                       </label>
-                      <div className="flex items-center rounded-lg border-[1.5px] border-[#BFA988] bg-[#FCF8EE] focus-within:border-[#1F2922] transition-colors">
-                        <span className="pl-3 font-mono-tabular text-sm font-semibold text-[#66614F]">
+                      <div className="flex items-center rounded-lg border-[1.5px] border-[#BFA988] dark:border-[#324152] bg-[#FCF8EE] dark:bg-[#1C2733] focus-within:border-[#1F2922] dark:focus-within:border-[#D9A744] transition-colors">
+                        <span className="pl-3 font-mono-tabular text-sm font-semibold text-[#66614F] dark:text-[#8A96A3]">
                           $
                         </span>
                         <input
@@ -290,7 +290,7 @@ export function SetupView({
                           value={budgetInput}
                           onChange={(e) => setBudgetInput(e.target.value)}
                           onBlur={() => setBudgetInput(String(Math.max(picksPerPlayer * 10, effectiveBudget)))}
-                          className="h-10 w-full bg-transparent px-2 font-mono-tabular text-sm font-bold text-[#1F2922] focus:outline-none"
+                          className="h-10 w-full bg-transparent px-2 font-mono-tabular text-sm font-bold text-[#1F2922] dark:text-[#EAE3D2] focus:outline-none"
                         />
                       </div>
                       <div className="mt-1.5 flex items-center gap-1">
@@ -306,8 +306,8 @@ export function SetupView({
                               }}
                               className={`flex-1 rounded-md py-1 font-mono-tabular text-[11px] font-semibold transition-colors ${
                                 active
-                                  ? 'bg-[#1F2922] text-[#FAF4E6]'
-                                  : 'bg-[#E8DCC2] text-[#434B3E] hover:bg-[#DECDA8]'
+                                  ? 'bg-[#1F2922] dark:bg-[#D9A744] text-[#FAF4E6] dark:text-[#161F29]'
+                                  : 'bg-[#E8DCC2] dark:bg-[#0B1117] text-[#434B3E] dark:text-[#9CA8B5] hover:bg-[#DECDA8] dark:hover:bg-[#222F3D]'
                               }`}
                             >
                               ${amt >= 1000 ? `${amt / 1000}k` : amt}
@@ -318,10 +318,10 @@ export function SetupView({
                     </div>
 
                     <div>
-                      <span className="block text-xs font-semibold text-[#1F2922] mb-1.5">
+                      <span className="block text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-1.5">
                         {isCountries ? 'Countries each' : 'Cities each'}
                       </span>
-                      <div className="flex items-center justify-between rounded-lg border-[1.5px] border-[#BFA988] bg-[#FCF8EE] p-1 h-[43px]">
+                      <div className="flex items-center justify-between rounded-lg border-[1.5px] border-[#BFA988] dark:border-[#324152] bg-[#FCF8EE] dark:bg-[#1C2733] p-1 h-[43px]">
                         <button
                           type="button"
                           disabled={picksPerPlayer <= MIN_PICKS}
@@ -330,11 +330,11 @@ export function SetupView({
                             setPicksPerPlayer((p) => Math.max(MIN_PICKS, p - 1));
                           }}
                           aria-label="Decrease picks per player"
-                          className="inline-flex h-8 w-9 items-center justify-center rounded-md bg-[#E8DCC2] text-[#1F2922] hover:bg-[#DECDA8] disabled:opacity-35 transition-colors"
+                          className="inline-flex h-8 w-9 items-center justify-center rounded-md bg-[#E8DCC2] dark:bg-[#0B1117] text-[#1F2922] dark:text-[#EAE3D2] hover:bg-[#DECDA8] dark:hover:bg-[#222F3D] disabled:opacity-35 transition-colors"
                         >
                           <Minus className="h-3.5 w-3.5" strokeWidth={2.5} />
                         </button>
-                        <span className="font-mono-tabular text-base font-bold text-[#1F2922]">
+                        <span className="font-mono-tabular text-base font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                           {picksPerPlayer}
                         </span>
                         <button
@@ -345,12 +345,12 @@ export function SetupView({
                             setPicksPerPlayer((p) => Math.min(MAX_PICKS, p + 1));
                           }}
                           aria-label="Increase picks per player"
-                          className="inline-flex h-8 w-9 items-center justify-center rounded-md bg-[#E8DCC2] text-[#1F2922] hover:bg-[#DECDA8] disabled:opacity-35 transition-colors"
+                          className="inline-flex h-8 w-9 items-center justify-center rounded-md bg-[#E8DCC2] dark:bg-[#0B1117] text-[#1F2922] dark:text-[#EAE3D2] hover:bg-[#DECDA8] dark:hover:bg-[#222F3D] disabled:opacity-35 transition-colors"
                         >
                           <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
                         </button>
                       </div>
-                      <div className="mt-1.5 text-center font-mono-tabular text-[11px] text-[#66614F]">
+                      <div className="mt-1.5 text-center font-mono-tabular text-[11px] text-[#66614F] dark:text-[#8A96A3]">
                         {totalLots} total {unitLabel}
                       </div>
                     </div>
@@ -377,30 +377,30 @@ export function SetupView({
         {/* Minimal Numbers Strip */}
         <div className="mt-10 grid grid-cols-2 gap-y-5 gap-x-8 py-6 atlas-rule-t atlas-rule-b sm:grid-cols-4">
           <div>
-            <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922]">
+            <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
               {stats.total}
             </div>
-            <div className="mt-1 text-xs text-[#66614F]">
+            <div className="mt-1 text-xs text-[#66614F] dark:text-[#8A96A3]">
               {isCountries ? 'Countries' : 'Cities'}
             </div>
           </div>
           <div>
-            <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922]">
+            <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
               ${effectiveBudget.toLocaleString()}
             </div>
-            <div className="mt-1 text-xs text-[#66614F]">Buy-in</div>
+            <div className="mt-1 text-xs text-[#66614F] dark:text-[#8A96A3]">Buy-in</div>
           </div>
           <div>
-            <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922]">
+            <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
               {picksPerPlayer}
             </div>
-            <div className="mt-1 text-xs text-[#66614F]">Per player</div>
+            <div className="mt-1 text-xs text-[#66614F] dark:text-[#8A96A3]">Per player</div>
           </div>
           <div>
-            <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922]">
+            <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
               {maxScore.toLocaleString()}
             </div>
-            <div className="mt-1 text-xs text-[#66614F]">Max score</div>
+            <div className="mt-1 text-xs text-[#66614F] dark:text-[#8A96A3]">Max score</div>
           </div>
         </div>
       </section>
@@ -408,17 +408,17 @@ export function SetupView({
       {/* Scoring Factors Index */}
       <section id="scoring-factors" className="mx-auto max-w-[1440px] px-4 pt-4 pb-16 sm:px-6 lg:px-10">
         <div className="flex items-baseline justify-between gap-4 pb-5 atlas-rule-b">
-          <h2 className="font-display-soft text-2xl font-bold text-[#1F2922]">Scoring Factors</h2>
-          <span className="font-mono-tabular text-xs text-[#66614F]">50 each · 500 max</span>
+          <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">Scoring Factors</h2>
+          <span className="font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">50 each · 500 max</span>
         </div>
 
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-x-8 gap-y-4">
           {FACTORS.map((f, idx) => (
             <div key={f.key} className="pb-3.5 atlas-rule-b flex items-baseline gap-2.5">
-              <span className="font-mono-tabular text-xs font-semibold text-[#B84A35]">
+              <span className="font-mono-tabular text-xs font-semibold text-[#B84A35] dark:text-[#D9A744]">
                 {String(idx + 1).padStart(2, '0')}
               </span>
-              <span className="text-sm font-semibold text-[#1F2922]">{f.label}</span>
+              <span className="text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{f.label}</span>
             </div>
           ))}
         </div>

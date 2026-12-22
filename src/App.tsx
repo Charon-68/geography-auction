@@ -53,10 +53,26 @@ export default function App() {
   const [savedNames, setSavedNames] = useState<string[]>(INITIAL_NAMES);
   const [savedBudget, setSavedBudget] = useState<number>(STARTING_BUDGET);
   const [savedPicks, setSavedPicks] = useState<number>(CITIES_PER_PLAYER);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('meridian_theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem('meridian_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   const mp = useMultiplayerRoom();
   const inOnlineRoom = Boolean(mp.snapshot);
@@ -710,7 +726,7 @@ export default function App() {
         : undefined;
 
   return (
-    <div className="relative min-h-screen bg-[#F2E9D5] text-[#1F2922] flex flex-col">
+    <div className="relative min-h-screen bg-[#F2E9D5] text-[#1F2922] dark:bg-[#0E141B] dark:text-[#EAE3D2] flex flex-col transition-colors duration-250">
       {/* Subtle tactile printed paper grain overlay */}
       <div aria-hidden="true" className="paper-grain-overlay" />
 
@@ -721,8 +737,10 @@ export default function App() {
         <TopBar
           phase={inOnlineLobby ? 'REVEALING' : displayState.phase}
           mode={activeMode}
+          theme={theme}
           soundEnabled={soundEnabled}
           voiceEnabled={voiceEnabled}
+          onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           onToggleSound={() => setSoundEnabled((v) => !v)}
           onToggleVoice={() => setVoiceEnabled((v) => !v)}
           onOpenRules={() => setRulesOpen(true)}
@@ -785,6 +803,9 @@ export default function App() {
                   isHost={mp.isHost}
                   connectedByPlayerId={connectedByPlayerId}
                   autoAwardSync={inOnlineGame ? mp.snapshot?.autoAwardSync : null}
+                  turnDeadlineAt={inOnlineGame ? mp.snapshot?.turnDeadlineAt : null}
+                  turnDurationMs={inOnlineGame ? mp.snapshot?.turnDurationMs : 10000}
+                  serverTime={inOnlineGame ? mp.snapshot?.serverTime : undefined}
                   onPlaceBid={inOnlineGame ? mp.placeBid : handlePlaceBid}
                   onPass={inOnlineGame ? mp.pass : handlePass}
                   onUndo={inOnlineGame ? mp.undo : handleUndo}
@@ -842,7 +863,7 @@ export default function App() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F2922]/55 p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F2922]/55 dark:bg-black/70 p-4"
             onClick={() => setConfirmRestartOpen(false)}
           >
             <motion.div
@@ -853,10 +874,10 @@ export default function App() {
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-md atlas-plate rounded-xl p-6"
             >
-              <h3 className="font-display-soft text-2xl font-bold text-[#1F2922]">
+              <h3 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                 {inOnlineRoom ? 'Leave online room?' : 'Leave current auction?'}
               </h3>
-              <p className="mt-2 text-sm text-[#434B3E]">
+              <p className="mt-2 text-sm text-[#434B3E] dark:text-[#B8B09E]">
                 {inOnlineRoom
                   ? 'You will exit the room and return to the start screen.'
                   : `Your current bids and claimed ${

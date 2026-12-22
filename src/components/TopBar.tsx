@@ -1,4 +1,4 @@
-import { RotateCcw, Volume2, VolumeX, BookOpen, Mic, MicOff } from 'lucide-react';
+import { RotateCcw, Volume2, VolumeX, BookOpen, Mic, MicOff, Moon, Sun } from 'lucide-react';
 import type { GameMode, GamePhase } from '../types/game';
 import { MeridianMark } from './MeridianLogo';
 import { AtlasButton } from './AtlasControls';
@@ -6,8 +6,10 @@ import { AtlasButton } from './AtlasControls';
 interface TopBarProps {
   phase: GamePhase;
   mode: GameMode;
+  theme: 'light' | 'dark';
   soundEnabled: boolean;
   voiceEnabled: boolean;
+  onToggleTheme: () => void;
   onToggleSound: () => void;
   onToggleVoice: () => void;
   onOpenRules: () => void;
@@ -22,8 +24,10 @@ interface TopBarProps {
 export function TopBar({
   phase,
   mode,
+  theme,
   soundEnabled,
   voiceEnabled,
+  onToggleTheme,
   onToggleSound,
   onToggleVoice,
   onOpenRules,
@@ -35,16 +39,16 @@ export function TopBar({
   onScrollToSection,
 }: TopBarProps) {
   const isSetup = phase === 'SETUP';
-  const markAccent = mode === 'countries' ? '#1E4D6B' : '#B84A35';
+  const markAccent = mode === 'countries' ? '#2B6E96' : '#C95B44';
 
   return (
     <header className="sticky top-0 z-40 h-16 w-full atlas-header">
-      <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-8 px-4 sm:px-6 lg:px-10">
+      <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6 lg:px-10">
         {/* Zone 1: Single-line brand mark */}
         <button
           type="button"
           onClick={isSetup && !hideHeaderStart ? () => window.scrollTo({ top: 0, behavior: 'smooth' }) : onRequestRestart}
-          className="inline-flex items-center gap-2.5 text-[#1F2922] transition-opacity hover:opacity-80 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2.5 text-[#1F2922] dark:text-[#EAE3D2] transition-opacity hover:opacity-80 whitespace-nowrap shrink-0"
         >
           <MeridianMark size={28} accent={markAccent} />
           <span className="font-display-soft text-2xl font-bold tracking-tight">Meridian</span>
@@ -52,30 +56,45 @@ export function TopBar({
 
         {/* Zone 2: Clean single-line navigation links or live game progress */}
         {isSetup && !lotProgressText ? (
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#434B3E]">
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#434B3E] dark:text-[#B8B09E]">
             <button
               type="button"
               onClick={() => onScrollToSection?.('scoring-factors')}
-              className="hover:text-[#1F2922] hover:underline underline-offset-4 decoration-[#B84A35] transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[#1F2922] dark:hover:text-[#EAE3D2] hover:underline underline-offset-4 decoration-[#B84A35] dark:decoration-[#D9A744] transition-colors whitespace-nowrap shrink-0"
             >
               Scoring Factors
             </button>
             <button
               type="button"
               onClick={onOpenRules}
-              className="hover:text-[#1F2922] hover:underline underline-offset-4 decoration-[#B84A35] transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[#1F2922] dark:hover:text-[#EAE3D2] hover:underline underline-offset-4 decoration-[#B84A35] dark:decoration-[#D9A744] transition-colors whitespace-nowrap shrink-0"
             >
               Rules
             </button>
           </nav>
         ) : (
-          <div className="hidden sm:flex items-center gap-2.5 text-xs font-medium text-[#434B3E] font-mono-tabular whitespace-nowrap shrink-0">
+          <div className="hidden sm:flex items-center gap-2.5 text-xs font-medium text-[#434B3E] dark:text-[#B8B09E] font-mono-tabular whitespace-nowrap shrink-0">
             {lotProgressText && <span>{lotProgressText}</span>}
           </div>
         )}
 
-        {/* Zone 3: Audio controls + primary action */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Zone 3: Theme + Audio controls + primary action */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <AtlasButton
+            variant="ghost"
+            size="sm"
+            silent
+            onClick={onToggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+            className="h-11 w-11 px-0"
+          >
+            {theme === 'dark' ? (
+              <Sun className="h-[20px] w-[20px] text-[#E5B85B]" strokeWidth={2.2} />
+            ) : (
+              <Moon className="h-[20px] w-[20px] text-[#1F2922]" strokeWidth={2.2} />
+            )}
+          </AtlasButton>
           <AtlasButton
             variant="ghost"
             size="sm"
@@ -86,9 +105,9 @@ export function TopBar({
             className="h-11 w-11 px-0"
           >
             {voiceEnabled ? (
-              <Mic className="h-[22px] w-[22px] text-[#1F2922]" strokeWidth={2.2} />
+              <Mic className="h-[22px] w-[22px] text-[#1F2922] dark:text-[#EAE3D2]" strokeWidth={2.2} />
             ) : (
-              <MicOff className="h-[22px] w-[22px] text-[#66614F]" strokeWidth={2} />
+              <MicOff className="h-[22px] w-[22px] text-[#66614F] dark:text-[#8A96A3]" strokeWidth={2} />
             )}
           </AtlasButton>
           <AtlasButton
@@ -101,9 +120,9 @@ export function TopBar({
             className="h-11 w-11 px-0"
           >
             {soundEnabled ? (
-              <Volume2 className="h-[22px] w-[22px] text-[#1F2922]" strokeWidth={2.2} />
+              <Volume2 className="h-[22px] w-[22px] text-[#1F2922] dark:text-[#EAE3D2]" strokeWidth={2.2} />
             ) : (
-              <VolumeX className="h-[22px] w-[22px] text-[#66614F]" strokeWidth={2} />
+              <VolumeX className="h-[22px] w-[22px] text-[#66614F] dark:text-[#8A96A3]" strokeWidth={2} />
             )}
           </AtlasButton>
 

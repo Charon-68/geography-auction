@@ -90,15 +90,15 @@ export function AtlasSegmented<T extends string>({
 }: AtlasSegmentedProps<T>) {
   const activeBg =
     accent === 'ocean'
-      ? 'bg-[#1E4D6B] text-[#FAF4E6]'
+      ? 'bg-[#1E4D6B] dark:bg-[#2B6E96] text-[#FAF4E6]'
       : accent === 'mustard'
-        ? 'bg-[#D9A438] text-[#1F2922]'
-        : 'bg-[#2E5A3E] text-[#FAF4E6]';
+        ? 'bg-[#D9A438] text-[#161F29]'
+        : 'bg-[#2E5A3E] dark:bg-[#3E7C58] text-[#FAF4E6]';
 
   return (
     <div
       role="tablist"
-      className={`inline-flex items-center gap-1 rounded-xl border-[1.5px] border-[#1F2922] bg-[#E8DCC2] p-1 shadow-[2px_2px_0_rgba(31,41,34,0.18)] ${className}`}
+      className={`inline-flex items-center gap-1 rounded-xl border-[1.5px] border-[#1F2922] dark:border-[#324152] bg-[#E8DCC2] dark:bg-[#0B1117] p-1 shadow-[2px_2px_0_rgba(31,41,34,0.18)] dark:shadow-[2px_2px_0_rgba(0,0,0,0.45)] ${className}`}
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -116,15 +116,15 @@ export function AtlasSegmented<T extends string>({
             }}
             className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
               active
-                ? `${activeBg} border border-[#1F2922]/40`
-                : 'text-[#434B3E] hover:text-[#1F2922] hover:bg-[#FAF4E6]/60'
+                ? `${activeBg} border border-[#1F2922]/40 dark:border-white/15`
+                : 'text-[#434B3E] dark:text-[#9CA8B5] hover:text-[#1F2922] dark:hover:text-[#EAE3D2] hover:bg-[#FAF4E6]/60 dark:hover:bg-[#1C2733]/80'
             }`}
           >
             <span>{opt.label}</span>
             {opt.count && (
               <span
                 className={`font-mono-tabular text-xs font-medium ${
-                  active ? 'opacity-85' : 'text-[#66614F]'
+                  active ? 'opacity-85' : 'text-[#66614F] dark:text-[#788593]'
                 }`}
               >
                 {opt.count}

@@ -80,10 +80,13 @@ interface RoomRecord {
   upcomingTeaserNames: string[];
   timers: Set<NodeJS.Timeout>;
   phaseToken: number;
+  turnDeadlineAt: number | null;
   hostTransferTimer: NodeJS.Timeout | null;
   sseClients: Set<{ memberId: string; res: express.Response }>;
   lastActivityAt: number;
 }
+
+const TURN_DURATION_MS = 10_000;
 
 interface SocketMeta {
   roomCode: string | null;
@@ -157,6 +160,7 @@ function pickAvailableColor(members: InternalMember[]): string {
 
 function clearRoomTimers(room: RoomRecord): void {
   room.phaseToken += 1;
+  room.turnDeadlineAt = null;
   for (const t of room.timers) {
     clearTimeout(t);
   }
@@ -287,6 +291,8 @@ function buildSnapshot(room: RoomRecord): RoomSnapshot {
     revealSync: revealSyncOut,
     soundEvent: room.lastSoundEvent,
     upcomingTeaserNames: room.upcomingTeaserNames,
+    turnDeadlineAt: room.turnDeadlineAt,
+    turnDurationMs: TURN_DURATION_MS,
     serverTime: Date.now(),
   };
 }
@@ -357,11 +363,118 @@ function refreshTeasers(room: RoomRecord): void {
   room.upcomingTeaserNames = pool.length > 0 ? pool : ['Atlas', 'Meridian', 'Mystery', 'Horizon'];
 }
 
+function performPassServer(room: RoomRecord, passerId: string): void {
+  const prev = room.gameState;
+  if (!prev || prev.phase !== 'BIDDING' || !prev.currentCity) return;
+  if (prev.activePlayerId !== passerId) return;
+  const passer = prev.players.find((p) => p.id === passerId);
+  if (!passer) return;
+
+  const nextPassed = [...prev.passedPlayerIds, passer.id];
+  const nextHistory: AuctionGameState['bidHistory'] = [
+    ...prev.bidHistory,
+    { playerId: passer.id, playerName: passer.name, amount: 0, type: 'pass' },
+  ];
+
+  if (prev.highestBidderId) {
+    const nextActive = getNextEligiblePlayerId(
+      prev.players,
+      passer.id,
+      [...nextPassed, prev.highestBidderId],
+      prev.citiesPerPlayer
+    );
+    if (!nextActive) {
+      closeLotAsSoldServer(room, prev.highestBidderId, prev.currentBid, nextHistory);
+      return;
+    }
+    room.gameState = {
+      ...prev,
+      passedPlayerIds: nextPassed,
+      activePlayerId: nextActive,
+      bidHistory: nextHistory,
+      lotUndoStack: [],
+    };
+    startTurnTimer(room);
+    broadcastRoom(room, { type: 'pass' });
+    return;
+  }
+
+  const nextActive = getNextEligiblePlayerId(
+    prev.players,
+    passer.id,
+    nextPassed,
+    prev.citiesPerPlayer
+  );
+  if (!nextActive) {
+    room.gameState = {
+      ...prev,
+      phase: 'UNSOLD_BANNER',
+      passedPlayerIds: nextPassed,
+      bidHistory: nextHistory,
+      lotUndoStack: [],
+      lastUnsold: prev.currentCity,
+      lastSold: null,
+      unsoldHistory: [
+        ...prev.unsoldHistory,
+        {
+          city: prev.currentCity,
+          lotNumber: prev.lotNumber,
+          isReplacement: prev.isReplacementLot,
+        },
+      ],
+    };
+    clearRoomTimers(room);
+    broadcastRoom(room, { type: 'unsold' });
+    scheduleRoomTimer(room, 2500, () => {
+      if (!room.gameState || room.gameState.phase !== 'UNSOLD_BANNER') return;
+      advanceAfterResolutionServer(room, true);
+    });
+    return;
+  }
+
+  room.gameState = {
+    ...prev,
+    passedPlayerIds: nextPassed,
+    activePlayerId: nextActive,
+    bidHistory: nextHistory,
+    lotUndoStack: [],
+  };
+  startTurnTimer(room);
+  broadcastRoom(room, { type: 'pass' });
+}
+
+function startTurnTimer(room: RoomRecord): void {
+  clearRoomTimers(room);
+  const gs = room.gameState;
+  if (!gs || gs.phase !== 'BIDDING' || !gs.activePlayerId) {
+    room.turnDeadlineAt = null;
+    return;
+  }
+  const activeIdAtStart = gs.activePlayerId;
+  const lotAtStart = gs.lotNumber;
+  const histLenAtStart = gs.bidHistory.length;
+  room.turnDeadlineAt = Date.now() + TURN_DURATION_MS;
+  scheduleRoomTimer(room, TURN_DURATION_MS, () => {
+    const curr = room.gameState;
+    if (
+      !curr ||
+      curr.phase !== 'BIDDING' ||
+      curr.activePlayerId !== activeIdAtStart ||
+      curr.lotNumber !== lotAtStart ||
+      curr.bidHistory.length !== histLenAtStart
+    ) {
+      return;
+    }
+    performPassServer(room, activeIdAtStart);
+  });
+}
+
 function startRevealingPhaseTimer(room: RoomRecord): void {
   clearRoomTimers(room);
   scheduleRoomTimer(room, 820, () => {
     if (!room.gameState || room.gameState.phase !== 'REVEALING') return;
     room.gameState = { ...room.gameState, phase: 'BIDDING' };
+    startTurnTimer(room);
     broadcastRoom(room);
   });
 }
@@ -988,6 +1101,7 @@ function createRoomRecord(
     upcomingTeaserNames: [],
     timers: new Set(),
     phaseToken: 0,
+    turnDeadlineAt: null,
     hostTransferTimer: null,
     sseClients: new Set(),
     lastActivityAt: Date.now(),
@@ -1354,6 +1468,7 @@ function executeRoomCommand(
       if (!isHost && caller.id !== room.gameState.activePlayerId) return;
       clearRoomTimers(room);
       room.gameState = { ...room.gameState, phase: 'BIDDING' };
+      startTurnTimer(room);
       broadcastRoom(room);
       return;
     }
@@ -1375,13 +1490,6 @@ function executeRoomCommand(
       }
 
       const amount = msg.amount;
-      const snapshot = {
-        currentBid: prev.currentBid,
-        highestBidderId: prev.highestBidderId,
-        passedPlayerIds: prev.passedPlayerIds,
-        activePlayerId: prev.activePlayerId,
-        bidHistory: prev.bidHistory,
-      };
       const nextHistory: AuctionGameState['bidHistory'] = [
         ...prev.bidHistory,
         { playerId: bidder.id, playerName: bidder.name, amount, type: 'bid' },
@@ -1432,8 +1540,9 @@ function executeRoomCommand(
         passedPlayerIds: nextPassed,
         activePlayerId: nextActive,
         bidHistory: nextHistory,
-        lotUndoStack: [...prev.lotUndoStack, snapshot],
+        lotUndoStack: [],
       };
+      startTurnTimer(room);
       broadcastRoom(room, { type: 'bid', intensity: bidCount });
       return;
     }
@@ -1445,104 +1554,12 @@ function executeRoomCommand(
         onError('NOT_YOUR_TURN', 'Wait for your turn to pass.');
         return;
       }
-      const passer = prev.players.find((p) => p.id === caller.id);
-      if (!passer) return;
-
-      const snapshot = {
-        currentBid: prev.currentBid,
-        highestBidderId: prev.highestBidderId,
-        passedPlayerIds: prev.passedPlayerIds,
-        activePlayerId: prev.activePlayerId,
-        bidHistory: prev.bidHistory,
-      };
-      const nextPassed = [...prev.passedPlayerIds, passer.id];
-      const nextHistory: AuctionGameState['bidHistory'] = [
-        ...prev.bidHistory,
-        { playerId: passer.id, playerName: passer.name, amount: 0, type: 'pass' },
-      ];
-
-      if (prev.highestBidderId) {
-        const nextActive = getNextEligiblePlayerId(
-          prev.players,
-          passer.id,
-          [...nextPassed, prev.highestBidderId],
-          prev.citiesPerPlayer
-        );
-        if (!nextActive) {
-          closeLotAsSoldServer(room, prev.highestBidderId, prev.currentBid, nextHistory);
-          return;
-        }
-        room.gameState = {
-          ...prev,
-          passedPlayerIds: nextPassed,
-          activePlayerId: nextActive,
-          bidHistory: nextHistory,
-          lotUndoStack: [...prev.lotUndoStack, snapshot],
-        };
-        broadcastRoom(room, { type: 'pass' });
-        return;
-      }
-
-      const nextActive = getNextEligiblePlayerId(
-        prev.players,
-        passer.id,
-        nextPassed,
-        prev.citiesPerPlayer
-      );
-      if (!nextActive) {
-        room.gameState = {
-          ...prev,
-          phase: 'UNSOLD_BANNER',
-          passedPlayerIds: nextPassed,
-          bidHistory: nextHistory,
-          lotUndoStack: [],
-          lastUnsold: prev.currentCity,
-          lastSold: null,
-          unsoldHistory: [
-            ...prev.unsoldHistory,
-            {
-              city: prev.currentCity,
-              lotNumber: prev.lotNumber,
-              isReplacement: prev.isReplacementLot,
-            },
-          ],
-        };
-        clearRoomTimers(room);
-        broadcastRoom(room, { type: 'unsold' });
-        scheduleRoomTimer(room, 2500, () => {
-          if (!room.gameState || room.gameState.phase !== 'UNSOLD_BANNER') return;
-          advanceAfterResolutionServer(room, true);
-        });
-        return;
-      }
-
-      room.gameState = {
-        ...prev,
-        passedPlayerIds: nextPassed,
-        activePlayerId: nextActive,
-        bidHistory: nextHistory,
-        lotUndoStack: [...prev.lotUndoStack, snapshot],
-      };
-      broadcastRoom(room, { type: 'pass' });
+      performPassServer(room, caller.id);
       return;
     }
 
     case 'auction:undo': {
-      const prev = room.gameState;
-      if (!prev || prev.phase !== 'BIDDING' || prev.lotUndoStack.length === 0) return;
-      const lastEntry = prev.bidHistory[prev.bidHistory.length - 1];
-      if (!isHost && lastEntry?.playerId !== caller.id) return;
-      const snapshot = prev.lotUndoStack[prev.lotUndoStack.length - 1];
-      room.gameState = {
-        ...prev,
-        currentBid: snapshot.currentBid,
-        highestBidderId: snapshot.highestBidderId,
-        passedPlayerIds: snapshot.passedPlayerIds,
-        activePlayerId: snapshot.activePlayerId,
-        bidHistory: snapshot.bidHistory,
-        lotUndoStack: prev.lotUndoStack.slice(0, -1),
-      };
-      broadcastRoom(room);
+      onError('UNDO_DISABLED', 'Undo is disabled in online multiplayer rooms.');
       return;
     }
 

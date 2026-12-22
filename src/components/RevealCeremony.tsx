@@ -85,7 +85,9 @@ export function RevealCeremony({
 }: RevealCeremonyProps) {
   const isCountries = mode === 'countries';
   const primaryVariant = isCountries ? 'ocean' : 'forest';
-  const accentHex = isCountries ? '#1E4D6B' : '#B84A35';
+  const accentTextClass = isCountries
+    ? 'text-[#1E4D6B] dark:text-[#7AB8DC]'
+    : 'text-[#B84A35] dark:text-[#E5836B]';
 
   const [localAutoPlay, setLocalAutoPlay] = useState(false);
   const [localPaceMode, setLocalPaceMode] = useState<'normal' | 'fast'>('normal');
@@ -468,17 +470,17 @@ export function RevealCeremony({
       {/* Clean Header Control Strip */}
       <div className="flex flex-col gap-4 pb-6 atlas-rule-b lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-baseline gap-4">
-          <h1 className="font-display-soft text-3xl sm:text-4xl font-bold text-[#1F2922]">
+          <h1 className="font-display-soft text-3xl sm:text-4xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
             {allRevealed && !activeRevealItem ? 'Final Tally' : 'Reveal Ceremony'}
           </h1>
-          <span className="font-mono-tabular text-xs font-semibold text-[#66614F]">
+          <span className="font-mono-tabular text-xs font-semibold text-[#66614F] dark:text-[#8A96A3]">
             {revealedCityIds.length} / {revealSequence.length}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {!canControlReveal ? (
-            <span className="text-sm font-semibold text-[#434B3E]">
+            <span className="text-sm font-semibold text-[#434B3E] dark:text-[#B8B09E]">
               {activeRevealItem
                 ? `${activeRevealItem.cityName} · ${animatedScore}`
                 : allRevealed
@@ -489,7 +491,7 @@ export function RevealCeremony({
             </span>
           ) : !allRevealed || activeRevealItem ? (
             <>
-              <div className="inline-flex rounded-lg border border-[#CBBBA0] bg-[#E8DCC2]/70 p-0.5 text-xs font-semibold">
+              <div className="inline-flex rounded-lg border border-[#CBBBA0] dark:border-[#263240] bg-[#E8DCC2]/70 dark:bg-[#0B1117] p-0.5 text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => {
@@ -499,8 +501,8 @@ export function RevealCeremony({
                   }}
                   className={`rounded-md px-2.5 py-1 transition-colors ${
                     paceMode === 'normal'
-                      ? 'bg-[#FAF4E6] text-[#1F2922] shadow-sm'
-                      : 'text-[#66614F] hover:text-[#1F2922]'
+                      ? 'bg-[#FAF4E6] dark:bg-[#1C2733] text-[#1F2922] dark:text-[#EAE3D2] shadow-sm'
+                      : 'text-[#66614F] dark:text-[#8A96A3] hover:text-[#1F2922] dark:hover:text-[#EAE3D2]'
                   }`}
                 >
                   Normal
@@ -514,8 +516,8 @@ export function RevealCeremony({
                   }}
                   className={`rounded-md px-2.5 py-1 transition-colors ${
                     paceMode === 'fast'
-                      ? 'bg-[#FAF4E6] text-[#1F2922] shadow-sm'
-                      : 'text-[#66614F] hover:text-[#1F2922]'
+                      ? 'bg-[#FAF4E6] dark:bg-[#1C2733] text-[#1F2922] dark:text-[#EAE3D2] shadow-sm'
+                      : 'text-[#66614F] dark:text-[#8A96A3] hover:text-[#1F2922] dark:hover:text-[#EAE3D2]'
                   }`}
                 >
                   Fast
@@ -584,15 +586,15 @@ export function RevealCeremony({
           {analytics.bestBargain && (
             <div className="atlas-plate-soft rounded-xl px-5 py-4 flex items-center justify-between gap-4">
               <div className="min-w-0">
-                <div className="text-xs font-bold text-[#2E5A3E]">Biggest Steal</div>
-                <div className="font-display-soft text-xl font-bold text-[#1F2922] truncate">
+                <div className="text-xs font-bold text-[#2E5A3E] dark:text-[#52A875]">Biggest Steal</div>
+                <div className="font-display-soft text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2] truncate">
                   {analytics.bestBargain.city.name}
                 </div>
-                <div className="text-xs text-[#66614F]">
+                <div className="text-xs text-[#66614F] dark:text-[#8A96A3]">
                   {analytics.bestBargain.ownerName} · Paid ${analytics.bestBargain.price} vs (${analytics.bestBargain.fairValue})
                 </div>
               </div>
-              <div className="font-mono-tabular text-2xl font-bold text-[#2E5A3E] shrink-0">
+              <div className="font-mono-tabular text-2xl font-bold text-[#2E5A3E] dark:text-[#52A875] shrink-0">
                 +${analytics.bestBargain.valueGap}
               </div>
             </div>
@@ -601,15 +603,15 @@ export function RevealCeremony({
           {analytics.worstPurchase && (
             <div className="atlas-plate-soft rounded-xl px-5 py-4 flex items-center justify-between gap-4">
               <div className="min-w-0">
-                <div className="text-xs font-bold text-[#B84A35]">Boldest Overpay</div>
-                <div className="font-display-soft text-xl font-bold text-[#1F2922] truncate">
+                <div className="text-xs font-bold text-[#B84A35] dark:text-[#E5836B]">Boldest Overpay</div>
+                <div className="font-display-soft text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2] truncate">
                   {analytics.worstPurchase.city.name}
                 </div>
-                <div className="text-xs text-[#66614F]">
+                <div className="text-xs text-[#66614F] dark:text-[#8A96A3]">
                   {analytics.worstPurchase.ownerName} · Paid ${analytics.worstPurchase.price} vs (${analytics.worstPurchase.fairValue})
                 </div>
               </div>
-              <div className="font-mono-tabular text-2xl font-bold text-[#B84A35] shrink-0">
+              <div className="font-mono-tabular text-2xl font-bold text-[#B84A35] dark:text-[#E5836B] shrink-0">
                 {analytics.worstPurchase.valueGap >= 0 ? '+' : '-'}${Math.abs(analytics.worstPurchase.valueGap)}
               </div>
             </div>
@@ -640,23 +642,23 @@ export function RevealCeremony({
               key={row.player.id}
               className="rounded-xl p-5 sm:p-6 transition-all duration-300"
               style={{
-                opacity: isDimmed ? 0.62 : 1,
+                opacity: isDimmed ? 0.58 : 1,
                 backgroundColor: holdsFocus
-                  ? `color-mix(in srgb, ${row.player.color} 11%, #FAF4E6)`
-                  : '#F7EFE0',
+                  ? `color-mix(in srgb, ${row.player.color} 13%, var(--atlas-plate))`
+                  : 'var(--atlas-plate-soft)',
                 border: holdsFocus
                   ? `2px solid ${row.player.color}`
                   : isLeader && allRevealed
                     ? `2px solid ${row.player.color}`
-                    : '1px solid #CBBBA0',
+                    : '1px solid var(--atlas-border-rule)',
                 boxShadow: holdsFocus
-                  ? '3px 4px 0 rgba(31,41,34,0.16)'
+                  ? '3px 4px 0 var(--atlas-shadow-strong)'
                   : 'none',
               }}
             >
               <div className="flex items-baseline justify-between gap-4">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="font-mono-tabular text-sm font-bold text-[#66614F] w-6 shrink-0">
+                  <span className="font-mono-tabular text-sm font-bold text-[#66614F] dark:text-[#8A96A3] w-6 shrink-0">
                     #{revealedCityIds.length > 0 ? row.rank : '—'}
                   </span>
                   <AnimatePresence>
@@ -667,7 +669,7 @@ export function RevealCeremony({
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0 }}
                         className={`font-mono-tabular text-xs font-bold shrink-0 ${
-                          rankDelta > 0 ? 'text-[#2E5A3E]' : 'text-[#B84A35]'
+                          rankDelta > 0 ? 'text-[#2E5A3E] dark:text-[#52A875]' : 'text-[#B84A35] dark:text-[#E5836B]'
                         }`}
                       >
                         {rankDelta > 0 ? `▲${rankDelta}` : `▼${Math.abs(rankDelta)}`}
@@ -675,11 +677,11 @@ export function RevealCeremony({
                     )}
                   </AnimatePresence>
                   <span
-                    className="h-3.5 w-3.5 rounded-sm border border-[#1F2922]/50 shrink-0"
+                    className="h-3.5 w-3.5 rounded-sm border border-[#1F2922]/50 dark:border-white/25 shrink-0"
                     style={{ backgroundColor: row.player.color }}
                     aria-hidden="true"
                   />
-                  <h2 className="font-display-soft truncate text-xl font-bold text-[#1F2922]">
+                  <h2 className="font-display-soft truncate text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                     {row.player.name}
                   </h2>
                   {isLeader && allRevealed && !activeRevealItem && (
@@ -701,16 +703,16 @@ export function RevealCeremony({
                 </div>
 
                 <div className="text-right shrink-0">
-                  <span className="font-mono-tabular text-2xl font-bold text-[#1F2922]">
+                  <span className="font-mono-tabular text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                     {row.revealedScore.toLocaleString()}
                   </span>
-                  <span className="ml-1 font-mono-tabular text-xs text-[#66614F]">
+                  <span className="ml-1 font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">
                     / {(citiesPerPlayer * 500).toLocaleString()}
                   </span>
                 </div>
               </div>
 
-              <div className="mt-3 h-2 w-full overflow-hidden rounded-full border border-[#383226]/25 bg-[#E5D7BA]">
+              <div className="mt-3 h-2 w-full overflow-hidden rounded-full border border-[#383226]/25 dark:border-[#39485A] bg-[#E5D7BA] dark:bg-[#222F3D]">
                 <div
                   className="h-full transition-all duration-500 ease-out"
                   style={{
@@ -749,10 +751,10 @@ export function RevealCeremony({
                       }
                       className={`rounded-lg px-3 py-2.5 text-xs transition-colors ${
                         isFocusedSlot
-                          ? 'bg-[#FFF5D6] border-2'
+                          ? 'bg-[#FFF5D6] dark:bg-[#2E2514] border-2'
                           : isOpen
-                            ? 'bg-[#FCF8EE] border border-[#CBBBA0]'
-                            : 'bg-[#EDE2CA]/70 atlas-crosshatch border border-dashed border-[#A69577]'
+                            ? 'bg-[#FCF8EE] dark:bg-[#1C2733] border border-[#CBBBA0] dark:border-[#263240]'
+                            : 'bg-[#EDE2CA]/70 dark:bg-[#0B1117]/75 atlas-crosshatch border border-dashed border-[#A69577] dark:border-[#39485A]'
                       }`}
                       style={isFocusedSlot ? { borderColor: row.player.color } : undefined}
                     >
@@ -761,13 +763,13 @@ export function RevealCeremony({
                           <CountryFlag
                             country={ac.city.country}
                             isoCode={ac.city.isoCode}
-                            className="h-3.5 w-5 rounded-[2px] border border-[#1F2922]/25 shrink-0"
+                            className="h-3.5 w-5 rounded-[2px] border border-[#1F2922]/25 dark:border-white/20 shrink-0"
                           />
                           <div className="min-w-0">
-                            <div className="truncate font-semibold text-[#1F2922]">
+                            <div className="truncate font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
                               {ac.city.name}
                             </div>
-                            <div className="font-mono-tabular text-[11px] text-[#66614F]">
+                            <div className="font-mono-tabular text-[11px] text-[#66614F] dark:text-[#8A96A3]">
                               {ac.isFreeAutoAward ? '$0 Free' : `$${ac.price}`}
                             </div>
                           </div>
@@ -780,22 +782,19 @@ export function RevealCeremony({
                               animate={{ opacity: 1, y: 0 }}
                               transition={{ duration: 0.25 }}
                             >
-                              <div className="font-mono-tabular text-sm font-bold text-[#1F2922] whitespace-nowrap">
+                              <div className="font-mono-tabular text-sm font-bold text-[#1F2922] dark:text-[#EAE3D2] whitespace-nowrap">
                                 <span>{ac.city.total}</span>{' '}
-                                <span
-                                  className="text-[11px] font-semibold"
-                                  style={{ color: accentHex }}
-                                >
+                                <span className={`text-[11px] font-semibold ${accentTextClass}`}>
                                   (${fairValue})
                                 </span>
                               </div>
                               <div
                                 className={`font-mono-tabular text-[10px] font-semibold ${
                                   gap > 0
-                                    ? 'text-[#2E5A3E]'
+                                    ? 'text-[#2E5A3E] dark:text-[#52A875]'
                                     : gap < 0
-                                      ? 'text-[#B84A35]'
-                                      : 'text-[#66614F]'
+                                      ? 'text-[#B84A35] dark:text-[#E5836B]'
+                                      : 'text-[#66614F] dark:text-[#8A96A3]'
                                 }`}
                               >
                                 {gap >= 0 ? `+$${gap}` : `-$${Math.abs(gap)}`}
@@ -809,7 +808,7 @@ export function RevealCeremony({
                               Next
                             </span>
                           ) : (
-                            <span className="font-mono-tabular text-[11px] text-[#8F7F63]">
+                            <span className="font-mono-tabular text-[11px] text-[#8F7F63] dark:text-[#6B7987]">
                               Sealed
                             </span>
                           )}
@@ -830,12 +829,12 @@ export function RevealCeremony({
           <motion.div
             key={`spot-shell-${displayItem.playerId}`}
             layout={false}
-            className={`lg:col-span-6 rounded-2xl border-2 p-4 sm:p-5 flex flex-col justify-between shadow-[4px_5px_0_rgba(31,41,34,0.14)] transition-colors duration-300 ${
+            className={`lg:col-span-6 rounded-2xl border-2 p-4 sm:p-5 flex flex-col justify-between shadow-[4px_5px_0_rgba(31,41,34,0.14)] dark:shadow-[4px_5px_0_rgba(0,0,0,0.48)] transition-colors duration-300 ${
               isBlockbuster ? 'atlas-blockbuster' : ''
             }`}
             style={{
-              backgroundColor: `color-mix(in srgb, ${displayItem.playerColor} 12%, #FAF4E6)`,
-              borderColor: isBlockbuster ? '#C6922C' : displayItem.playerColor,
+              backgroundColor: `color-mix(in srgb, ${displayItem.playerColor} 14%, var(--atlas-plate))`,
+              borderColor: isBlockbuster ? '#D9A744' : displayItem.playerColor,
             }}
           >
             <AnimatePresence mode="wait">
@@ -869,19 +868,18 @@ export function RevealCeremony({
             </AnimatePresence>
 
             {/* Score & Fair Bid Reveal Strip (locked to displayItem) */}
-            <div className="mt-4 rounded-xl border border-[#1F2922]/15 bg-[#FCF8EE] px-5 py-4 flex flex-wrap items-center justify-between gap-4 min-h-[82px]">
+            <div className="mt-4 rounded-xl border border-[#1F2922]/15 dark:border-[#2E3B4A] bg-[#FCF8EE] dark:bg-[#1C2733] px-5 py-4 flex flex-wrap items-center justify-between gap-4 min-h-[82px]">
               {isShowingScore ? (
                 <>
                   <div className="flex items-baseline gap-2.5">
-                    <span className="font-mono-tabular text-4xl sm:text-5xl font-bold text-[#1F2922]">
+                    <span className="font-mono-tabular text-4xl sm:text-5xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                       {animatedScore}
                     </span>
                     <motion.span
                       initial={{ opacity: 0, x: -6 }}
                       animate={{ opacity: showVerdict ? 1 : 0, x: showVerdict ? 0 : -6 }}
                       transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
-                      className="font-mono-tabular text-xl font-bold"
-                      style={{ color: accentHex }}
+                      className={`font-mono-tabular text-xl font-bold ${accentTextClass}`}
                     >
                       (${displayItem.fairValue})
                     </motion.span>
@@ -889,7 +887,7 @@ export function RevealCeremony({
                       <motion.span
                         initial={{ opacity: 0, scale: 0.85 }}
                         animate={{ opacity: 1, scale: 1 }}
-                        className="text-xs font-bold text-[#B8821D]"
+                        className="text-xs font-bold text-[#B8821D] dark:text-[#E5B85B]"
                       >
                         Standout
                       </motion.span>
@@ -897,7 +895,7 @@ export function RevealCeremony({
                   </div>
 
                   <div className="text-right">
-                    <div className="font-mono-tabular text-lg font-bold text-[#1F2922]">
+                    <div className="font-mono-tabular text-lg font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                       Paid {displayItem.isFree ? '$0' : `$${displayItem.price}`}
                     </div>
                     <motion.div
@@ -909,10 +907,10 @@ export function RevealCeremony({
                       transition={{ type: 'spring', stiffness: 420, damping: 22 }}
                       className={`font-mono-tabular text-xs font-bold ${
                         displayItem.valueGap > 0
-                          ? 'text-[#2E5A3E]'
+                          ? 'text-[#2E5A3E] dark:text-[#52A875]'
                           : displayItem.valueGap < 0
-                            ? 'text-[#B84A35]'
-                            : 'text-[#66614F]'
+                            ? 'text-[#B84A35] dark:text-[#E5836B]'
+                            : 'text-[#66614F] dark:text-[#8A96A3]'
                       }`}
                     >
                       {displayItem.valueGap >= 0
@@ -923,10 +921,10 @@ export function RevealCeremony({
                 </>
               ) : (
                 <>
-                  <span className="font-display-soft text-lg font-semibold text-[#434B3E]">
+                  <span className="font-display-soft text-lg font-semibold text-[#434B3E] dark:text-[#B8B09E]">
                     Ready to unseal
                   </span>
-                  <div className="font-mono-tabular text-xl font-bold text-[#1F2922]">
+                  <div className="font-mono-tabular text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                     Paid {displayItem.isFree ? '$0' : `$${displayItem.price}`}
                   </div>
                 </>

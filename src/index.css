@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Fraunces", Georgia, "Times New Roman", serif;
@@ -27,10 +28,116 @@
   --color-walnut: #5B432E;
 }
 
+/* Semantic Light / Nocturnal Cartographic Atlas Tokens */
+:root {
+  --atlas-canvas: #F2E9D5;
+  --atlas-plate: #FAF4E6;
+  --atlas-plate-soft: #F7EFE0;
+  --atlas-paper: #FCF8EE;
+  --atlas-recessed: #E8DCC2;
+  --atlas-header: rgba(242, 233, 213, 0.94);
+  --atlas-ink: #1F2922;
+  --atlas-ink-soft: #434B3E;
+  --atlas-ink-muted: #66614F;
+  --atlas-border-strong: #383226;
+  --atlas-border-btn: #1F2922;
+  --atlas-border-rule: #CBBBA0;
+  --atlas-border-dash: #A69577;
+  --atlas-shadow: rgba(31, 41, 34, 0.12);
+  --atlas-shadow-strong: rgba(31, 41, 34, 0.22);
+  --atlas-btn-shadow: #1F2922;
+  --atlas-ocean: #C7DCE2;
+  --atlas-ocean-line: rgba(30, 77, 107, 0.05);
+  --atlas-crosshatch: rgba(31, 41, 34, 0.055);
+  --atlas-halftone: rgba(31, 41, 34, 0.11);
+  --atlas-track: #E5D7BA;
+  --atlas-stamp-bg: rgba(250, 244, 230, 0.92);
+  --atlas-forest: #2E5A3E;
+  --atlas-forest-hover: #264B33;
+  --atlas-ocean-btn: #1E4D6B;
+  --atlas-ocean-btn-hover: #173E57;
+  --atlas-mustard-btn: #D9A438;
+  --atlas-mustard-btn-hover: #CA952A;
+  --atlas-terracotta-btn: #B84A35;
+  --atlas-terracotta-btn-hover: #9E3C2A;
+  --atlas-focus-ring: #1E4D6B;
+  --atlas-scroll-track: #E8DCC2;
+  --atlas-scroll-thumb: #B7A584;
+  --atlas-scroll-hover: #8F7F63;
+  --atlas-land-0: #C9D3B0;
+  --atlas-land-1: #D8CFAF;
+  --atlas-land-2: #BBC8A1;
+  --atlas-land-3: #E0D5B8;
+  --atlas-land-4: #C2CCB0;
+  --atlas-land-5: #D2C5A1;
+  --atlas-land-6: #B4C49F;
+  --atlas-land-stroke: #3E3A2D;
+  --atlas-graticule: #1E4D6B;
+  --atlas-hatch: #1F2922;
+  --atlas-land-shadow: #1E4D6B;
+  --atlas-highlight-fill: #E2B857;
+  --atlas-highlight-stroke: #B84A35;
+  --atlas-route-halo: #FAF4E6;
+  color-scheme: light;
+}
+
+.dark {
+  /* Inspired by Civ VI night war-room, Lichess slate, GeoGuessr & CARTO Dark Matter */
+  --atlas-canvas: #0E141B;
+  --atlas-plate: #161F29;
+  --atlas-plate-soft: #121A22;
+  --atlas-paper: #1C2733;
+  --atlas-recessed: #0B1117;
+  --atlas-header: rgba(14, 20, 27, 0.94);
+  --atlas-ink: #EAE3D2;
+  --atlas-ink-soft: #B8B09E;
+  --atlas-ink-muted: #8A96A3;
+  --atlas-border-strong: #2E3B4A;
+  --atlas-border-btn: #3B4C5E;
+  --atlas-border-rule: #263240;
+  --atlas-border-dash: #39485A;
+  --atlas-shadow: rgba(0, 0, 0, 0.42);
+  --atlas-shadow-strong: rgba(0, 0, 0, 0.62);
+  --atlas-btn-shadow: #05080B;
+  --atlas-ocean: #0D1926;
+  --atlas-ocean-line: rgba(96, 148, 184, 0.07);
+  --atlas-crosshatch: rgba(234, 227, 210, 0.055);
+  --atlas-halftone: rgba(234, 227, 210, 0.09);
+  --atlas-track: #222F3D;
+  --atlas-stamp-bg: rgba(22, 31, 41, 0.94);
+  --atlas-forest: #3E7C58;
+  --atlas-forest-hover: #4A8E66;
+  --atlas-ocean-btn: #2B6E96;
+  --atlas-ocean-btn-hover: #3580AC;
+  --atlas-mustard-btn: #D9A744;
+  --atlas-mustard-btn-hover: #E5B85B;
+  --atlas-terracotta-btn: #C95B44;
+  --atlas-terracotta-btn-hover: #D66D57;
+  --atlas-focus-ring: #D9A744;
+  --atlas-scroll-track: #101720;
+  --atlas-scroll-thumb: #314050;
+  --atlas-scroll-hover: #4B5E73;
+  --atlas-land-0: #253330;
+  --atlas-land-1: #2C3630;
+  --atlas-land-2: #223036;
+  --atlas-land-3: #2E3832;
+  --atlas-land-4: #243138;
+  --atlas-land-5: #2B342E;
+  --atlas-land-6: #202D33;
+  --atlas-land-stroke: #415263;
+  --atlas-graticule: #5B8BB0;
+  --atlas-hatch: #EAE3D2;
+  --atlas-land-shadow: #05090F;
+  --atlas-highlight-fill: #D9A744;
+  --atlas-highlight-stroke: #E8826B;
+  --atlas-route-halo: #161F29;
+  color-scheme: dark;
+}
+
 @layer base {
   html {
-    background-color: #F2E9D5;
-    color: #1F2922;
+    background-color: var(--atlas-canvas);
+    color: var(--atlas-ink);
     font-family: var(--font-sans);
     scroll-behavior: smooth;
   }
@@ -39,14 +146,21 @@
     margin: 0;
     min-height: 100vh;
     overflow-x: hidden;
-    background-color: #F2E9D5;
-    color: #1F2922;
-    /* Layered warm parchment grain + faint topographic drafting sheen */
+    background-color: var(--atlas-canvas);
+    color: var(--atlas-ink);
     background-image:
       radial-gradient(circle at 12% 8%, rgba(250, 244, 230, 0.85) 0%, transparent 48%),
       radial-gradient(circle at 88% 92%, rgba(209, 191, 155, 0.45) 0%, transparent 52%),
       radial-gradient(circle at 50% 45%, rgba(250, 244, 230, 0.35) 0%, transparent 65%);
     background-attachment: fixed;
+    transition: background-color 260ms ease, color 260ms ease;
+  }
+
+  .dark body {
+    background-image:
+      radial-gradient(circle at 12% 8%, rgba(43, 110, 150, 0.14) 0%, transparent 46%),
+      radial-gradient(circle at 88% 92%, rgba(217, 167, 68, 0.08) 0%, transparent 50%),
+      radial-gradient(circle at 50% 40%, rgba(28, 39, 51, 0.45) 0%, transparent 68%);
   }
 
   button,
@@ -62,7 +176,7 @@
   input:focus-visible,
   select:focus-visible,
   a:focus-visible {
-    outline: 2px solid #1E4D6B;
+    outline: 2px solid var(--atlas-focus-ring);
     outline-offset: 2px;
   }
 
@@ -72,17 +186,17 @@
   }
 
   ::-webkit-scrollbar-track {
-    background: #E8DCC2;
+    background: var(--atlas-scroll-track);
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #B7A584;
-    border: 2px solid #E8DCC2;
+    background: var(--atlas-scroll-thumb);
+    border: 2px solid var(--atlas-scroll-track);
     border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #8F7F63;
+    background: var(--atlas-scroll-hover);
   }
 }
 
@@ -116,17 +230,21 @@
   background-size: 220px 220px;
 }
 
+.dark .paper-grain-overlay {
+  opacity: 0.032;
+}
+
 /* Fine engraved halftone texture for atlas borders & sealed plates */
 .atlas-halftone {
-  background-image: radial-gradient(rgba(31, 41, 34, 0.11) 1px, transparent 1px);
+  background-image: radial-gradient(var(--atlas-halftone) 1px, transparent 1px);
   background-size: 7px 7px;
 }
 
 .atlas-crosshatch {
   background-image: repeating-linear-gradient(
     -45deg,
-    rgba(31, 41, 34, 0.055),
-    rgba(31, 41, 34, 0.055) 1px,
+    var(--atlas-crosshatch),
+    var(--atlas-crosshatch) 1px,
     transparent 1px,
     transparent 7px
   );
@@ -134,48 +252,57 @@
 
 /* Primary printed-rag atlas surface with restrained flat print edge */
 .atlas-plate {
-  background-color: #FAF4E6;
-  border: 1.5px solid #383226;
-  box-shadow: 3px 4px 0 rgba(31, 41, 34, 0.12);
+  background-color: var(--atlas-plate);
+  border: 1.5px solid var(--atlas-border-strong);
+  box-shadow: 3px 4px 0 var(--atlas-shadow);
+  transition: background-color 240ms ease, border-color 240ms ease;
 }
 
 .atlas-plate-soft {
-  background-color: #F7EFE0;
-  border: 1px solid #CBBBA0;
+  background-color: var(--atlas-plate-soft);
+  border: 1px solid var(--atlas-border-rule);
+  transition: background-color 240ms ease, border-color 240ms ease;
 }
 
 .atlas-paper-sheet {
-  background-color: #FAF4E6;
-  border: 1px solid #BFA988;
+  background-color: var(--atlas-paper);
+  border: 1px solid var(--atlas-border-rule);
 }
 
 .atlas-header {
-  background-color: rgba(242, 233, 213, 0.94);
-  border-bottom: 1.5px solid #383226;
+  background-color: var(--atlas-header);
+  border-bottom: 1.5px solid var(--atlas-border-strong);
+  backdrop-filter: blur(8px);
+  transition: background-color 240ms ease, border-color 240ms ease;
 }
 
 .atlas-rule-b {
-  border-bottom: 1px solid #CBBBA0;
+  border-bottom: 1px solid var(--atlas-border-rule);
 }
 
 .atlas-rule-t {
-  border-top: 1px solid #CBBBA0;
+  border-top: 1px solid var(--atlas-border-rule);
 }
 
 .atlas-rule-dash {
-  border: 1.5px dashed #A69577;
+  border: 1.5px dashed var(--atlas-border-dash);
 }
 
 /* Vintage postcard photo frame */
 .atlas-postcard-frame {
-  background-color: #FCF8EE;
-  border: 1.5px solid #383226;
-  box-shadow: 4px 5px 0 rgba(31, 41, 34, 0.14);
+  background-color: var(--atlas-paper);
+  border: 1.5px solid var(--atlas-border-strong);
+  box-shadow: 4px 5px 0 var(--atlas-shadow);
+  transition: background-color 240ms ease, border-color 240ms ease;
 }
 
 /* Vintage photo print treatment (natural colors preserved, subtle warm print film) */
 .atlas-photo-print {
   filter: saturate(0.95) contrast(1.03) sepia(0.08);
+}
+
+.dark .atlas-photo-print {
+  filter: saturate(0.92) contrast(1.04) brightness(0.92);
 }
 
 .atlas-photo-grain {
@@ -195,74 +322,75 @@
   white-space: nowrap;
   flex-shrink: 0;
   border-radius: 0.65rem;
-  border: 1.5px solid #1F2922;
-  box-shadow: 2px 3px 0 #1F2922;
+  border: 1.5px solid var(--atlas-border-btn);
+  box-shadow: 2px 3px 0 var(--atlas-btn-shadow);
   transition:
     transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1),
     background-color 140ms ease,
-    color 140ms ease;
+    color 140ms ease,
+    border-color 140ms ease;
 }
 
 .atlas-btn:hover:not(:disabled) {
   transform: translate(-1px, -1px);
-  box-shadow: 3px 4px 0 #1F2922;
+  box-shadow: 3px 4px 0 var(--atlas-btn-shadow);
 }
 
 .atlas-btn:active:not(:disabled) {
   transform: translate(2px, 3px);
-  box-shadow: 0 0 0 #1F2922;
+  box-shadow: 0 0 0 var(--atlas-btn-shadow);
 }
 
 .atlas-btn:disabled {
-  opacity: 0.48;
+  opacity: 0.45;
   box-shadow: none;
   cursor: not-allowed;
 }
 
 .atlas-btn-forest {
-  background-color: #2E5A3E;
+  background-color: var(--atlas-forest);
   color: #FAF4E6;
 }
 .atlas-btn-forest:hover:not(:disabled) {
-  background-color: #264B33;
+  background-color: var(--atlas-forest-hover);
 }
 
 .atlas-btn-ocean {
-  background-color: #1E4D6B;
+  background-color: var(--atlas-ocean-btn);
   color: #FAF4E6;
 }
 .atlas-btn-ocean:hover:not(:disabled) {
-  background-color: #173E57;
+  background-color: var(--atlas-ocean-btn-hover);
 }
 
 .atlas-btn-mustard {
-  background-color: #D9A438;
-  color: #1F2922;
+  background-color: var(--atlas-mustard-btn);
+  color: #161F29;
 }
 .atlas-btn-mustard:hover:not(:disabled) {
-  background-color: #CA952A;
+  background-color: var(--atlas-mustard-btn-hover);
 }
 
 .atlas-btn-terracotta {
-  background-color: #B84A35;
+  background-color: var(--atlas-terracotta-btn);
   color: #FAF4E6;
 }
 .atlas-btn-terracotta:hover:not(:disabled) {
-  background-color: #9E3C2A;
+  background-color: var(--atlas-terracotta-btn-hover);
 }
 
 .atlas-btn-paper {
-  background-color: #FAF4E6;
-  color: #1F2922;
+  background-color: var(--atlas-plate);
+  color: var(--atlas-ink);
 }
 .atlas-btn-paper:hover:not(:disabled) {
-  background-color: #EFE5CE;
+  background-color: var(--atlas-recessed);
 }
 
 .atlas-btn-ghost {
   background-color: transparent;
-  color: #434B3E;
+  color: var(--atlas-ink-soft);
   border-color: transparent;
   box-shadow: none;
 }
@@ -270,7 +398,10 @@
   transform: none;
   box-shadow: none;
   background-color: rgba(31, 41, 34, 0.07);
-  color: #1F2922;
+  color: var(--atlas-ink);
+}
+.dark .atlas-btn-ghost:hover:not(:disabled) {
+  background-color: rgba(234, 227, 210, 0.08);
 }
 .atlas-btn-ghost:active:not(:disabled) {
   transform: translateY(1px);
@@ -287,32 +418,20 @@
   letter-spacing: 0.14em;
   text-transform: uppercase;
   font-weight: 700;
-  background-color: rgba(250, 244, 230, 0.92);
-}
-
-/* Subtle surveyor highlight frame for the active reveal tile / next lot */
-.atlas-spotlight {
-  border: 2px solid #B84A35 !important;
-  background-color: #FFF8E6 !important;
-  box-shadow: 4px 4px 0 rgba(184, 74, 53, 0.28);
-}
-
-.atlas-spotlight-ocean {
-  border: 2px solid #1E4D6B !important;
-  background-color: #EEF5F7 !important;
-  box-shadow: 4px 4px 0 rgba(30, 77, 107, 0.26);
+  background-color: var(--atlas-stamp-bg);
 }
 
 /* Engraved nautical ocean pattern for the interactive world map */
 .atlas-ocean-lines {
-  background-color: #C7DCE2;
+  background-color: var(--atlas-ocean);
   background-image: repeating-linear-gradient(
     0deg,
-    rgba(30, 77, 107, 0.05) 0px,
-    rgba(30, 77, 107, 0.05) 1px,
+    var(--atlas-ocean-line) 0px,
+    var(--atlas-ocean-line) 1px,
     transparent 1px,
     transparent 8px
   );
+  transition: background-color 260ms ease;
 }
 
 @keyframes atlas-pulse-ring {

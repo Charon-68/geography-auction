@@ -26,6 +26,9 @@ interface AuctionStageProps {
   isHost?: boolean;
   connectedByPlayerId?: Record<string, boolean>;
   autoAwardSync?: AutoAwardSyncState | null;
+  turnDeadlineAt?: number | null;
+  turnDurationMs?: number;
+  serverTime?: number;
   onRevealAutoPickSlot?: (slotIdx: number) => void;
 }
 
@@ -80,6 +83,9 @@ export function AuctionStage({
   isHost = true,
   connectedByPlayerId,
   autoAwardSync = null,
+  turnDeadlineAt = null,
+  turnDurationMs = 10000,
+  serverTime,
   onRevealAutoPickSlot,
 }: AuctionStageProps) {
   const isMyTurn = !onlineMode || (Boolean(myPlayerId) && state.activePlayerId === myPlayerId);
@@ -165,6 +171,67 @@ export function AuctionStage({
     setBidInput(String(nextMin));
     setInputError(null);
   }, [state.currentBid, state.activePlayerId, state.currentCity?.id, state.phase]);
+
+  // 10-second turn timer (server-authoritative in online mode; auto-pass locally)
+  const [remainingMs, setRemainingMs] = useState<number>(turnDurationMs);
+  const localDeadlineRef = useRef<number | null>(null);
+  const autoPassedTurnKeyRef = useRef<string | null>(null);
+  const serverOffsetRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (typeof serverTime === 'number') {
+      serverOffsetRef.current = serverTime - Date.now();
+    }
+  }, [serverTime]);
+
+  const turnKey = `${state.lotNumber}-${state.activePlayerId ?? 'none'}-${state.bidHistory.length}-${state.phase}`;
+  const onPassRef = useRef(onPass);
+  useEffect(() => {
+    onPassRef.current = onPass;
+  }, [onPass]);
+
+  useEffect(() => {
+    if (state.phase !== 'BIDDING' || !state.activePlayerId) {
+      localDeadlineRef.current = null;
+      autoPassedTurnKeyRef.current = null;
+      setRemainingMs(turnDurationMs);
+      return;
+    }
+
+    if (!onlineMode) {
+      localDeadlineRef.current = Date.now() + turnDurationMs;
+      autoPassedTurnKeyRef.current = null;
+      setRemainingMs(turnDurationMs);
+    }
+
+    const tick = () => {
+      if (onlineMode) {
+        if (!turnDeadlineAt) {
+          setRemainingMs(turnDurationMs);
+          return;
+        }
+        const approxServerNow = Date.now() + serverOffsetRef.current;
+        const left = Math.max(0, turnDeadlineAt - approxServerNow);
+        setRemainingMs(left);
+      } else if (localDeadlineRef.current) {
+        const left = Math.max(0, localDeadlineRef.current - Date.now());
+        setRemainingMs(left);
+        if (left <= 0 && autoPassedTurnKeyRef.current !== turnKey) {
+          autoPassedTurnKeyRef.current = turnKey;
+          onPassRef.current();
+        }
+      }
+    };
+
+    tick();
+    const id = window.setInterval(tick, 60);
+    return () => window.clearInterval(id);
+  }, [state.phase, state.activePlayerId, onlineMode, turnDeadlineAt, turnDurationMs, turnKey]);
+
+  const timerPct = Math.max(0, Math.min(100, (remainingMs / Math.max(turnDurationMs, 1)) * 100));
+  const timerSeconds = Math.ceil(remainingMs / 1000);
+  const timerTone =
+    timerSeconds <= 2 ? 'critical' : timerSeconds <= 4 ? 'warn' : 'normal';
 
   const autoAwardPlayer = state.autoAwardQueue
     ? state.players.find((p) => p.id === state.autoAwardQueue?.playerId)
@@ -419,7 +486,7 @@ export function AuctionStage({
       if (key === 'p') {
         e.preventDefault();
         onPass();
-      } else if (key === 'z' && state.lotUndoStack.length > 0) {
+      } else if (key === 'z' && !onlineMode && state.lotUndoStack.length > 0) {
         e.preventDefault();
         onUndo();
       } else if (key === 'b' || key === 'enter') {
@@ -435,11 +502,14 @@ export function AuctionStage({
         const jumps = [10, 20, 50, 100];
         const inc = jumps[Number(key) - 1];
         const proposed = state.currentBid === 0 ? inc : state.currentBid + inc;
-        if (proposed <= activePlayer.balance) {
+        const check = validateBidAmount(activePlayer, proposed, state.currentBid);
+        if (check.valid) {
           e.preventDefault();
           audio.playClick();
+          clearAutoTimers();
           setBidInput(String(proposed));
           setInputError(null);
+          onPlaceBid(proposed);
         }
       }
     };
@@ -459,6 +529,7 @@ export function AuctionStage({
     onUndo,
     onNextLot,
     onConfirmAutoAward,
+    onlineMode,
     isMyTurn,
     canSkipBanner,
     canControlAutoAward,
@@ -523,23 +594,23 @@ export function AuctionStage({
   );
   const isBiddingWar = state.phase === 'BIDDING' && (bidCountOnLot >= 4 || isHighStakesBid);
 
-  // Dynamic bidder-tinted background style for the right bidding panel (+ subtle heat shift during bid wars)
+  // Dynamic bidder-tinted background style using semantic plate token for both light and dark modes
   const bidderPanelStyle =
     state.phase === 'BIDDING' && activePlayer
       ? {
           backgroundColor: `color-mix(in srgb, ${activePlayer.color} ${
             isBiddingWar ? 20 : 15
-          }%, #FAF4E6)`,
-          borderColor: isBiddingWar ? '#B84A35' : activePlayer.color,
+          }%, var(--atlas-plate))`,
+          borderColor: isBiddingWar ? '#C95B44' : activePlayer.color,
         }
       : state.phase === 'SOLD_BANNER' && state.lastSold
         ? {
             backgroundColor: `color-mix(in srgb, ${
               state.players.find((p) => p.id === state.lastSold?.playerId)?.color ??
               (isCountries ? '#1E4D6B' : '#2E5A3E')
-            } 14%, #FAF4E6)`,
+            } 14%, var(--atlas-plate))`,
             borderColor:
-              state.players.find((p) => p.id === state.lastSold?.playerId)?.color ?? '#383226',
+              state.players.find((p) => p.id === state.lastSold?.playerId)?.color ?? 'var(--atlas-border-strong)',
           }
         : undefined;
 
@@ -555,17 +626,17 @@ export function AuctionStage({
           style={
             autoAwardPlayer
               ? {
-                  backgroundColor: `color-mix(in srgb, ${autoAwardPlayer.color} 9%, #FAF4E6)`,
+                  backgroundColor: `color-mix(in srgb, ${autoAwardPlayer.color} 11%, var(--atlas-plate))`,
                   borderColor: autoAwardPlayer.color,
                 }
               : undefined
           }
         >
           <div className="flex flex-col items-center text-center">
-            <div className="flex items-center gap-2.5 text-sm font-semibold text-[#2E5A3E]">
+            <div className="flex items-center gap-2.5 text-sm font-semibold text-[#2E5A3E] dark:text-[#6EC292]">
               {autoAwardPlayer && (
                 <span
-                  className="h-3.5 w-3.5 rounded-sm border border-[#1F2922]/50"
+                  className="h-3.5 w-3.5 rounded-sm border border-[#1F2922]/50 dark:border-white/25"
                   style={{ backgroundColor: autoAwardPlayer.color }}
                 />
               )}
@@ -573,7 +644,7 @@ export function AuctionStage({
             </div>
 
             <h2
-              className="font-display-soft mt-2 font-bold text-[#1F2922] leading-tight"
+              className="font-display-soft mt-2 font-bold text-[#1F2922] dark:text-[#EAE3D2] leading-tight"
               style={{ fontSize: 'clamp(2rem, 3.8vw, 3rem)' }}
             >
               {effectiveLatestAutoCity
@@ -653,14 +724,14 @@ export function AuctionStage({
                         className={`atlas-postcard-frame flex aspect-[16/10] w-full flex-col items-center justify-center rounded-md p-6 text-center transition-colors ${
                           isSpinning
                             ? effectiveRouletteHolding
-                              ? 'bg-[#FFEBA8] border-2 border-[#B84A35] shadow-[4px_5px_0_rgba(184,74,53,0.3)]'
-                              : 'bg-[#FFF5D6] border-2 border-[#B84A35]'
-                            : 'atlas-crosshatch bg-[#EDE2CA] hover:bg-[#F5EBD6]'
+                              ? 'bg-[#FFEBA8] dark:bg-[#3A2E14] border-2 border-[#B84A35] dark:border-[#D9A744] shadow-[4px_5px_0_rgba(184,74,53,0.3)]'
+                              : 'bg-[#FFF5D6] dark:bg-[#2A2315] border-2 border-[#B84A35] dark:border-[#D9A744]'
+                            : 'atlas-crosshatch bg-[#EDE2CA] dark:bg-[#161F29] hover:bg-[#F5EBD6] dark:hover:bg-[#1C2733]'
                         } ${!canControlAutoAward ? 'cursor-default' : ''}`}
                       >
                         <CompassRoseIcon
                           size={44}
-                          className={`text-[#1E4D6B] transition-transform duration-300 ${
+                          className={`text-[#1E4D6B] dark:text-[#7BB4D6] transition-transform duration-300 ${
                             isSpinning
                               ? effectiveRouletteHolding
                                 ? 'rotate-90 scale-125'
@@ -668,10 +739,10 @@ export function AuctionStage({
                               : 'opacity-70'
                           }`}
                         />
-                        <div className="mt-3 font-mono-tabular text-xs font-bold text-[#B84A35]">
+                        <div className="mt-3 font-mono-tabular text-xs font-bold text-[#B84A35] dark:text-[#E5B85B]">
                           {ordinal(slotNum)} Pick
                         </div>
-                        <div className="font-display-soft mt-1 text-2xl font-bold text-[#1F2922] truncate max-w-full">
+                        <div className="font-display-soft mt-1 text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2] truncate max-w-full">
                           {isSpinning
                             ? effectiveRouletteHolding
                               ? 'Opening…'
@@ -701,7 +772,7 @@ export function AuctionStage({
                 <ArrowRight className="h-4 w-4" />
               </AtlasButton>
             ) : (
-              <span className="text-sm font-semibold text-[#434B3E]">
+              <span className="text-sm font-semibold text-[#434B3E] dark:text-[#B8B09E]">
                 {autoFinished ? 'Opening Reveal…' : 'Revealing free picks…'}
               </span>
             )}
@@ -745,7 +816,7 @@ export function AuctionStage({
                         initial={{ scale: 2.05, opacity: 0, rotate: -18 }}
                         animate={{ scale: 1, opacity: 1, rotate: -7 }}
                         transition={{ delay: 0.14, type: 'spring', stiffness: 400, damping: 18 }}
-                        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 atlas-stamp px-6 py-2.5 text-xl sm:text-2xl text-[#B84A35] shadow-md"
+                        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 atlas-stamp px-6 py-2.5 text-xl sm:text-2xl text-[#B84A35] dark:text-[#E5836B] shadow-md"
                       >
                         Sold · ${state.lastSold.price}
                       </motion.div>
@@ -756,7 +827,7 @@ export function AuctionStage({
                         initial={{ scale: 1.7, opacity: 0, rotate: 12 }}
                         animate={{ scale: 1, opacity: 1, rotate: 5 }}
                         transition={{ type: 'spring', stiffness: 340, damping: 18 }}
-                        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 atlas-stamp px-6 py-2.5 text-xl sm:text-2xl text-[#434B3E]"
+                        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 atlas-stamp px-6 py-2.5 text-xl sm:text-2xl text-[#434B3E] dark:text-[#B8B09E]"
                       >
                         Passed
                       </motion.div>
@@ -769,14 +840,14 @@ export function AuctionStage({
             {/* Clean Bid / Leader Ledger Strip */}
             <div className="atlas-plate rounded-xl px-5 py-4 flex items-center justify-between gap-4">
               <div>
-                <div className="text-xs text-[#66614F]">
+                <div className="text-xs text-[#66614F] dark:text-[#8A96A3]">
                   {state.phase === 'SOLD_BANNER'
                     ? 'Hammer price'
                     : state.currentBid > 0
                       ? 'Highest bid'
                       : 'Opening'}
                 </div>
-                <div className="font-mono-tabular text-3xl sm:text-4xl font-bold text-[#1F2922]">
+                <div className="font-mono-tabular text-3xl sm:text-4xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                   <RollingCurrency
                     value={
                       state.phase === 'SOLD_BANNER' && state.lastSold
@@ -790,27 +861,27 @@ export function AuctionStage({
               </div>
 
               <div className="text-right">
-                <div className="text-xs text-[#66614F]">
+                <div className="text-xs text-[#66614F] dark:text-[#8A96A3]">
                   {state.phase === 'SOLD_BANNER' ? 'Winner' : 'Leader'}
                 </div>
                 <div className="mt-0.5 flex items-center justify-end gap-2">
                   {state.phase === 'SOLD_BANNER' && state.lastSold ? (
-                    <span className="font-display-soft text-xl font-bold text-[#2E5A3E]">
+                    <span className="font-display-soft text-xl font-bold text-[#2E5A3E] dark:text-[#6EC292]">
                       {state.lastSold.playerName}
                     </span>
                   ) : highestBidder ? (
                     <>
                       <span
-                        className="h-3 w-3 rounded-sm border border-[#1F2922]/50 shrink-0"
+                        className="h-3 w-3 rounded-sm border border-[#1F2922]/50 dark:border-white/25 shrink-0"
                         style={{ backgroundColor: highestBidder.color }}
                         aria-hidden="true"
                       />
-                      <span className="font-display-soft text-xl font-bold text-[#1F2922]">
+                      <span className="font-display-soft text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                         {highestBidder.name}
                       </span>
                     </>
                   ) : (
-                    <span className="text-sm text-[#66614F]">—</span>
+                    <span className="text-sm text-[#66614F] dark:text-[#8A96A3]">—</span>
                   )}
                 </div>
               </div>
@@ -824,7 +895,7 @@ export function AuctionStage({
           >
             {state.phase === 'REVEALING' ? (
               <div className="flex h-full min-h-[280px] flex-col items-center justify-center text-center">
-                <p className="font-display-soft text-2xl font-bold text-[#1F2922]">
+                <p className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                   {openingPlayer?.name}
                 </p>
                 {(!onlineMode || isHost || openingPlayer?.id === myPlayerId) && (
@@ -836,13 +907,13 @@ export function AuctionStage({
             ) : state.phase === 'SOLD_BANNER' || state.phase === 'UNSOLD_BANNER' ? (
               <div className="flex h-full min-h-[280px] flex-col justify-between">
                 <div>
-                  <h3 className="font-display-soft text-3xl font-bold text-[#1F2922]">
+                  <h3 className="font-display-soft text-3xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                     {state.phase === 'SOLD_BANNER' && state.lastSold
                       ? `${state.lastSold.playerName} wins!`
                       : 'All Passed'}
                   </h3>
                   {state.phase === 'SOLD_BANNER' && state.lastSold && (
-                    <p className="mt-1.5 font-mono-tabular text-sm font-semibold text-[#434B3E]">
+                    <p className="mt-1.5 font-mono-tabular text-sm font-semibold text-[#434B3E] dark:text-[#B8B09E]">
                       ${state.lastSold.price} ·{' '}
                       {state.players.find((p) => p.id === state.lastSold?.playerId)?.cities.length ??
                         0}
@@ -858,13 +929,13 @@ export function AuctionStage({
                             key={`${entry.playerId}-${i}`}
                             className="flex items-center justify-between py-1.5 atlas-rule-b"
                           >
-                            <span className="font-medium text-[#1F2922]">{entry.playerName}</span>
+                            <span className="font-medium text-[#1F2922] dark:text-[#EAE3D2]">{entry.playerName}</span>
                             {entry.type === 'bid' ? (
-                              <span className="font-mono-tabular font-semibold text-[#2E5A3E]">
+                              <span className="font-mono-tabular font-semibold text-[#2E5A3E] dark:text-[#6EC292]">
                                 ${entry.amount}
                               </span>
                             ) : (
-                              <span className="text-[#66614F]">Pass</span>
+                              <span className="text-[#66614F] dark:text-[#8A96A3]">Pass</span>
                             )}
                           </div>
                         ))}
@@ -875,7 +946,7 @@ export function AuctionStage({
 
                 {/* Auto-advances smoothly after auctioneer finishes speaking; quiet skip remains optional */}
                 <div className="mt-6 flex items-center justify-between gap-3 pt-4 atlas-rule-t">
-                  <span className="text-xs font-medium text-[#434B3E]">
+                  <span className="text-xs font-medium text-[#434B3E] dark:text-[#B8B09E]">
                     {allCompleted ? 'Opening reveal…' : 'Next lot coming up…'}
                   </span>
                   {canSkipBanner && (
@@ -893,57 +964,87 @@ export function AuctionStage({
             ) : activePlayer ? (
               <form onSubmit={handleSubmitBid} className="flex h-full flex-col justify-between">
                 <div>
-                  {/* Active Bidder Header */}
-                  <div className="flex items-start justify-between gap-4 pb-4 atlas-rule-b">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="text-xs font-bold"
-                          style={{ color: isBiddingWar ? '#B84A35' : activePlayer.color }}
+                  {/* Active Bidder Header + 10s Turn Clock */}
+                  <div className="pb-4 atlas-rule-b">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="text-xs font-bold"
+                            style={{ color: isBiddingWar ? '#D96953' : activePlayer.color }}
+                          >
+                            On the clock
+                          </span>
+                          {isBiddingWar && (
+                            <>
+                              <span aria-hidden="true" className="text-[#A69577] dark:text-[#556372]">·</span>
+                              <span className="text-xs font-bold text-[#B84A35] dark:text-[#E5836B]">
+                                {bidCountOnLot >= 4 ? `Bidding war · ${bidCountOnLot} bids` : 'High stakes'}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <motion.div
+                          key={`turn-name-${activePlayer.id}`}
+                          initial={{ opacity: 0.65, x: -4 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ duration: 0.18 }}
+                          className="mt-1 flex items-center gap-2.5"
                         >
-                          On the clock
-                        </span>
-                        {isBiddingWar && (
-                          <>
-                            <span aria-hidden="true" className="text-[#A69577]">·</span>
-                            <span className="text-xs font-bold text-[#B84A35]">
-                              {bidCountOnLot >= 4 ? `Bidding war · ${bidCountOnLot} bids` : 'High stakes'}
-                            </span>
-                          </>
-                        )}
+                          <span
+                            className="h-4 w-4 rounded-sm border-[1.5px] border-[#1F2922] dark:border-white/30 shrink-0"
+                            style={{ backgroundColor: activePlayer.color }}
+                            aria-hidden="true"
+                          />
+                          <h3 className="font-display-soft text-2xl sm:text-3xl font-bold text-[#1F2922] dark:text-[#EAE3D2] truncate">
+                            {activePlayer.name}
+                          </h3>
+                        </motion.div>
                       </div>
-                      <motion.div
-                        key={`turn-name-${activePlayer.id}`}
-                        initial={{ opacity: 0.65, x: -4 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ duration: 0.18 }}
-                        className="mt-1 flex items-center gap-2.5"
-                      >
-                        <span
-                          className="h-4 w-4 rounded-sm border-[1.5px] border-[#1F2922] shrink-0"
-                          style={{ backgroundColor: activePlayer.color }}
-                          aria-hidden="true"
-                        />
-                        <h3 className="font-display-soft text-2xl sm:text-3xl font-bold text-[#1F2922] truncate">
-                          {activePlayer.name}
-                        </h3>
-                      </motion.div>
+                      <div className="text-right shrink-0">
+                        <div className="font-mono-tabular text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
+                          <RollingCurrency value={activePlayer.balance} />
+                        </div>
+                        <div className="text-[11px] font-mono-tabular font-semibold text-[#434B3E] dark:text-[#B8B09E]">
+                          {activePlayer.cities.length}/{state.citiesPerPlayer}
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <div className="font-mono-tabular text-2xl font-bold text-[#1F2922]">
-                        <RollingCurrency value={activePlayer.balance} />
+
+                    {/* 10-Second Turn Countdown Bar */}
+                    <div className="mt-3.5 flex items-center gap-2.5">
+                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#1F2922]/12 dark:bg-white/12">
+                        <div
+                          className={`h-full rounded-full transition-[width,background-color] duration-75 ease-linear ${
+                            timerTone === 'critical'
+                              ? 'bg-[#B84A35] dark:bg-[#E56A54]'
+                              : timerTone === 'warn'
+                                ? 'bg-[#C6922C] dark:bg-[#E5B85B]'
+                                : 'bg-[#2E5A3E] dark:bg-[#52A875]'
+                          }`}
+                          style={{ width: `${timerPct}%` }}
+                        />
                       </div>
-                      <div className="text-[11px] font-mono-tabular font-semibold text-[#434B3E]">
-                        {activePlayer.cities.length}/{state.citiesPerPlayer}
-                      </div>
+                      <span
+                        className={`font-mono-tabular text-xs font-bold w-8 text-right shrink-0 ${
+                          timerTone === 'critical'
+                            ? 'text-[#B84A35] dark:text-[#E56A54]'
+                            : timerTone === 'warn'
+                              ? 'text-[#8B5A2B] dark:text-[#E5B85B]'
+                              : 'text-[#1F2922] dark:text-[#EAE3D2]'
+                        }`}
+                        aria-live="off"
+                      >
+                        {timerSeconds}s
+                      </span>
                     </div>
                   </div>
 
-                  {/* Quick Raise Buttons */}
+                  {/* One-Tap Instant Quick Raise Buttons */}
                   <div className="mt-5">
                     <div className="grid grid-cols-4 gap-2">
                       {quickAmounts.map((amt) => {
-                        const disabled = amt > activePlayer.balance;
+                        const disabled = !isMyTurn || amt > activePlayer.balance;
                         const selected = parsedBid === amt;
                         return (
                           <button
@@ -951,21 +1052,35 @@ export function AuctionStage({
                             type="button"
                             disabled={disabled}
                             onClick={() => {
+                              if (!isMyTurn || amt > activePlayer.balance) return;
+                              const check = validateBidAmount(activePlayer, amt, state.currentBid);
+                              if (!check.valid) {
+                                setInputError(check.reason ?? 'Invalid bid');
+                                return;
+                              }
                               audio.playClick();
+                              clearAutoTimers();
                               setBidInput(String(amt));
                               setInputError(null);
+                              onPlaceBid(amt);
                             }}
-                            className={`flex h-12 flex-col items-center justify-center rounded-lg border-[1.5px] font-mono-tabular text-xs font-bold transition-colors ${
+                            className={`flex h-12 flex-col items-center justify-center rounded-lg border-[1.5px] font-mono-tabular text-xs font-bold transition-all active:translate-y-[1px] ${
                               disabled
-                                ? 'border-[#CBBBA0] bg-[#FAF4E6]/45 text-[#9B8E76]'
+                                ? 'border-[#CBBBA0] dark:border-[#263240] bg-[#FAF4E6]/45 dark:bg-[#121A22]/45 text-[#9B8E76] dark:text-[#556372]'
                                 : selected
-                                  ? 'border-[#1F2922] bg-[#E2B857] text-[#1F2922] shadow-[2px_2px_0_#1F2922]'
-                                  : 'border-[#1F2922]/55 bg-[#FCF8EE] text-[#1F2922] hover:border-[#1F2922]'
+                                  ? 'border-[#1F2922] dark:border-[#E5B85B] bg-[#E2B857] dark:bg-[#D9A744] text-[#161F29] shadow-[2px_2px_0_#1F2922] dark:shadow-[2px_2px_0_#05080B] hover:brightness-105'
+                                  : 'border-[#1F2922]/55 dark:border-[#39485A] bg-[#FCF8EE] dark:bg-[#1C2733] text-[#1F2922] dark:text-[#EAE3D2] hover:border-[#1F2922] dark:hover:border-[#D9A744] hover:bg-[#FFF5D6] dark:hover:bg-[#243242]'
                             }`}
                           >
                             <span>${amt}</span>
                             {state.currentBid > 0 && (
-                              <span className="text-[10px] font-medium text-[#66614F]">
+                              <span
+                                className={`text-[10px] font-medium ${
+                                  selected
+                                    ? 'text-[#161F29]/75'
+                                    : 'text-[#66614F] dark:text-[#8A96A3]'
+                                }`}
+                              >
                                 +${amt - state.currentBid}
                               </span>
                             )}
@@ -978,10 +1093,10 @@ export function AuctionStage({
                   {/* Custom Bid Input */}
                   <div className="mt-4">
                     <div className="flex items-center justify-between mb-1.5">
-                      <label htmlFor="custom-bid" className="text-xs font-semibold text-[#1F2922]">
-                        Bid
+                      <label htmlFor="custom-bid" className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
+                        Custom bid
                       </label>
-                      {canAffordMin && (
+                      {canAffordMin && isMyTurn && (
                         <button
                           type="button"
                           onClick={() => {
@@ -989,14 +1104,14 @@ export function AuctionStage({
                             setBidInput(String(activePlayer.balance));
                             setInputError(null);
                           }}
-                          className="font-mono-tabular text-[11px] font-bold text-[#1F2922] underline underline-offset-2 hover:text-[#B84A35] transition-colors"
+                          className="font-mono-tabular text-[11px] font-bold text-[#1F2922] dark:text-[#E5B85B] underline underline-offset-2 hover:text-[#B84A35] dark:hover:text-[#F0CF7F] transition-colors"
                         >
                           All-in ${activePlayer.balance}
                         </button>
                       )}
                     </div>
-                    <div className="relative flex items-center rounded-lg border-[1.5px] border-[#1F2922] bg-[#FCF8EE] focus-within:ring-2 focus-within:ring-[#1F2922]/30">
-                      <span className="pl-3.5 font-mono-tabular text-lg font-semibold text-[#66614F]">
+                    <div className="relative flex items-center rounded-lg border-[1.5px] border-[#1F2922] dark:border-[#39485A] bg-[#FCF8EE] dark:bg-[#1C2733] focus-within:ring-2 focus-within:ring-[#1F2922]/30 dark:focus-within:ring-[#D9A744]/40">
+                      <span className="pl-3.5 font-mono-tabular text-lg font-semibold text-[#66614F] dark:text-[#8A96A3]">
                         $
                       </span>
                       <input
@@ -1006,23 +1121,23 @@ export function AuctionStage({
                         min={minRequired}
                         max={activePlayer.balance}
                         step={10}
-                        disabled={!canAffordMin}
+                        disabled={!canAffordMin || !isMyTurn}
                         value={bidInput}
                         onChange={(e) => {
                           setBidInput(e.target.value);
                           setInputError(null);
                         }}
-                        className="h-12 w-full bg-transparent px-2 font-mono-tabular text-xl font-bold text-[#1F2922] focus:outline-none disabled:opacity-40"
+                        className="h-12 w-full bg-transparent px-2 font-mono-tabular text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2] focus:outline-none disabled:opacity-40"
                       />
                     </div>
                     {inputError && (
-                      <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-[#B84A35]">
+                      <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-[#B84A35] dark:text-[#E5836B]">
                         <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                         <span>{inputError}</span>
                       </p>
                     )}
                     {isRiskyAllIn && !inputError && (
-                      <p className="mt-1.5 text-xs font-semibold text-[#8B5A2B]">
+                      <p className="mt-1.5 text-xs font-semibold text-[#8B5A2B] dark:text-[#E5B85B]">
                         Leaves ${balanceAfterProposed} for {remainingSlotsAfterThis} left
                       </p>
                     )}
@@ -1041,7 +1156,7 @@ export function AuctionStage({
                   </div>
                 </div>
 
-                {/* Action Controls (gated strictly to active player in Online mode) */}
+                {/* Action Controls (gated strictly to active player in Online mode; Undo disabled online) */}
                 {isMyTurn ? (
                   <div className="mt-5 space-y-2.5">
                     <div className="grid grid-cols-12 gap-2.5">
@@ -1070,38 +1185,40 @@ export function AuctionStage({
                       </AtlasButton>
                     </div>
 
-                    <div className="flex items-center justify-between pt-1 text-xs text-[#434B3E]">
-                      <span className="truncate pr-2 font-mono-tabular text-[11px] text-[#66614F]">
+                    <div className="flex items-center justify-between pt-1 text-xs text-[#434B3E] dark:text-[#B8B09E]">
+                      <span className="truncate pr-2 font-mono-tabular text-[11px] text-[#66614F] dark:text-[#8A96A3]">
                         {state.bidHistory.length > 0
                           ? `${state.bidHistory[state.bidHistory.length - 1].playerName}: ${
                               state.bidHistory[state.bidHistory.length - 1].type === 'bid'
                                 ? `$${state.bidHistory[state.bidHistory.length - 1].amount}`
                                 : 'pass'
                             }`
-                          : 'B Bid · P Pass · 1–4 Jump'}
+                          : 'B Bid · P Pass · 1–4 Instant Bid'}
                       </span>
-                      <button
-                        type="button"
-                        disabled={state.lotUndoStack.length === 0 || (onlineMode && !isHost)}
-                        onClick={() => {
-                          audio.playClick();
-                          onUndo();
-                        }}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#1F2922] hover:text-[#B84A35] disabled:opacity-35 transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <Undo2 className="h-3 w-3" />
-                        <span>Undo</span>
-                      </button>
+                      {!onlineMode && (
+                        <button
+                          type="button"
+                          disabled={state.lotUndoStack.length === 0}
+                          onClick={() => {
+                            audio.playClick();
+                            onUndo();
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] hover:text-[#B84A35] dark:hover:text-[#E5836B] disabled:opacity-35 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <Undo2 className="h-3 w-3" />
+                          <span>Undo</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 ) : (
-                  <div className="mt-5 rounded-xl border border-[#1F2922]/15 bg-[#FCF8EE]/80 px-4 py-3.5 flex items-center justify-between gap-3">
+                  <div className="mt-5 rounded-xl border border-[#1F2922]/15 dark:border-white/10 bg-[#FCF8EE]/80 dark:bg-[#121A22]/85 px-4 py-3.5 flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="text-sm font-bold text-[#1F2922] truncate">
+                      <div className="text-sm font-bold text-[#1F2922] dark:text-[#EAE3D2] truncate">
                         Waiting for {activePlayer.name}…
                       </div>
                       {state.bidHistory.length > 0 && (
-                        <div className="mt-0.5 font-mono-tabular text-[11px] text-[#66614F] truncate">
+                        <div className="mt-0.5 font-mono-tabular text-[11px] text-[#66614F] dark:text-[#8A96A3] truncate">
                           Last: {state.bidHistory[state.bidHistory.length - 1].playerName}{' '}
                           {state.bidHistory[state.bidHistory.length - 1].type === 'bid'
                             ? `$${state.bidHistory[state.bidHistory.length - 1].amount}`
@@ -1109,19 +1226,9 @@ export function AuctionStage({
                         </div>
                       )}
                     </div>
-                    {onlineMode && isHost && state.lotUndoStack.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          audio.playClick();
-                          onUndo();
-                        }}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#1F2922] hover:text-[#B84A35] transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <Undo2 className="h-3 w-3" />
-                        <span>Undo</span>
-                      </button>
-                    )}
+                    <span className="font-mono-tabular text-sm font-bold text-[#434B3E] dark:text-[#E5B85B] shrink-0">
+                      {timerSeconds}s
+                    </span>
                   </div>
                 )}
               </form>
@@ -1133,7 +1240,7 @@ export function AuctionStage({
       {/* Player Territory Portfolios */}
       <section className="mt-10">
         <div className="mb-4 pb-3 atlas-rule-b">
-          <h3 className="font-display-soft text-2xl font-bold text-[#1F2922]">Portfolios</h3>
+          <h3 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">Portfolios</h3>
         </div>
 
         <div
@@ -1168,14 +1275,14 @@ export function AuctionStage({
                 key={player.id}
                 className={`rounded-xl p-5 transition-colors ${
                   isActive
-                    ? 'border-2 bg-[#FCF8EE] shadow-[3px_3px_0_rgba(31,41,34,0.18)]'
+                    ? 'border-2 shadow-[3px_3px_0_rgba(31,41,34,0.18)] dark:shadow-[3px_3px_0_rgba(0,0,0,0.45)]'
                     : 'atlas-plate-soft'
                 } ${isPassed && !isFull ? 'opacity-60' : ''}`}
                 style={
                   isActive
                     ? {
                         borderColor: player.color,
-                        backgroundColor: `color-mix(in srgb, ${player.color} 10%, #FAF4E6)`,
+                        backgroundColor: `color-mix(in srgb, ${player.color} 12%, var(--atlas-plate))`,
                       }
                     : undefined
                 }
@@ -1184,45 +1291,45 @@ export function AuctionStage({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 min-w-0">
                       <span
-                        className="h-3 w-3 rounded-sm border border-[#1F2922]/50 shrink-0"
+                        className="h-3 w-3 rounded-sm border border-[#1F2922]/50 dark:border-white/25 shrink-0"
                         style={{ backgroundColor: player.color }}
                         aria-hidden="true"
                       />
-                      <span className="truncate font-semibold text-sm text-[#1F2922]">
+                      <span className="truncate font-semibold text-sm text-[#1F2922] dark:text-[#EAE3D2]">
                         {player.name}
                       </span>
                       {onlineMode && player.id === myPlayerId && (
-                        <span className="font-mono-tabular text-[10px] font-bold text-[#66614F] shrink-0">
+                        <span className="font-mono-tabular text-[10px] font-bold text-[#66614F] dark:text-[#8A96A3] shrink-0">
                           You
                         </span>
                       )}
                       {onlineMode && connectedByPlayerId && (
                         <span
                           className={`h-2 w-2 rounded-full shrink-0 ${
-                            connectedByPlayerId[player.id] ? 'bg-[#2E5A3E]' : 'bg-[#B84A35]'
+                            connectedByPlayerId[player.id] ? 'bg-[#2E5A3E] dark:bg-[#52A875]' : 'bg-[#B84A35] dark:bg-[#D96953]'
                           }`}
                           title={connectedByPlayerId[player.id] ? 'Online' : 'Offline'}
                         />
                       )}
                     </div>
                     <p
-                      className="mt-0.5 text-xs font-semibold"
-                      style={{
-                        color: isActive
-                          ? player.color
+                      className={`mt-0.5 text-xs font-semibold ${
+                        isActive
+                          ? ''
                           : isLeading || isFull
-                            ? '#2E5A3E'
-                            : '#66614F',
-                      }}
+                            ? 'text-[#2E5A3E] dark:text-[#52A875]'
+                            : 'text-[#66614F] dark:text-[#8A96A3]'
+                      }`}
+                      style={isActive ? { color: player.color } : undefined}
                     >
                       {statusText}
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="font-mono-tabular text-lg font-bold text-[#1F2922]">
+                    <div className="font-mono-tabular text-lg font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                       <RollingCurrency value={player.balance} />
                     </div>
-                    <div className="font-mono-tabular text-[11px] text-[#66614F]">
+                    <div className="font-mono-tabular text-[11px] text-[#66614F] dark:text-[#8A96A3]">
                       {player.cities.length}/{state.citiesPerPlayer}
                     </div>
                   </div>
@@ -1236,9 +1343,9 @@ export function AuctionStage({
                   {Array.from({ length: state.citiesPerPlayer }).map((_, sIdx) => (
                     <div
                       key={sIdx}
-                      className="h-1.5 rounded-sm border border-[#1F2922]/25 transition-colors"
+                      className="h-1.5 rounded-sm border border-[#1F2922]/25 dark:border-white/10 transition-colors"
                       style={{
-                        backgroundColor: sIdx < player.cities.length ? player.color : '#E5D7BA',
+                        backgroundColor: sIdx < player.cities.length ? player.color : 'var(--atlas-track)',
                       }}
                     />
                   ))}
@@ -1246,7 +1353,7 @@ export function AuctionStage({
 
                 <div className="space-y-1.5 min-h-[78px]">
                   {player.cities.length === 0 ? (
-                    <p className="py-3 text-xs text-[#66614F]">—</p>
+                    <p className="py-3 text-xs text-[#66614F] dark:text-[#8A96A3]">—</p>
                   ) : (
                     player.cities.map((ac) => (
                       <div
@@ -1257,13 +1364,13 @@ export function AuctionStage({
                           <CountryFlag
                             country={ac.city.country}
                             isoCode={ac.city.isoCode}
-                            className="h-2.5 w-3.5 rounded-[1px] border border-[#1F2922]/20 shrink-0"
+                            className="h-2.5 w-3.5 rounded-[1px] border border-[#1F2922]/20 dark:border-white/20 shrink-0"
                           />
-                          <span className="truncate font-medium text-[#1F2922]">
+                          <span className="truncate font-medium text-[#1F2922] dark:text-[#EAE3D2]">
                             {ac.city.name}
                           </span>
                         </div>
-                        <span className="font-mono-tabular text-[#66614F] shrink-0">
+                        <span className="font-mono-tabular text-[#66614F] dark:text-[#8A96A3] shrink-0">
                           {ac.isFreeAutoAward ? 'Free' : `$${ac.price}`}
                         </span>
                       </div>

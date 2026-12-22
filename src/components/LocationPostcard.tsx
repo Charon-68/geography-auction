@@ -68,7 +68,7 @@ export function LocationPostcard({
   return (
     <figure className={`atlas-postcard-frame rounded-md p-2 sm:p-2.5 ${className}`}>
       <div
-        className={`relative w-full overflow-hidden rounded-[3px] border border-[#383226]/45 bg-[#2A332C] ${aspectClass}`}
+        className={`relative w-full overflow-hidden rounded-[3px] border border-[#383226]/45 dark:border-[#2E3B4A] bg-[#2A332C] dark:bg-[#0D1926] ${aspectClass}`}
       >
         {hasUsablePhoto && photo ? (
           <>
@@ -83,14 +83,14 @@ export function LocationPostcard({
           </>
         ) : (
           /* Country Flag softly dimmed in the background */
-          <div className="relative h-full w-full overflow-hidden bg-[#1F2922]">
+          <div className="relative h-full w-full overflow-hidden bg-[#1F2922] dark:bg-[#0E141B]">
             <CountryFlag
               country={country}
               isoCode={isoCode}
               className="h-full w-full object-cover scale-105 opacity-72"
               preserveAspectRatio="xMidYMid slice"
             />
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[#1F2922]/36" />
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[#1F2922]/36 dark:bg-[#0E141B]/42" />
           </div>
         )}
 
@@ -143,10 +143,10 @@ export function LocationPostcard({
       </div>
 
       {showCaption && (hasUsablePhoto || coordsText) && (
-        <figcaption className="mt-2 flex items-center justify-between gap-3 px-0.5 text-[11px] text-[#66614F]">
+        <figcaption className="mt-2 flex items-center justify-between gap-3 px-0.5 text-[11px] text-[#66614F] dark:text-[#8A96A3]">
           <span className="truncate">{hasUsablePhoto ? photo?.attribution : ''}</span>
           {coordsText && (
-            <span className="font-mono-tabular shrink-0 text-[#434B3E]">{coordsText}</span>
+            <span className="font-mono-tabular shrink-0 text-[#434B3E] dark:text-[#B8B09E]">{coordsText}</span>
           )}
         </figcaption>
       )}
