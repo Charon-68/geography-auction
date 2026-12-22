@@ -6,6 +6,13 @@ export function getUtcDayKey(date = new Date()): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** Streak after a match on `today`: unchanged on the same day, +1 after yesterday, otherwise restarts at 1. */
+export function nextDailyStreak(lastPlayedDay: string, streak: number, today: string): number {
+  if (lastPlayedDay === today) return streak;
+  const yesterday = getUtcDayKey(new Date(Date.parse(today) - 86_400_000));
+  return lastPlayedDay === yesterday ? streak + 1 : 1;
+}
+
 /** Deterministic string -> 32-bit FNV-1a seed hash. */
 function hashSeed(input: string): number {
   let h = 2166136261 >>> 0;

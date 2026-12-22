@@ -14,7 +14,7 @@
 
 [![Play Live](https://img.shields.io/badge/Play_Live-Render-46E3B7?style=for-the-badge&logo=render&logoColor=0E141B)](https://meridian-auction.onrender.com/)
 [![React 19](https://img.shields.io/badge/React-19-1E4D6B?style=for-the-badge&logo=react&logoColor=EAE3D2)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-2E5A3E?style=for-the-badge&logo=typescript&logoColor=EAE3D2)](https://www.typescriptlang.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7-2E5A3E?style=for-the-badge&logo=typescript&logoColor=EAE3D2)](https://www.typescriptlang.org/)
 [![Vite 8](https://img.shields.io/badge/Vite-8-C6922C?style=for-the-badge&logo=vite&logoColor=1F2922)](https://vite.dev/)
 [![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-B84A35?style=for-the-badge&logo=tailwindcss&logoColor=EAE3D2)](https://tailwindcss.com/)
 [![Express](https://img.shields.io/badge/Express-Server-0E141B?style=for-the-badge&logo=express&logoColor=D9A744)](https://expressjs.com/)
@@ -135,6 +135,15 @@ npm run dev
 
 Open `http://localhost:3000` in two browser windows to test online multiplayer rooms right away.
 
+Guest play needs no configuration. To enable Google sign-in and cloud records locally, copy `.env.example` to `.env` and fill it in.
+
+### Checks
+
+```bash
+npm run lint   # types + Firestore rules lint
+npm test       # build + end-to-end tests on local Firebase emulators (needs Java 21+)
+```
+
 ### Production Build & Start
 
 ```bash
@@ -150,7 +159,10 @@ This repository ships with a ready-to-use **`render.yaml`** Blueprint (Node 22, 
 
 1. Click **[Deploy to Render](https://render.com/deploy?repo=https://github.com/Charon-68/geography-auction)** — or create a new **Blueprint** service in Render pointed at this repo.
 2. Render runs `npm install --include=dev && npm run build` and starts `node dist/server.mjs`.
-3. Share your live Render URL with friends—create a room, read out the code, and play!
+3. For accounts and the leaderboard, set the `FIREBASE_*` and `VITE_FIREBASE_*` variables from `.env.example` in Render, then rebuild (Vite reads `VITE_*` at build time).
+4. Share your live Render URL with friends—create a room, read out the code, and play!
+
+Changes reach production through a pull request: GitHub Actions runs the checks, and once merged to `main` Render deploys after they pass. See [STATUS.md](STATUS.md) for current status and roadmap.
 
 > **Note:** On Render's free tier, idle instances spin down briefly. Meridian detects slow wake-ups automatically and displays a friendly `"Waking server…"` indicator while the instance boots.
 
@@ -162,6 +174,9 @@ This repository ships with a ready-to-use **`render.yaml`** Blueprint (Node 22, 
 geography-auction/
 ├── render.yaml                  # Render Blueprint deployment config
 ├── server.ts                    # Authoritative Express + room state + 10s turn clock server
+├── server/firebaseAdmin.ts      # Token checks, verified match ledger & leaderboard
+├── firestore.rules              # Firestore security rules (+ firestore.indexes.json)
+├── tests/                       # End-to-end and security-rules tests
 ├── index.html                   # Pre-paint theme bootstrap & typography
 └── src/
     ├── App.tsx                  # Mode routing, online/local bridge & theme controller

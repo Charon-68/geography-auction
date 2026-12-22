@@ -10,12 +10,12 @@
    - Persists verified match submissions using a single **atomic Firestore transaction** (`db.runTransaction`) that reads `/usedReceipts/{receiptKey}`, `/usedNonces/{nonceKey}`, and `/verifiedMatches/{entryId}` before atomically creating all four documents (`/usedReceipts`, `/usedNonces`, `/verifiedMatches`, `/leaderboard`). Replays fail atomically with `409 RECEIPT_REPLAYED`. Persistence outages return `503 PERSISTENCE_UNAVAILABLE` rather than falsely claiming success.
    - Caches public leaderboard reads per mode for 60 seconds in server memory (invalidated on every verified write) to minimize Spark daily Firestore reads.
 2. **Firebase Firestore Spark Free Plan (`firestore.rules` + `firestore.indexes.json`)**:
-   - **`/leaderboard/{entryId}`**: **Write-locked (`create, update, delete: if false`)** — clients can never fabricate, inflate, or tamper with global leaderboard entries. Written exclusively by `firebase-admin`.
+   - **`/leaderboard/{entryId}`**: **Completely closed (`read, write: if false`)** — written and read only by `firebase-admin`. Clients use `GET /api/leaderboard`, which omits owner UIDs and is cached, so visitors cannot collect UIDs or spend the free read quota.
    - **`/verifiedMatches/{matchId}`**: **Write-locked (`create, update, delete: if false`)** — clients can never forge verified online match records. Owner-scoped reads only.
    - **`/usedReceipts/{receiptKey}` & `/usedNonces/{nonceKey}`**: **Completely closed (`read, write: if false`)** — Admin SDK only for permanent replay protection.
    - **`/matches/{matchId}`**: Strictly owner-scoped **personal local Pass & Play archive only** (`source == 'local'`, `verified == false`, `receiptSig == ''`, `receiptId == ''`, `dayKey == ''`, `won == (playerScore == championScore)`).
    - **`/users/{userId}`**: Strictly owner-only (`list: if false`), zero PII, **zero-initialized on create**, bounded `+1` increment updates, **non-deletable** (`delete: if false`) to prevent stat-reset abuse.
-   - **`/dailyEntries/{entryId}`**: Strictly keyed `{dayKey}_{uid}`, locked to current UTC date (2-hour midnight rollover grace), `verified == false`, immutable (`update, delete: if false`).
+   - **`/dailyEntries/{entryId}`**: Strictly keyed `{dayKey}_{uid}`, locked to current UTC date (2-hour midnight rollover grace), `verified == false`, readable only by its owner, immutable (`update, delete: if false`).
 
 ## 2. Adversarial Scenarios Blocked
 1. Direct client write to `/leaderboard/*` with fake `100.0%` score -> `PERMISSION_DENIED`.

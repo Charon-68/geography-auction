@@ -1,5 +1,7 @@
 # Meridian — Engineering Handover (`HANDOVER.md`)
 
+> Snapshot from 2026-12-22. For current commands, status and rules see `CLAUDE.md` and `STATUS.md`.
+
 **Prepared for:** Ongoing development in Claude Code / Cowork  
 **Date:** 2026-12-22  
 **Live Production URL (Render Free):** `https://meridian-auction.onrender.com/`  

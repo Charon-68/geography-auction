@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -460,7 +459,6 @@ function buildSnapshot(room: RoomRecord): RoomSnapshot {
     autoAwardSync: room.autoAwardSync ? { ...room.autoAwardSync } : null,
     revealSync: revealSyncOut,
     soundEvent: room.lastSoundEvent,
-    upcomingTeaserNames: room.upcomingTeaserNames,
     turnDeadlineAt: room.turnDeadlineAt,
     turnDurationMs: TURN_DURATION_MS,
     matchReceipt: room.gameState?.phase === 'RESULTS' ? room.currentMatchReceipt : null,
@@ -2388,9 +2386,8 @@ async function startServer(): Promise<void> {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    const fallbackDist = path.resolve(__dirname);
-    const staticRoot = fs.existsSync(path.join(distDir, 'index.html')) ? distDir : fallbackDist;
+    // Only dist/client is public; this bundle runs from dist/server.mjs, beside it.
+    const staticRoot = path.join(__dirname, 'client');
     app.use('/api', (_req, res) => {
       res.status(404).json({ ok: false, code: 'NOT_FOUND', message: 'API route not found.' });
     });

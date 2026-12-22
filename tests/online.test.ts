@@ -1,0 +1,168 @@
+// End-to-end: the built server (dist/server.mjs) against the Auth and Firestore emulators. Run with `npm test`.
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import crypto from 'node:crypto';
+import { after, before, test } from 'node:test';
+import { PROJECT_ID, signInTestUser } from './emulator';
+import type { RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
+
+const PORT = 3987;
+const BASE = `http://127.0.0.1:${PORT}`;
+const RECEIPT_SECRET = crypto.randomBytes(32).toString('hex');
+// Throwaway key: the emulators need a well-formed service account but never check it.
+const { privateKey } = crypto.generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+});
+
+let server: ChildProcess;
+
+async function startServer(): Promise<void> {
+  server = spawn(process.execPath, ['dist/server.mjs'], {
+    stdio: ['ignore', 'ignore', 'inherit'],
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      PORT: String(PORT),
+      RECEIPT_SECRET,
+      FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({
+        project_id: PROJECT_ID,
+        client_email: `test@${PROJECT_ID}.iam.gserviceaccount.com`,
+        private_key: privateKey,
+      }),
+    },
+  });
+  for (let i = 0; i < 100; i++) {
+    try {
+      if ((await fetch(`${BASE}/api/health`)).ok) return;
+    } catch {
+      // not listening yet
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('server did not start');
+}
+
+async function stopServer(): Promise<void> {
+  const exited = new Promise((r) => server.once('exit', r));
+  server.kill('SIGTERM');
+  await exited;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function call(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; data: any }> {
+  const res = await fetch(BASE + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, data: await res.json() };
+}
+
+const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+function sign(receipt: SignedMatchReceipt): SignedMatchReceipt {
+  const { sig: _sig, ...r } = receipt;
+  const sorted = (rec: object) => Object.fromEntries(Object.entries(rec).sort(([a], [b]) => (a < b ? -1 : 1)));
+  const canonical = JSON.stringify({
+    v: 2, receiptId: r.receiptId, nonce: r.nonce, roomCode: r.roomCode, mode: r.mode,
+    championName: r.championName, championScore: r.championScore, maxScore: r.maxScore,
+    playerCount: r.playerCount, citiesPerPlayer: r.citiesPerPlayer, mvpName: r.mvpName, mvpScore: r.mvpScore,
+    playerScores: sorted(r.playerScores), seatOwners: sorted(r.seatOwners), issuedAt: r.issuedAt, expiresAt: r.expiresAt,
+  });
+  return { ...r, sig: crypto.createHmac('sha256', RECEIPT_SECRET).update(canonical).digest('hex') };
+}
+
+before(startServer);
+after(stopServer);
+
+test('serves the app but not the server bundle', async () => {
+  const index = await fetch(`${BASE}/`);
+  assert.match(await index.text(), /<div id="root">/);
+  const art = await fetch(`${BASE}/src/assets/images/auction_stage_backdrop_1797846666341.jpg`);
+  assert.equal(art.headers.get('content-type'), 'image/jpeg');
+  for (const path of ['/server.mjs', '/%73erver.mjs', '/../server.mjs', '/%2e%2e/server.mjs']) {
+    const body = await (await fetch(BASE + path)).text();
+    assert.ok(!body.includes('createHmac'), `${path} exposes the server bundle`);
+  }
+});
+
+test('two signed-in players finish a match; results persist and cannot be replayed', async () => {
+  const alice = await signInTestUser('alice');
+  const bob = await signInTestUser('bob');
+
+  const created = await call(
+    '/api/rooms/create',
+    { playerName: 'Alice', settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100 } },
+    { 'X-Firebase-Id-Token': alice.idToken }
+  );
+  assert.equal(created.status, 200);
+  const roomCode: string = created.data.roomCode;
+  const joined = await call('/api/rooms/join', { roomCode, playerName: 'Bob' }, { 'X-Firebase-Id-Token': bob.idToken });
+  assert.equal(joined.status, 200);
+  const seats = [created.data, joined.data] as { playerId: string; sessionToken: string }[];
+  const [host, guest] = seats;
+
+  const act = async (seat: typeof host, message: object): Promise<RoomSnapshot> => {
+    const res = await call('/api/rooms/action', { roomCode, playerId: seat.playerId, message }, bearer(seat.sessionToken));
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    return res.data.snapshot;
+  };
+
+  let snap = await act(host, { type: 'room:start' });
+  let sawBidding = false;
+  for (let step = 0; snap.gameState?.phase !== 'RESULTS'; step++) {
+    assert.ok(step < 100, 'match did not finish');
+    await new Promise((r) => setTimeout(r, 30)); // stay under the per-IP rate limit
+    const gs = snap.gameState!;
+    if (gs.phase === 'REVEALING') snap = await act(host, { type: 'auction:revealComplete' });
+    else if (gs.phase === 'BIDDING') {
+      sawBidding = true;
+      assert.equal(gs.currentCity!.total, 0, 'score must stay sealed while bidding');
+      assert.ok(!('upcomingTeaserNames' in snap), 'upcoming lots must not reach clients');
+      assert.deepEqual([gs.deck, gs.reserveDeck], [[], []]);
+      const active = seats.find((s) => s.playerId === gs.activePlayerId)!;
+      snap = await act(active, gs.currentBid === 0 ? { type: 'auction:bid', amount: 10 } : { type: 'auction:pass' });
+    } else if (gs.phase === 'AUTO_AWARD') snap = await act(host, { type: 'auction:confirmAutoAward' });
+    else if (gs.phase === 'REVEAL_CEREMONY') snap = await act(host, { type: 'reveal:finish' });
+    else snap = await act(host, { type: 'auction:nextLot' });
+  }
+  assert.ok(sawBidding);
+
+  const receipt = snap.matchReceipt!;
+  assert.deepEqual(receipt.seatOwners, { [host.playerId]: alice.uid, [guest.playerId]: bob.uid });
+
+  const submit = (idToken: string, playerId: string, r: SignedMatchReceipt = receipt) =>
+    call('/api/matches/submit', { playerId, receipt: r }, bearer(idToken));
+
+  assert.equal((await call('/api/matches/submit', { playerId: host.playerId, receipt })).status, 401);
+  assert.equal((await submit(alice.idToken, guest.playerId)).data.code, 'RECEIPT_OWNERSHIP_MISMATCH');
+  const inflated = { ...receipt, playerScores: { ...receipt.playerScores, [host.playerId]: 1000 } };
+  assert.equal((await submit(alice.idToken, host.playerId, inflated)).data.code, 'INVALID_SIGNATURE');
+  const now = Date.now();
+  const expired = sign({ ...receipt, issuedAt: now - 20 * 60_000, expiresAt: now - 1000 });
+  assert.equal((await submit(alice.idToken, host.playerId, expired)).data.code, 'RECEIPT_EXPIRED');
+
+  const first = await submit(alice.idToken, host.playerId);
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  assert.equal(first.data.persistence, 'firestore');
+  assert.equal((await submit(alice.idToken, host.playerId)).data.code, 'RECEIPT_REPLAYED');
+  // Both players record their own seat; a concurrent double-submit stores one row.
+  const race = await Promise.all([submit(bob.idToken, guest.playerId), submit(bob.idToken, guest.playerId)]);
+  assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
+
+  await stopServer();
+  await startServer();
+
+  const board = await call('/api/leaderboard?mode=cities');
+  assert.equal(board.status, 200);
+  const rows = board.data.items.filter((i: { receiptId: string }) => i.receiptId === receipt.receiptId);
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every((r: object) => !('ownerId' in r)));
+  assert.equal((await submit(alice.idToken, host.playerId)).data.code, 'RECEIPT_REPLAYED');
+
+  const mine = await call('/api/matches/mine', undefined, bearer(alice.idToken));
+  assert.deepEqual(mine.data.items.map((m: { receiptId: string }) => m.receiptId), [receipt.receiptId]);
+  assert.equal(mine.data.items[0].playerScore, receipt.playerScores[host.playerId]);
+});

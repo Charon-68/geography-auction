@@ -249,17 +249,15 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // ---- 4. Server-Authoritative Public Leaderboard (Client writes completely blocked) ----
+    // ---- 4. Server-Authoritative Leaderboard (served by GET /api/leaderboard; no direct client access) ----
     match /leaderboard/{entryId} {
-      allow get: if isValidId(entryId) && existing().visibility == 'public';
-      allow list: if existing().visibility == 'public';
-      allow create, update, delete: if false;
+      allow read, write: if false;
     }
 
     // ---- 5. One-Per-User-Per-Day Personal Daily Attempt (Locked to current UTC date, unverified) ----
     match /dailyEntries/{entryId} {
-      allow get: if isValidId(entryId) && existing().visibility == 'public';
-      allow list: if existing().visibility == 'public';
+      allow get: if isValidId(entryId) && isOwner(existing().ownerId);
+      allow list: if false;
 
       allow create: if isVerifiedUser() &&
         isValidId(entryId) &&
