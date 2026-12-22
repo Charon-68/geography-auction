@@ -3,7 +3,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { TopBar } from './components/TopBar';
 import { SetupView } from './components/SetupView';
 import { DailyView, type DailyPlay } from './components/DailyView';
-import { OnlineLobbyView } from './components/OnlineLobby';
+import type { MapplePhase } from './components/mapple/MappleView';
+import { OnlineEntryCard, OnlineLobbyView } from './components/OnlineLobby';
 import { nextOpenerId, pushLot, takeLot } from './engine/hotPotato';
 import { AuctionStage } from './components/AuctionStage';
 import { RevealCeremony } from './components/RevealCeremony';
@@ -39,10 +40,16 @@ import {
   submitVerifiedOnlineMatch,
   type CloudSyncStatus,
 } from './services/cloudSync';
+import type { RoomSettings } from './types/multiplayer';
 
 // The charts are a quarter of the bundle, and only the results need them.
 const loadResults = () => import('./components/ResultsView');
 const ResultsView = lazy(() => loadResults().then((m) => ({ default: m.ResultsView })));
+
+// Mapple brings its own detailed map.
+const loadMapple = () => import('./components/mapple/MappleView');
+const MappleView = lazy(() => loadMapple().then((m) => ({ default: m.MappleView })));
+const RaceView = lazy(() => loadMapple().then((m) => ({ default: m.RaceView })));
 
 const INITIAL_NAMES = ['Aarav', 'Maya', 'Julian', 'Sora'];
 
@@ -69,17 +76,29 @@ function settlePotato(prev: AuctionGameState, next: AuctionGameState): AuctionGa
   return { ...next, lotUndoStack: [...prev.lotUndoStack, step] };
 }
 
+function LoadingNote({ children }: { children: string }) {
+  return (
+    <p role="status" className="py-24 text-center text-sm text-[#434B3E] dark:text-[#B8B09E]">
+      {children}
+    </p>
+  );
+}
+
 export default function App() {
   const initialUrlRoom = useMemo(() => readRoomCodeFromUrl(), []);
   const [showSplash, setShowSplash] = useState(true);
   // Fetched after the first screen, not at the end of a match: a deploy in between deletes the old file.
   useEffect(() => {
     void loadResults().catch(() => {}); // tried again when the results open
+    void loadMapple().catch(() => {});
   }, []);
   const [playFormat, setPlayFormat] = useState<PlayFormat>(
     initialUrlRoom ? 'online' : 'local'
   );
   const [daily, setDaily] = useState<{ play: DailyPlay; round: number } | null>(null);
+  /** Null while Mapple is closed. */
+  const [mapple, setMapple] = useState<MapplePhase | null>(null);
+  const [mappleHome, setMappleHome] = useState(0);
   const [commission, setCommission] = useState<CommissionId>('classic');
   const [hotPotato, setHotPotato] = useState(false);
   const [mode, setMode] = useState<GameMode>('cities');
@@ -754,14 +773,31 @@ export default function App() {
     window.scrollTo({ top: 0 });
   };
 
+  const showMapple = !inOnlineRoom && mapple !== null;
+
+  const leaveRoom = () => {
+    mp.leaveRoom();
+    window.history.replaceState(null, '', window.location.pathname);
+  };
+
   const handleRequestRestart = () => {
+    if (showMapple && mapple !== 'playing') {
+      if (mapple === 'home') setMapple(null);
+      else setMappleHome((n) => n + 1);
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    if (showMapple) {
+      setConfirmRestartOpen(true);
+      return;
+    }
     if (showDaily) {
       setDaily(null); // the Daily is saved after every lot, and practice has nothing to lose
       return;
     }
     if (inOnlineRoom) {
       if (inOnlineLobby) {
-        mp.leaveRoom();
+        leaveRoom();
         return;
       }
       setConfirmRestartOpen(true);
@@ -781,10 +817,12 @@ export default function App() {
   const handleConfirmRestart = () => {
     setConfirmRestartOpen(false);
     if (inOnlineRoom) {
-      mp.leaveRoom();
-      if (window.location.search.includes('room=')) {
-        window.history.replaceState(null, '', window.location.pathname);
-      }
+      leaveRoom();
+      return;
+    }
+    if (showMapple) {
+      setMappleHome((n) => n + 1);
+      window.scrollTo({ top: 0 });
       return;
     }
     setState({
@@ -793,6 +831,16 @@ export default function App() {
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  /** Seats a signed-in player with their account, so the match can count for them. */
+  const withIdToken = (enter: (idToken: string | null) => void) => {
+    if (!user?.emailVerified) return enter(null);
+    void user.getIdToken().then(enter, () => enter(null));
+  };
+  const handleCreateRoom = (playerName: string, settings: Partial<RoomSettings>) =>
+    withIdToken((token) => mp.createRoom(playerName, settings, token));
+  const handleJoinRoom = (roomCode: string, playerName: string) =>
+    withIdToken((token) => mp.joinRoom(roomCode, playerName, token));
 
   const handlePlayAgainSamePlayers = () => {
     handleStartGame(
@@ -850,7 +898,7 @@ export default function App() {
 
       <div className="relative z-10 flex min-h-screen flex-col">
         <TopBar
-          phase={inOnlineLobby || showDaily ? 'REVEALING' : displayState.phase}
+          phase={inOnlineLobby || mp.snapshot?.race || showDaily || showMapple ? 'REVEALING' : displayState.phase}
           mode={activeMode}
           theme={theme}
           soundEnabled={soundEnabled}
@@ -858,7 +906,7 @@ export default function App() {
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           onToggleSound={() => setSoundEnabled((v) => !v)}
           onToggleVoice={() => setVoiceEnabled((v) => !v)}
-          onOpenRules={() => setRulesOpen(true)}
+          onOpenRules={showMapple || mp.snapshot?.settings.quiz ? undefined : () => setRulesOpen(true)}
           onOpenCloud={() => setCloudOpen(true)}
           accountInitial={
             user
@@ -866,9 +914,9 @@ export default function App() {
               : null
           }
           onRequestRestart={handleRequestRestart}
-          lotProgressText={showDaily ? (daily.play === 'daily' ? 'Daily' : 'Practice') : lotProgressText}
+          lotProgressText={showMapple ? 'Mapple' : showDaily ? (daily.play === 'daily' ? 'Daily' : 'Practice') : lotProgressText}
           hideHeaderStart={!inOnlineRoom && playFormat !== 'local'}
-          restartLabel={inOnlineRoom ? 'Leave Room' : showDaily ? 'Back' : 'New Game'}
+          restartLabel={inOnlineRoom ? 'Leave Room' : showDaily || showMapple ? 'Back' : 'New Game'}
           startLabel={hotPotato ? 'Start Game' : undefined}
           onStartFromHeader={handleStartFromHeader}
           onScrollToSection={handleScrollToSection}
@@ -885,13 +933,39 @@ export default function App() {
               onUpdateSettings={mp.updateSettings}
               onKickMember={mp.kickMember}
               onStartGame={mp.startGame}
-              onLeaveRoom={() => {
-                mp.leaveRoom();
-                if (window.location.search.includes('room=')) {
-                  window.history.replaceState(null, '', window.location.pathname);
-                }
-              }}
+              onLeaveRoom={leaveRoom}
             />
+          ) : mp.snapshot?.race ? (
+            <Suspense fallback={<LoadingNote>Loading the map…</LoadingNote>}>
+              <RaceView
+                snapshot={mp.snapshot}
+                playerId={mp.playerId}
+                isHost={mp.isHost}
+                onAnswers={mp.sendRaceAnswers}
+                onPlayAgain={mp.playAgain}
+                onBackToLobby={mp.backToLobby}
+              />
+            </Suspense>
+          ) : showMapple ? (
+            <Suspense fallback={<LoadingNote>Loading the map…</LoadingNote>}>
+              <MappleView
+                onPhase={setMapple}
+                homeSignal={mappleHome}
+                onOpenCloud={() => setCloudOpen(true)}
+                onClearError={mp.clearError}
+                renderRace={(quiz) => (
+                  <OnlineEntryCard
+                    settings={{ quiz }}
+                    defaultName={savedNames[0]}
+                    busy={mp.busy}
+                    error={mp.error}
+                    onClearError={mp.clearError}
+                    onCreateRoom={handleCreateRoom}
+                    onJoinRoom={handleJoinRoom}
+                  />
+                )}
+              />
+            </Suspense>
           ) : showDaily ? (
             <DailyView
               key={daily.round}
@@ -919,28 +993,15 @@ export default function App() {
                   onlineBusy={mp.busy}
                   onlineError={mp.error}
                   onClearOnlineError={mp.clearError}
-                  onCreateOnlineRoom={(playerName, settings) => {
-                    if (user && user.emailVerified) {
-                      void user
-                        .getIdToken()
-                        .then((t) => mp.createRoom(playerName, settings, t))
-                        .catch(() => mp.createRoom(playerName, settings, null));
-                    } else {
-                      mp.createRoom(playerName, settings, null);
-                    }
-                  }}
-                  onJoinOnlineRoom={(roomCode, playerName) => {
-                    if (user && user.emailVerified) {
-                      void user
-                        .getIdToken()
-                        .then((t) => mp.joinRoom(roomCode, playerName, t))
-                        .catch(() => mp.joinRoom(roomCode, playerName, null));
-                    } else {
-                      mp.joinRoom(roomCode, playerName, null);
-                    }
-                  }}
+                  onCreateOnlineRoom={handleCreateRoom}
+                  onJoinOnlineRoom={handleJoinRoom}
                   onStart={handleStartGame}
                   onPlayDaily={handlePlayDaily}
+                  onOpenMapple={() => {
+                    mp.clearError();
+                    setMapple('home');
+                    window.scrollTo({ top: 0 });
+                  }}
                 />
               )}
 
@@ -998,13 +1059,7 @@ export default function App() {
               )}
 
               {displayState.phase === 'RESULTS' && (
-                <Suspense
-                  fallback={
-                    <p role="status" className="py-24 text-center text-sm text-[#434B3E] dark:text-[#B8B09E]">
-                      Loading results…
-                    </p>
-                  }
-                >
+                <Suspense fallback={<LoadingNote>Loading results…</LoadingNote>}>
                   <ResultsView
                     state={displayState}
                     onlineMode={inOnlineGame}
@@ -1047,12 +1102,14 @@ export default function App() {
               className="w-full max-w-md atlas-plate rounded-xl p-6"
             >
               <h3 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-                {inOnlineRoom ? 'Leave online room?' : 'Leave current auction?'}
+                {inOnlineRoom ? 'Leave online room?' : showMapple ? 'Leave this quiz?' : 'Leave current auction?'}
               </h3>
               <p className="mt-2 text-sm text-[#434B3E] dark:text-[#B8B09E]">
                 {inOnlineRoom
                   ? 'You will exit the room and return to the start screen.'
-                  : `Your current bids and claimed ${
+                  : showMapple
+                    ? 'Your answers so far will not be saved. To see your result, press Give up instead.'
+                    : `Your current bids and claimed ${
                       displayState.mode === 'countries' ? 'countries' : 'cities'
                     } will be cleared and you will return to the player ledger.`}
               </p>
@@ -1065,7 +1122,7 @@ export default function App() {
                   Keep Playing
                 </AtlasButton>
                 <AtlasButton variant="terracotta" size="sm" onClick={handleConfirmRestart}>
-                  {inOnlineRoom ? 'Leave Room' : 'Start Fresh'}
+                  {inOnlineRoom ? 'Leave Room' : showMapple ? 'Leave' : 'Start Fresh'}
                 </AtlasButton>
               </div>
             </motion.div>

@@ -1,6 +1,7 @@
 import { formatPoints } from '../engine/auction';
 import { matchTag } from '../engine/commissions';
 import { dailyStandings, type DailyState } from '../engine/daily';
+import { formatClock, isRight, quizTotal, scoreQuiz, type Quiz } from '../engine/mapple';
 import type { AuctionGameState, GameAnalytics } from '../types/game';
 
 export function buildReceiptText(
@@ -27,6 +28,17 @@ export function buildDailyShareText(state: DailyState, dayKey: string, url: stri
   return [
     `Meridian Daily · ${dayKey}`,
     `${me.cities.map((c) => TIER_SQUARE[c.city.tier]).join('')} ${formatPoints(mine.totalScore)} / ${formatPoints(mine.maxPossible)} · place ${mine.rank} of ${state.players.length}`,
+    url,
+  ].join('\n');
+}
+
+/** A square per question, but only for short quizzes. No country names: friends may still play the same one. */
+export function buildMappleShareText(title: string, quiz: Quiz, answers: string[], timeMs: number, url: string): string {
+  const squares = quiz.questions && quiz.questions.length <= 20 ? quiz.questions.map((q, i) => (isRight(q, answers[i]) ? '🟩' : '🟥')).join('') : '';
+  return [
+    `Mapple · ${title}`,
+    ...(squares ? [squares] : []),
+    `${scoreQuiz(quiz, answers)} / ${quizTotal(quiz)} in ${formatClock(timeMs)}`,
     url,
   ].join('\n');
 }

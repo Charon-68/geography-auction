@@ -1,4 +1,5 @@
 import type { FieldNote } from '../engine/hidden';
+import type { QuizPick } from '../engine/mapple';
 import type { AuctionGameState, City, CommissionId, GameMode } from './game';
 
 export type RoomStatus = 'LOBBY' | 'PLAYING';
@@ -14,6 +15,8 @@ export interface RoomSettings {
   sealedLots: boolean;
   /** Each player privately sees one factor per lot. Classic only: elsewhere one factor gives the score away. */
   fieldNotes: boolean;
+  /** Makes this a Mapple race. The auction settings above then do nothing. */
+  quiz: QuizPick | null;
 }
 
 export interface RoomMember {
@@ -142,6 +145,25 @@ export interface StampEvent {
   stamp: StampKind;
 }
 
+export interface Racer {
+  id: string;
+  score: number;
+  /** Right or wrong. */
+  answered: number;
+  /** Set once this player is done. */
+  timeMs: number | null;
+}
+
+/** A Mapple race. The questions follow from `settings.quiz` and the seed. */
+export interface RaceState {
+  seed: string;
+  startsAt: number;
+  endsAt: number;
+  over: boolean;
+  /** Best first. */
+  racers: Racer[];
+}
+
 export interface RoomSnapshot {
   roomCode: string;
   rev?: number;
@@ -161,6 +183,9 @@ export interface RoomSnapshot {
   myLimit?: number | null;
   /** The receiving player's own note on this lot. Never includes anyone else's. */
   myNote?: FieldNote | null;
+  race?: RaceState | null;
+  /** The receiving player's own answers in the race, to continue after a reload. */
+  myAnswers?: string[] | null;
   serverTime: number;
 }
 
@@ -211,6 +236,13 @@ export type ClientMessage =
     }
   | {
       type: 'room:rematchShuffled';
+    }
+  | {
+      // Every answer so far, so a lost message is made up for by the next one.
+      type: 'race:answer';
+      answers: string[];
+      /** The player is finished, all answered or not. */
+      done: boolean;
     }
   | {
       type: 'auction:bid';

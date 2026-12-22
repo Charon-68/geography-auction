@@ -21,6 +21,7 @@ import { isCommissionId } from './src/engine/commissions';
 import { dailyMode, dailySeed, dailyStandings, isLimitList, isOpenDay, playDaily, resolveSealedLot } from './src/engine/daily';
 import { dealFieldNotes, SEALED_EVERY, type FieldNote } from './src/engine/hidden';
 import { nextOpenerId, pushLot, takeLot } from './src/engine/hotPotato';
+import { isAnswerList, isComplete, isQuizPick, raceQuiz, scoreQuiz, sortValue } from './src/engine/mapple';
 import {
   CITIES_PER_PLAYER,
   MIN_BID,
@@ -37,6 +38,7 @@ import {
   STAMPS,
   type AutoAwardSyncState,
   type ClientMessage,
+  type RaceState,
   type RevealSyncState,
   type RoomMember,
   type RoomSettings,
@@ -48,6 +50,7 @@ import {
   type SyncedSoundEvent,
 } from './src/types/multiplayer';
 import { createFirebaseServerRuntime, ReplayDetectedError } from './server/firebaseAdmin';
+import { mountMapple } from './server/mapple';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -95,6 +98,7 @@ interface RoomRecord {
   fieldNotes: Map<string, FieldNote>; // this lot only
   sealedLot: number; // the sealed lot in the current block of SEALED_EVERY
   lastStamp: StampEvent | null;
+  race: RaceRecord | null;
   timers: Set<NodeJS.Timeout>;
   phaseToken: number;
   turnDeadlineAt: number | null;
@@ -103,6 +107,16 @@ interface RoomRecord {
   lastActivityAt: number;
 }
 
+interface RaceRecord {
+  seed: string;
+  startsAt: number;
+  endsAt: number;
+  over: boolean;
+  runs: Map<string, { answers: string[]; finishedAt: number | null }>;
+}
+
+const RACE_COUNTDOWN_MS = 3_500;
+const RACE_LATE_MS = 2_000; // answers given in the last second are still on their way
 const TURN_DURATION_MS = 10_000;
 const LIMIT_BID_DELAY_MS = 700; // slow enough to follow as an auction
 const STAMP_COOLDOWN_MS = 1500;
@@ -324,7 +338,8 @@ function sanitizeSettings(
   const sealedLots = !hotPotato && (typeof patch.sealedLots === 'boolean' ? patch.sealedLots : current.sealedLots);
   const fieldNotes =
     commission === 'classic' && (typeof patch.fieldNotes === 'boolean' ? patch.fieldNotes : current.fieldNotes);
-  return { mode, commission, startingBudget, citiesPerPlayer, hotPotato, sealedLots, fieldNotes };
+  const quiz = isQuizPick(patch.quiz) ? { mode: patch.quiz.mode, region: patch.quiz.region } : current.quiz;
+  return { mode, commission, startingBudget, citiesPerPlayer, hotPotato, sealedLots, fieldNotes, quiz };
 }
 
 function generateRoomCode(): string {
@@ -437,11 +452,47 @@ function buildSanitizedGameState(room: RoomRecord): AuctionGameState | null {
 }
 
 /** What only this player may see. Everything else in a snapshot reaches the whole room. */
-function privateView(room: RoomRecord, viewerId: string): Pick<RoomSnapshot, 'myLimit' | 'myNote'> {
+function privateView(room: RoomRecord, viewerId: string): Pick<RoomSnapshot, 'myLimit' | 'myNote' | 'myAnswers'> {
   return {
+    myAnswers: room.race && (room.race.runs.get(viewerId)?.answers ?? []),
     myLimit: room.bidLimits.get(viewerId) ?? null,
     myNote: room.gameState?.currentCity ? room.fieldNotes.get(viewerId) ?? null : null,
   };
+}
+
+function buildRaceState(room: RoomRecord): RaceState | null {
+  if (!room.race || !room.settings.quiz) return null;
+  const { seed, startsAt, endsAt, over, runs } = room.race;
+  const quiz = raceQuiz(room.settings.quiz, seed);
+  const racers = room.members
+    .filter((m) => m.connected || runs.get(m.id)?.answers.length)
+    .map((m) => {
+      const { answers, finishedAt } = runs.get(m.id) ?? { answers: [], finishedAt: null };
+      const end = finishedAt ?? (over ? endsAt : null);
+      return { id: m.id, score: scoreQuiz(quiz, answers), answered: answers.length, timeMs: end && end - startsAt };
+    })
+    .sort((a, b) => sortValue({ score: b.score, timeMs: b.timeMs ?? 0 }) - sortValue({ score: a.score, timeMs: a.timeMs ?? 0 }));
+  return { seed, startsAt, endsAt, over, racers };
+}
+
+function startRace(room: RoomRecord): void {
+  clearRoomTimers(room);
+  const startsAt = Date.now() + RACE_COUNTDOWN_MS;
+  const seed = crypto.randomBytes(8).toString('hex');
+  const endsAt = startsAt + raceQuiz(room.settings.quiz!, seed).limitMs!;
+  room.race = { seed, startsAt, endsAt, over: false, runs: new Map() };
+  room.status = 'PLAYING';
+  scheduleRoomTimer(room, endsAt + RACE_LATE_MS - Date.now(), () => {
+    room.race!.over = true;
+    broadcastRoom(room, { type: 'victory' });
+  });
+  broadcastRoom(room, { type: 'reveal' });
+}
+
+/** A race ends early once everyone still here is done. */
+function isRaceDecided(room: RoomRecord): boolean {
+  const here = room.members.filter((m) => m.connected);
+  return Boolean(room.race && !room.race.over && here.length > 0 && here.every((m) => room.race!.runs.get(m.id)?.finishedAt));
 }
 
 function buildSnapshot(room: RoomRecord, viewerId: string): RoomSnapshot {
@@ -504,6 +555,7 @@ function buildSnapshot(room: RoomRecord, viewerId: string): RoomSnapshot {
     turnDurationMs: TURN_DURATION_MS,
     matchReceipt: room.gameState?.phase === 'RESULTS' ? room.currentMatchReceipt : null,
     stamp: room.lastStamp,
+    race: buildRaceState(room),
     ...privateView(room, viewerId),
     serverTime: Date.now(),
   };
@@ -520,6 +572,11 @@ function sendSse(res: express.Response, payload: ServerMessage): void {
 function broadcastRoom(room: RoomRecord, soundCue?: SoundCuePayload): void {
   room.lastActivityAt = Date.now();
   room.rev += 1;
+  if (isRaceDecided(room)) {
+    clearRoomTimers(room);
+    room.race!.over = true;
+    soundCue = { type: 'victory' };
+  }
   if (soundCue) {
     room.soundSeq += 1;
     room.lastSoundEvent = { seq: room.soundSeq, cue: soundCue };
@@ -1430,6 +1487,7 @@ function createRoomRecord(
       hotPotato: false,
       sealedLots: false,
       fieldNotes: false,
+      quiz: null,
     },
     rawSettings
   );
@@ -1467,6 +1525,7 @@ function createRoomRecord(
     fieldNotes: new Map(),
     sealedLot: 0,
     lastStamp: null,
+    race: null,
     timers: new Set(),
     phaseToken: 0,
     turnDeadlineAt: null,
@@ -1489,7 +1548,7 @@ function joinRoomRecord(
   const room = rooms.get(code);
   if (!room) return { ok: false, code: 'ROOM_NOT_FOUND', message: 'Room code not found.' };
   if (room.status !== 'LOBBY') {
-    return { ok: false, code: 'GAME_IN_PROGRESS', message: 'This auction has already started.' };
+    return { ok: false, code: 'GAME_IN_PROGRESS', message: 'This game has already started.' };
   }
   if (room.members.length >= MAX_PLAYERS) {
     return { ok: false, code: 'ROOM_FULL', message: 'This room already has 8 players.' };
@@ -1812,7 +1871,24 @@ function executeRoomCommand(
         onError('NEED_PLAYERS', `Need at least ${MIN_PLAYERS} players to start.`);
         return;
       }
-      startNewMatchInRoom(room, false);
+      if (room.settings.quiz) startRace(room);
+      else startNewMatchInRoom(room, false);
+      return;
+    }
+
+    case 'race:answer': {
+      const { race } = room;
+      if (!race || race.over || !room.settings.quiz) return;
+      const quiz = raceQuiz(room.settings.quiz, race.seed);
+      const now = Date.now();
+      const run = race.runs.get(caller.id) ?? { answers: [], finishedAt: null };
+      // shortcut: the browser says when an answer was given and nothing checks for a script, enough among friends
+      if (run.finishedAt || now < race.startsAt || !isAnswerList(msg.answers, quiz)) return;
+      // Messages can overtake each other, and an answer once given stands.
+      if (msg.answers.length < run.answers.length || run.answers.some((a, i) => msg.answers[i] !== a)) return;
+      const finished = msg.done === true || isComplete(quiz, msg.answers);
+      race.runs.set(caller.id, { answers: msg.answers, finishedAt: finished ? Math.min(now, race.endsAt) : null });
+      broadcastRoom(room);
       return;
     }
 
@@ -1822,6 +1898,7 @@ function executeRoomCommand(
       room.bidLimits.clear();
       room.lastStamp = null;
       room.status = 'LOBBY';
+      room.race = null;
       room.gameState = null;
       room.autoAwardSync = null;
       room.revealSync = null;
@@ -1838,13 +1915,17 @@ function executeRoomCommand(
     case 'room:playAgain': {
       if (!isHost) return;
       if (room.members.length < MIN_PLAYERS) return;
+      if (room.settings.quiz) {
+        if (room.race?.over) startRace(room);
+        return;
+      }
       startNewMatchInRoom(room, false);
       return;
     }
 
     case 'room:rematchShuffled': {
       if (!isHost) return;
-      if (room.members.length < MIN_PLAYERS) return;
+      if (room.members.length < MIN_PLAYERS || room.settings.quiz) return;
       startNewMatchInRoom(room, true);
       return;
     }
@@ -2126,6 +2207,7 @@ async function startServer(): Promise<void> {
   app.use('/api/matches', rateLimitMiddleware(20));
   app.use('/api/leaderboard', rateLimitMiddleware(30));
   app.use('/api/daily', rateLimitMiddleware(30));
+  app.use('/api/mapple', rateLimitMiddleware(30));
 
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -2381,6 +2463,16 @@ async function startServer(): Promise<void> {
       console.error('Daily leaderboard read failed:', err instanceof Error ? err.message : 'unknown error');
       res.status(503).json({ ok: false, code: 'PERSISTENCE_UNAVAILABLE', message: 'Could not load the leaderboard right now.' });
     }
+  });
+
+  mountMapple(app, {
+    secret: RECEIPT_SECRET,
+    ledger: firebaseRuntime.ledger,
+    whoIs: async (req) => {
+      const idToken = getBearerToken(req);
+      return idToken ? (await firebaseRuntime.verifyFirebaseIdToken(idToken, true)) ?? 'invalid' : null;
+    },
+    submittedName,
   });
 
   app.get('/api/matches/mine', async (req, res) => {

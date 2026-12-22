@@ -12,7 +12,8 @@ interface TopBarProps {
   onToggleTheme: () => void;
   onToggleSound: () => void;
   onToggleVoice: () => void;
-  onOpenRules: () => void;
+  /** Left out where the auction rules do not apply. */
+  onOpenRules?: () => void;
   onOpenCloud: () => void;
   accountInitial?: string | null;
   onRequestRestart: () => void;
@@ -166,15 +167,17 @@ export function TopBar({
             )
           ) : (
             <>
-              <AtlasButton
-                variant="ghost"
-                size="sm"
-                onClick={onOpenRules}
-                className="max-sm:hidden!" // plain `hidden` loses to .atlas-btn
-              >
-                <BookOpen className="h-3.5 w-3.5" />
-                <span>Rules</span>
-              </AtlasButton>
+              {onOpenRules && (
+                <AtlasButton
+                  variant="ghost"
+                  size="sm"
+                  onClick={onOpenRules}
+                  className="max-sm:hidden!" // plain `hidden` loses to .atlas-btn
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>Rules</span>
+                </AtlasButton>
+              )}
               <AtlasButton variant="paper" size="sm" onClick={onRequestRestart} aria-label={restartLabel}>
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">{restartLabel}</span>

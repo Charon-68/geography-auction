@@ -23,9 +23,9 @@ import { WorldAtlasMap } from './WorldAtlasMap';
 /** Today's shared match, or practice with a random deck of one kind. */
 export type DailyPlay = 'daily' | GameMode;
 
-const HEADING = 'font-display-soft font-bold text-[#1F2922] dark:text-[#EAE3D2]';
-const MUTED = 'text-[#66614F] dark:text-[#8A96A3]';
-const BODY = 'text-[#434B3E] dark:text-[#B8B09E]';
+export const HEADING = 'font-display-soft font-bold text-[#1F2922] dark:text-[#EAE3D2]';
+export const MUTED = 'text-[#66614F] dark:text-[#8A96A3]';
+export const BODY = 'text-[#434B3E] dark:text-[#B8B09E]';
 
 export function formatDay(dayKey: string): string {
   return new Date(dayKey).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -35,7 +35,7 @@ function ordinal(n: number): string {
   return ['1st', '2nd', '3rd', '4th'][n - 1];
 }
 
-function hoursUntilNextDaily(): string {
+export function hoursUntilNextDaily(): string {
   const minutes = Math.ceil((86_400_000 - (Date.now() % 86_400_000)) / 60_000);
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }

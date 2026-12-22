@@ -44,6 +44,17 @@ const GUIDES = {
     ],
     tip: `You start with $${DAILY_BUDGET.toLocaleString('en-US')} and leftover cash is worth nothing, so bid what a place is really worth to you.`,
   },
+  mapple: {
+    title: 'Mapple',
+    goal: 'Know every country by its name, its place and its flag.',
+    steps: [
+      { title: 'Pick a game and a region', text: 'Name them all, find them on the map, or work with flags. Play the whole world or one continent. Pinch or scroll to zoom in on small countries.' },
+      { title: 'Beat the clock', text: 'Most right answers wins. With equal answers, the faster time is better.' },
+      { title: 'One answer each', text: 'A wrong tap or a skip counts as a miss and shows you the right answer. A wrong spelling costs nothing, so try again.' },
+      { title: 'Practise what you missed', text: 'After a game you can replay only those countries, without a clock.' },
+    ],
+    tip: 'Correct names count as soon as you type them. Short names such as UK, UAE and DRC work, and accents do not matter. Press Enter if you are unsure of the spelling.',
+  },
 } satisfies Record<string, Guide>;
 
 export type GuideId = keyof typeof GUIDES;

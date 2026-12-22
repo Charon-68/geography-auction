@@ -1,6 +1,6 @@
 # Status and roadmap
 
-Updated 2026-12-22.
+Updated 2026-12-23.
 
 ## Working (covered by `npm test` or checked by hand)
 - Pass & Play, online rooms, server-side turn clock, sealed scores
@@ -12,6 +12,7 @@ Updated 2026-12-22.
 - Gameplay plan phase 4: two online options the host can switch on, both off by default. Sealed lots (one in every six, settled by secret maximums) and field notes (one private factor per lot, Classic only). Built before any playtests, so whether they are fun is still open.
 - Scores shown out of 100 a place (stored out of 500 as before). Online, Bid and Pass stay in place and switch on for your turn, with the reason shown while you wait; Skip is Pass & Play only. Daily shows each sale and what everyone offered, then the reveal. "How to play" (bulb) on the start screen and in Daily.
 - Hot Potato, a second game for Pass & Play and online rooms: pay to push weak places away, or get stuck with them. Saved to history, not ranked. Rules, sources and simulation are in [its plan](docs/plans/2026-12-22-hot-potato-plan.md). Balanced with simple bots only, so whether it is fun is still open.
+- Mapple, a map and flag quiz opened from the start screen: five games (name them all, find it, name it, name the flag, pick the flag), the world or one continent, against the clock. Untimed practice of the ones you missed, a daily of ten questions, races of 2 to 8 players in a normal room, and a leaderboard per game and region. Rules and sources are in [its plan](docs/plans/2026-12-23-mapple-plan.md).
 
 ## Before production is fully live
 - [x] `VITE_FIREBASE_*` variables are in the live build; Google sign-in is offered (checked 2026-12-22)
@@ -26,6 +27,7 @@ Updated 2026-12-22.
 - Someone with two accounts can farm the leaderboard, or practise the Daily on one and score on the other.
 - Changing city or country scores, or the bots, changes the Daily being played that day. Results already saved stay as they are.
 - The live Daily streak is remembered per browser: on a new device it appears after that day's match is saved.
+- Mapple answers can be looked up or scripted. The server only refuses runs faster than 0.4 seconds per right answer, and a guest can replay the Mapple daily in another browser before signing in to save one.
 - Rooms live in one server's memory: a deploy or restart ends live games. Render Free sleeps when idle, so the first visit can take up to a minute.
 - The first download is 1.6 MB (490 kB gzipped). The results screen and its charts (137 kB gzipped) follow in the background.
 - GitHub may not offer branch protection for a private repository on a free plan, so "no direct pushes to `main`" is a convention.
