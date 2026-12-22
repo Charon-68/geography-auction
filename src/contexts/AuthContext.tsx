@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { auth, googleProvider, isFirebaseConfigured, testConnection } from '../lib/firebase';
+import type { User } from 'firebase/auth';
+import { isFirebaseConfigured } from '../lib/firebaseConfig';
 import {
   loadMyProfile,
   updateProfileDisplayName,
@@ -24,6 +24,8 @@ interface AuthContextValue {
   clearAuthError: () => void;
 }
 
+const loadFirebase = () => import('../lib/firebase');
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -36,7 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isFirebaseConfigured || !auth) {
+    if (!isFirebaseConfigured) {
       setAuthReady(true);
       setFirebaseAvailable(false);
       setCloudStatus('guest');
@@ -44,13 +46,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     let active = true;
-    testConnection().then((ok) => {
-      if (active) setFirebaseAvailable(ok);
-    });
-
-    const unsub = onAuthStateChanged(
-      auth,
-      (nextUser) => {
+    let unsub = () => {};
+    const fail = () => {
+      if (!active) return;
+      setAuthReady(true);
+      setFirebaseAvailable(false);
+      setCloudStatus('offline');
+    };
+    loadFirebase().then(({ watchUser }) => {
+      if (!active) return;
+      unsub = watchUser((nextUser) => {
         if (!active) return;
         setUser(nextUser);
         setAuthReady(true);
@@ -58,14 +63,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setProfile(null);
           setCloudStatus('guest');
         }
-      },
-      () => {
-        if (!active) return;
-        setAuthReady(true);
-        setFirebaseAvailable(false);
-        setCloudStatus('offline');
-      }
-    );
+      }, fail);
+    }, fail);
 
     return () => {
       active = false;
@@ -93,14 +92,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [authReady, user, refreshProfile]);
 
   const signInWithGoogle = useCallback(async () => {
-    if (!auth) {
+    if (!isFirebaseConfigured) {
       setAuthError('Cloud sign-in is not configured on this deployment yet. Guest play works normally.');
       return;
     }
     setAuthBusy(true);
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await (await loadFirebase()).signInWithGoogle();
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
@@ -113,7 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOutUser = useCallback(async () => {
-    if (!auth) {
+    if (!isFirebaseConfigured) {
       setProfile(null);
       setCloudStatus('guest');
       return;
@@ -121,7 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthBusy(true);
     setAuthError(null);
     try {
-      await signOut(auth);
+      await (await loadFirebase()).signOutOfGoogle();
       setProfile(null);
       setCloudStatus('guest');
     } catch {

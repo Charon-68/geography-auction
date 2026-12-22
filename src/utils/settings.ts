@@ -1,0 +1,79 @@
+import { isCommissionId } from '../engine/commissions';
+import { CITIES_PER_PLAYER, STARTING_BUDGET, type CommissionId, type GameMode } from '../types/game';
+
+/** What this browser chose last time, so nobody types the same names twice. */
+export interface Settings {
+  names: string[];
+  /** Which seats the computer plays, in the order of `names`. */
+  bots: boolean[];
+  mode: GameMode;
+  commission: CommissionId;
+  hotPotato: boolean;
+  budget: number;
+  picks: number;
+  soundEnabled: boolean;
+  voiceEnabled: boolean;
+  /** The name used in online rooms, or empty before the first one. */
+  onlineName: string;
+}
+
+const STORAGE_KEY = 'meridian_settings_v1';
+
+const DEFAULTS: Settings = {
+  names: ['Aarav', 'Maya', 'Julian', 'Sora'],
+  bots: [false, false, false, false],
+  mode: 'cities',
+  commission: 'classic',
+  hotPotato: false,
+  budget: STARTING_BUDGET,
+  picks: CITIES_PER_PLAYER,
+  soundEnabled: true,
+  voiceEnabled: true,
+  onlineName: '',
+};
+
+const whole = (raw: unknown, min: number, max: number, fallback: number) =>
+  Number.isInteger(raw) && (raw as number) >= min && (raw as number) <= max ? (raw as number) : fallback;
+
+/** Reads stored settings field by field: an older or damaged one falls back without losing the rest. */
+export function parseSettings(raw: string | null): Settings {
+  let s: Partial<Record<keyof Settings, unknown>> = {};
+  try {
+    s = (JSON.parse(raw ?? '{}') as typeof s | null) ?? {};
+  } catch {
+    // keep the defaults
+  }
+  const names =
+    Array.isArray(s.names) && s.names.length >= 2 && s.names.length <= 8 && s.names.every((n) => typeof n === 'string')
+      ? (s.names as string[]).map((n) => n.slice(0, 22))
+      : DEFAULTS.names;
+  const bots = names.map((_, i) => Array.isArray(s.bots) && s.bots[i] === true);
+  return {
+    names,
+    bots: bots.every(Boolean) ? names.map(() => false) : bots,
+    mode: s.mode === 'countries' ? 'countries' : 'cities',
+    commission: isCommissionId(s.commission) ? s.commission : DEFAULTS.commission,
+    hotPotato: s.hotPotato === true,
+    budget: whole(s.budget, 50, 50_000, DEFAULTS.budget),
+    picks: whole(s.picks, 2, 12, DEFAULTS.picks),
+    soundEnabled: s.soundEnabled !== false,
+    voiceEnabled: s.voiceEnabled !== false,
+    onlineName: typeof s.onlineName === 'string' ? s.onlineName.slice(0, 22) : '',
+  };
+}
+
+export function loadSettings(): Settings {
+  try {
+    return parseSettings(window.localStorage.getItem(STORAGE_KEY));
+  } catch {
+    return DEFAULTS;
+  }
+}
+
+export function storeSettings(patch: Partial<Settings>): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...loadSettings(), ...patch }));
+  } catch {
+    // Private mode or full storage: the choices last until the tab closes.
+  }
+}

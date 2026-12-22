@@ -127,7 +127,7 @@ export function AtlasSegmented<T extends string>({
             {opt.count && (
               <span
                 className={`font-mono-tabular text-xs font-medium ${
-                  active ? 'opacity-85' : 'text-[#66614F] dark:text-[#788593]'
+                  active ? '' : 'text-[#66614F] dark:text-[#788593]'
                 }`}
               >
                 {opt.count}

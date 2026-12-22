@@ -81,7 +81,7 @@ export function ResultsView({
   const primaryVariant = isCountries ? 'ocean' : 'forest';
   const accentTextClass = isCountries
     ? 'text-[#1E4D6B] dark:text-[#7AB8DC]'
-    : 'text-[#B84A35] dark:text-[#E5836B]';
+    : 'text-[#A03D2A] dark:text-[#E5836B]';
   const unitSingular = isCountries ? 'Country' : 'City';
   const unitPlural = isCountries ? 'Countries' : 'Cities';
 
@@ -361,7 +361,7 @@ export function ResultsView({
       </section>
 
       {/* Standings Ledger Table */}
-      <div className="mt-8 atlas-plate rounded-xl overflow-x-auto">
+      <div className="mt-8 atlas-plate rounded-xl overflow-x-auto" tabIndex={0} role="region" aria-label="Final standings">
         <table className="w-full min-w-[700px] text-left text-sm">
           <thead className="atlas-rule-b bg-[#EFE5CE]/60 dark:bg-[#0B1117]/65 text-xs font-semibold text-[#434B3E] dark:text-[#B8B09E]">
             <tr>
@@ -791,7 +791,7 @@ export function ResultsView({
         </div>
 
         {activeTab === 'cities' && (
-          <div className="mt-4 atlas-plate rounded-xl overflow-x-auto">
+          <div className="mt-4 atlas-plate rounded-xl overflow-x-auto" tabIndex={0} role="region" aria-label="All lots">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="atlas-rule-b bg-[#EFE5CE]/60 dark:bg-[#0B1117]/65 text-xs font-semibold text-[#434B3E] dark:text-[#B8B09E]">
                 <tr>
@@ -809,7 +809,7 @@ export function ResultsView({
                   <th className="px-5 py-3.5 text-right">
                     <SortHeader label="Value Gap" active={sortKey === 'valueGap'} dir={sortDir} onClick={() => handleSort('valueGap')} />
                   </th></>}
-                  <th className="w-10 px-3 py-3.5" aria-label="Expand details" />
+                  <th className="w-10 px-3 py-3.5"><span className="sr-only">Details</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CBBBA0]/60 dark:divide-[#263240]">
@@ -868,7 +868,7 @@ export function ResultsView({
                             item.valueGap > 0
                               ? 'text-[#2E5A3E] dark:text-[#52A875]'
                               : item.valueGap < 0
-                                ? 'text-[#B84A35] dark:text-[#E5836B]'
+                                ? 'text-[#A03D2A] dark:text-[#E5836B]'
                                 : 'text-[#66614F] dark:text-[#8A96A3]'
                           }`}
                         >
@@ -915,7 +915,7 @@ export function ResultsView({
         )}
 
         {activeTab === 'factors' && (
-          <div className="mt-4 atlas-plate rounded-xl overflow-x-auto">
+          <div className="mt-4 atlas-plate rounded-xl overflow-x-auto" tabIndex={0} role="region" aria-label="Factor breakdown">
             <table className="w-full min-w-[680px] text-left text-sm">
               <thead className="atlas-rule-b bg-[#EFE5CE]/60 dark:bg-[#0B1117]/65 text-xs font-semibold text-[#434B3E] dark:text-[#B8B09E]">
                 <tr>
@@ -1025,7 +1025,7 @@ export function ResultsView({
                 clearMatchHistory();
                 setHistoryRecords([]);
               }}
-              className="text-xs font-medium text-[#66614F] dark:text-[#8A96A3] hover:text-[#B84A35] dark:hover:text-[#E5836B] transition-colors"
+              className="text-xs font-medium text-[#66614F] dark:text-[#8A96A3] hover:text-[#A03D2A] dark:hover:text-[#E5836B] transition-colors"
             >
               Clear
             </button>
@@ -1078,7 +1078,7 @@ function AwardPlate({
     tone === 'forest'
       ? 'text-[#2E5A3E] dark:text-[#52A875]'
       : tone === 'terracotta'
-        ? 'text-[#B84A35] dark:text-[#E5836B]'
+        ? 'text-[#A03D2A] dark:text-[#E5836B]'
         : 'text-[#1E4D6B] dark:text-[#7AB8DC]';
 
   return (
@@ -1125,7 +1125,7 @@ function SortHeader({
       type="button"
       onClick={onClick}
       className={`inline-flex items-center gap-1 hover:text-[#1F2922] dark:hover:text-[#EAE3D2] transition-colors ${
-        active ? 'text-[#B84A35] dark:text-[#E5836B]' : ''
+        active ? 'text-[#A03D2A] dark:text-[#E5836B]' : ''
       }`}
     >
       <span>{label}</span>

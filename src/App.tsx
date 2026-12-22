@@ -4,7 +4,7 @@ import { SetupView } from './components/SetupView';
 import { DailyView, type DailyPlay } from './components/DailyView';
 import type { MapplePhase } from './components/mapple/MappleView';
 import { OnlineEntryCard, OnlineLobbyView } from './components/OnlineLobby';
-import { nextOpenerId, pushLot, takeLot } from './engine/hotPotato';
+import { loadFlags } from './components/CountryFlag';
 import { AuctionStage } from './components/AuctionStage';
 import { RevealCeremony } from './components/RevealCeremony';
 import { RulesModal } from './components/RulesModal';
@@ -13,28 +13,15 @@ import { Modal } from './components/Modal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { LogoSplash } from './components/MeridianLogo';
 import { AtlasButton } from './components/AtlasControls';
-import {
-  AuctionGameState,
-  CITIES_PER_PLAYER,
-  CommissionId,
-  GameMode,
-  MIN_BID,
-  MIN_INCREMENT,
-  PlayFormat,
-  Player,
-  STARTING_BUDGET,
-} from './types/game';
-import {
-  collectCitiesForAutoAward,
-  computeGameAnalytics,
-  createNewGameState,
-  drawNextCity,
-  getEligiblePlayers,
-  getNextEligiblePlayerId,
-} from './engine/auction';
+import type { AuctionGameState, CommissionId, GameMode, PlayFormat } from './types/game';
+import { computeGameAnalytics, createNewGameState, shuffle } from './engine/auction';
+import { botMove, seatBots } from './engine/bots';
+import { grantFreePicks, nextLot, passTurn, placeBid, undoTurn, withUndo } from './engine/turns';
 import { isTextField, openDialog, runShortcut } from './utils/shortcuts';
 import { audio } from './utils/sound';
 import { saveMatchRecord } from './utils/history';
+import { clearLocalMatch, isUnfinished, loadLocalMatch, storeLocalMatch } from './utils/localMatch';
+import { loadSettings, storeSettings } from './utils/settings';
 import { useMultiplayerRoom } from './hooks/useMultiplayerRoom';
 import { leaveSite, setAddress, useBackGuard } from './hooks/useBackGuard';
 import { useAuth } from './contexts/AuthContext';
@@ -54,8 +41,6 @@ const loadMapple = () => import('./components/mapple/MappleView');
 const MappleView = lazy(() => loadMapple().then((m) => ({ default: m.MappleView })));
 const RaceView = lazy(() => loadMapple().then((m) => ({ default: m.RaceView })));
 
-const INITIAL_NAMES = ['Aarav', 'Maya', 'Julian', 'Sora'];
-
 function readRoomCodeFromUrl(): string {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -66,18 +51,26 @@ function readRoomCodeFromUrl(): string {
   }
 }
 
-/** Hot Potato: the sound and the undo step for a push or a take. */
-function settlePotato(prev: AuctionGameState, next: AuctionGameState): AuctionGameState {
+/** Plays what a move sounds like, and keeps the step so it can be undone. */
+function settleTurn(prev: AuctionGameState, next: AuctionGameState, move: 'bid' | 'pass'): AuctionGameState {
   if (next === prev) return prev;
-  if (next.phase === 'SOLD_BANNER') {
-    audio.playSold(next.lastSold?.playerName, undefined, next.lastSold?.city.name);
-    return next;
-  }
-  audio.playBid(next.bidHistory.length);
-  const { currentBid, highestBidderId, passedPlayerIds, activePlayerId, bidHistory } = prev;
-  const step = { currentBid, highestBidderId, passedPlayerIds, activePlayerId, bidHistory };
-  return { ...next, lotUndoStack: [...prev.lotUndoStack, step] };
+  const { lastSold } = next;
+  if (next.phase === 'SOLD_BANNER' && lastSold) {
+    audio.playSold(lastSold.playerName, next.hotPotato ? undefined : lastSold.price, lastSold.city.name);
+  } else if (next.phase === 'UNSOLD_BANNER') audio.playUnsold();
+  else if (move === 'bid') audio.playBid(next.bidHistory.filter((b) => b.type === 'bid').length);
+  else audio.playPass();
+  return withUndo(prev, next);
 }
+
+function advance(prev: AuctionGameState): AuctionGameState {
+  const next = nextLot(prev);
+  if (next.phase === 'REVEAL_CEREMONY') audio.playScoreReveal(true);
+  else audio.playReveal();
+  return next;
+}
+
+const isSettled = ({ phase }: AuctionGameState) => phase === 'SOLD_BANNER' || phase === 'UNSOLD_BANNER';
 
 function LoadingNote({ children }: { children: string }) {
   return (
@@ -92,8 +85,14 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   // Fetched after the first screen, not at the end of a match: a deploy in between deletes the old file.
   useEffect(() => {
-    void loadResults().catch(() => {}); // tried again when the results open
-    void loadMapple().catch(() => {});
+    const load = () => {
+      loadFlags();
+      void loadResults().catch(() => {}); // tried again when the results open
+      void loadMapple().catch(() => {});
+    };
+    if (document.readyState === 'complete') load();
+    else window.addEventListener('load', load, { once: true });
+    return () => window.removeEventListener('load', load);
   }, []);
   const [playFormat, setPlayFormat] = useState<PlayFormat>(
     initialUrlRoom ? 'online' : 'local'
@@ -102,12 +101,16 @@ export default function App() {
   /** Null while Mapple is closed. */
   const [mapple, setMapple] = useState<MapplePhase | null>(null);
   const [mappleHome, setMappleHome] = useState(0);
-  const [commission, setCommission] = useState<CommissionId>('classic');
-  const [hotPotato, setHotPotato] = useState(false);
-  const [mode, setMode] = useState<GameMode>('cities');
-  const [savedNames, setSavedNames] = useState<string[]>(INITIAL_NAMES);
-  const [savedBudget, setSavedBudget] = useState<number>(STARTING_BUDGET);
-  const [savedPicks, setSavedPicks] = useState<number>(CITIES_PER_PLAYER);
+  const [settings] = useState(loadSettings);
+  const [commission, setCommission] = useState<CommissionId>(settings.commission);
+  const [hotPotato, setHotPotato] = useState(settings.hotPotato);
+  const [mode, setMode] = useState<GameMode>(settings.mode);
+  const [savedNames, setSavedNames] = useState<string[]>(settings.names);
+  const [savedBots, setSavedBots] = useState<boolean[]>(settings.bots);
+  const [savedBudget, setSavedBudget] = useState<number>(settings.budget);
+  const [savedPicks, setSavedPicks] = useState<number>(settings.picks);
+  /** A match this browser left unfinished, offered on the start screen. */
+  const [unfinished, setUnfinished] = useState<AuctionGameState | null>(loadLocalMatch);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       return localStorage.getItem('meridian_theme') === 'dark' ? 'dark' : 'light';
@@ -115,8 +118,8 @@ export default function App() {
       return 'light';
     }
   });
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(settings.soundEnabled);
+  const [voiceEnabled, setVoiceEnabled] = useState(settings.voiceEnabled);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
   const [lastSyncStatus, setLastSyncStatus] = useState<CloudSyncStatus | null>(null);
@@ -128,6 +131,7 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0E141B' : '#F2E9D5');
     try {
       localStorage.setItem('meridian_theme', theme);
     } catch {
@@ -142,16 +146,18 @@ export default function App() {
   const onlineRecordedKeyRef = useRef<string | null>(null);
 
   const [state, setState] = useState<AuctionGameState>(() => ({
-    ...createNewGameState(INITIAL_NAMES, 'cities', true, true, STARTING_BUDGET, CITIES_PER_PLAYER),
+    ...createNewGameState(settings.names, settings.mode),
     phase: 'SETUP',
   }));
 
   useEffect(() => {
     audio.setEnabled(soundEnabled);
+    storeSettings({ soundEnabled });
   }, [soundEnabled]);
 
   useEffect(() => {
     audio.setVoiceEnabled(voiceEnabled);
+    storeSettings({ voiceEnabled });
   }, [voiceEnabled]);
 
   // Keep shareable URL clean once player leaves or enters a room
@@ -226,74 +232,21 @@ export default function App() {
     }
   }, [inOnlineGame, mp.snapshot, mp.playerId, user, profile?.displayName, setCloudStatus]);
 
-  const closeLotAsSold = useCallback(
-    (
-      prev: AuctionGameState,
-      winnerId: string,
-      finalPrice: number,
-      bidHistory: AuctionGameState['bidHistory']
-    ): AuctionGameState => {
-      if (!prev.currentCity) return prev;
-      const city = prev.currentCity;
-      const winner = prev.players.find((p) => p.id === winnerId);
-      if (!winner) return prev;
-
-      const updatedPlayers = prev.players.map((p) =>
-        p.id === winnerId
-          ? {
-              ...p,
-              balance: p.balance - finalPrice,
-              cities: [
-                ...p.cities,
-                {
-                  city,
-                  price: finalPrice,
-                  lotNumber: prev.lotNumber,
-                  isFreeAutoAward: false,
-                  bidCount: bidHistory.filter((b) => b.type === 'bid').length,
-                },
-              ],
-            }
-          : p
-      );
-
-      audio.playSold(winner.name, finalPrice, city.name);
-
-      return {
-        ...prev,
-        phase: 'SOLD_BANNER',
-        players: updatedPlayers,
-        soldCount: prev.soldCount + 1,
-        previousWinnerId: winnerId,
-        currentBid: finalPrice,
-        highestBidderId: winnerId,
-        bidHistory,
-        lotUndoStack: [],
-        lastSold: {
-          city,
-          playerId: winnerId,
-          playerName: winner.name,
-          price: finalPrice,
-          wasAutoAward: false,
-          lotNumber: prev.lotNumber,
-        },
-        lastUnsold: null,
-      };
-    },
-    []
-  );
-
   const handleStartGame = useCallback(
     (
       names: string[],
       selectedMode: GameMode,
       startingBudget = savedBudget,
-      picksPerPlayer = savedPicks
+      picksPerPlayer = savedPicks,
+      bots = savedBots
     ) => {
       setSavedNames(names);
+      setSavedBots(bots);
       setMode(selectedMode);
       setSavedBudget(startingBudget);
       setSavedPicks(picksPerPlayer);
+      setUnfinished(null);
+      storeSettings({ names, bots, mode: selectedMode, commission, hotPotato, budget: startingBudget, picks: picksPerPlayer });
       const next = createNewGameState(
         names,
         selectedMode,
@@ -304,12 +257,34 @@ export default function App() {
         commission,
         hotPotato
       );
-      setState(next);
+      setState({ ...next, players: seatBots(next.players, bots), botSeed: crypto.randomUUID() });
       audio.playReveal();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [soundEnabled, voiceEnabled, savedBudget, savedPicks, commission, hotPotato]
+    [soundEnabled, voiceEnabled, savedBudget, savedPicks, savedBots, commission, hotPotato]
   );
+
+  // Every move is kept, so a refresh, a crash or a closed tab costs nothing.
+  useEffect(() => {
+    if (isUnfinished(state)) storeLocalMatch(state);
+    else if (state.phase === 'RESULTS') clearLocalMatch();
+  }, [state]);
+
+  const handleResumeMatch = () => {
+    if (!unfinished) return;
+    setUnfinished(null);
+    setMode(unfinished.mode);
+    setCommission(unfinished.commission);
+    setHotPotato(unfinished.hotPotato);
+    // A settled lot moves on when the auctioneer stops talking, and after a refresh nobody is talking.
+    setState(isSettled(unfinished) ? advance(unfinished) : unfinished);
+    window.scrollTo({ top: 0 });
+  };
+
+  const handleDiscardMatch = () => {
+    setUnfinished(null);
+    clearLocalMatch();
+  };
 
   const handleStartFromHeader = () => {
     const form = document.getElementById('setup-form') as HTMLFormElement | null;
@@ -329,314 +304,27 @@ export default function App() {
     setState((prev) => (prev.phase === 'REVEALING' ? { ...prev, phase: 'BIDDING' } : prev));
   }, []);
 
-  const handlePlaceBid = useCallback(
-    (amount: number) => {
-      setState((prev) => {
-        if (prev.phase !== 'BIDDING' || !prev.currentCity) return prev;
-        if (prev.hotPotato) return settlePotato(prev, pushLot(prev, amount));
-        const bidder = prev.players.find((p) => p.id === prev.activePlayerId);
-        if (!bidder) return prev;
-
-        const minReq = prev.currentBid === 0 ? MIN_BID : prev.currentBid + MIN_INCREMENT;
-        if (amount < minReq || amount > bidder.balance) return prev;
-
-        const snapshot = {
-          currentBid: prev.currentBid,
-          highestBidderId: prev.highestBidderId,
-          passedPlayerIds: prev.passedPlayerIds,
-          activePlayerId: prev.activePlayerId,
-          bidHistory: prev.bidHistory,
-        };
-
-        const nextHistory: AuctionGameState['bidHistory'] = [
-          ...prev.bidHistory,
-          { playerId: bidder.id, playerName: bidder.name, amount, type: 'bid' },
-        ];
-
-        const nextPassed = [...prev.passedPlayerIds];
-        let searchFrom = bidder.id;
-        let nextActive: string | null = null;
-
-        for (let guard = 0; guard < prev.players.length; guard++) {
-          const candidateId = getNextEligiblePlayerId(
-            prev.players,
-            searchFrom,
-            [...nextPassed, bidder.id],
-            prev.citiesPerPlayer
-          );
-          if (!candidateId) {
-            nextActive = null;
-            break;
-          }
-          const candidate = prev.players.find((p) => p.id === candidateId);
-          if (!candidate) break;
-          if (candidate.balance < amount + MIN_INCREMENT) {
-            nextPassed.push(candidate.id);
-            nextHistory.push({
-              playerId: candidate.id,
-              playerName: candidate.name,
-              amount: 0,
-              type: 'pass',
-            });
-            searchFrom = candidate.id;
-          } else {
-            nextActive = candidate.id;
-            break;
-          }
-        }
-
-        if (!nextActive) {
-          return closeLotAsSold(prev, bidder.id, amount, nextHistory);
-        }
-
-        const bidCount = nextHistory.filter((b) => b.type === 'bid').length;
-        audio.playBid(bidCount);
-
-        return {
-          ...prev,
-          currentBid: amount,
-          highestBidderId: bidder.id,
-          passedPlayerIds: nextPassed,
-          activePlayerId: nextActive,
-          bidHistory: nextHistory,
-          lotUndoStack: [...prev.lotUndoStack, snapshot],
-        };
-      });
-    },
-    [closeLotAsSold]
-  );
+  const handlePlaceBid = useCallback((amount: number) => {
+    setState((prev) => settleTurn(prev, placeBid(prev, amount), 'bid'));
+  }, []);
 
   const handlePass = useCallback(() => {
+    setState((prev) => settleTurn(prev, passTurn(prev), 'pass'));
+  }, []);
+
+  const handleBotTurn = useCallback(() => {
     setState((prev) => {
-      if (prev.phase !== 'BIDDING' || !prev.currentCity) return prev;
-      if (prev.hotPotato) return settlePotato(prev, takeLot(prev));
-      const passer = prev.players.find((p) => p.id === prev.activePlayerId);
-      if (!passer) return prev;
-
-      const snapshot = {
-        currentBid: prev.currentBid,
-        highestBidderId: prev.highestBidderId,
-        passedPlayerIds: prev.passedPlayerIds,
-        activePlayerId: prev.activePlayerId,
-        bidHistory: prev.bidHistory,
-      };
-
-      const nextPassed = [...prev.passedPlayerIds, passer.id];
-      const nextHistory: AuctionGameState['bidHistory'] = [
-        ...prev.bidHistory,
-        { playerId: passer.id, playerName: passer.name, amount: 0, type: 'pass' },
-      ];
-
-      if (prev.highestBidderId) {
-        const nextActive = getNextEligiblePlayerId(
-          prev.players,
-          passer.id,
-          [...nextPassed, prev.highestBidderId],
-          prev.citiesPerPlayer
-        );
-        if (!nextActive) {
-          return closeLotAsSold(prev, prev.highestBidderId, prev.currentBid, nextHistory);
-        }
-        audio.playPass();
-        return {
-          ...prev,
-          passedPlayerIds: nextPassed,
-          activePlayerId: nextActive,
-          bidHistory: nextHistory,
-          lotUndoStack: [...prev.lotUndoStack, snapshot],
-        };
-      }
-
-      const nextActive = getNextEligiblePlayerId(
-        prev.players,
-        passer.id,
-        nextPassed,
-        prev.citiesPerPlayer
-      );
-      if (!nextActive) {
-        audio.playUnsold();
-        return {
-          ...prev,
-          phase: 'UNSOLD_BANNER',
-          passedPlayerIds: nextPassed,
-          bidHistory: nextHistory,
-          lotUndoStack: [],
-          lastUnsold: prev.currentCity,
-          lastSold: null,
-          unsoldHistory: [
-            ...prev.unsoldHistory,
-            {
-              city: prev.currentCity,
-              lotNumber: prev.lotNumber,
-              isReplacement: prev.isReplacementLot,
-            },
-          ],
-        };
-      }
-
-      audio.playPass();
-      return {
-        ...prev,
-        passedPlayerIds: nextPassed,
-        activePlayerId: nextActive,
-        bidHistory: nextHistory,
-        lotUndoStack: [...prev.lotUndoStack, snapshot],
-      };
-    });
-  }, [closeLotAsSold]);
-
-  const handleUndo = useCallback(() => {
-    setState((prev) => {
-      if (prev.phase !== 'BIDDING' || prev.lotUndoStack.length === 0) return prev;
-      const snapshot = prev.lotUndoStack[prev.lotUndoStack.length - 1];
-      return {
-        ...prev,
-        currentBid: snapshot.currentBid,
-        highestBidderId: snapshot.highestBidderId,
-        passedPlayerIds: snapshot.passedPlayerIds,
-        activePlayerId: snapshot.activePlayerId,
-        bidHistory: snapshot.bidHistory,
-        lotUndoStack: prev.lotUndoStack.slice(0, -1),
-      };
+      if (prev.phase !== 'BIDDING' || !prev.players.find((p) => p.id === prev.activePlayerId)?.bot) return prev;
+      const amount = botMove(prev);
+      return amount === null
+        ? settleTurn(prev, passTurn(prev), 'pass')
+        : settleTurn(prev, placeBid(prev, amount), 'bid');
     });
   }, []);
 
-  const advanceAfterResolution = useCallback(
-    (
-      prev: AuctionGameState,
-      players: Player[],
-      deck: AuctionGameState['deck'],
-      reserveDeck: AuctionGameState['reserveDeck'],
-      soldCount: number,
-      lotNumber: number,
-      wasUnsold: boolean
-    ): AuctionGameState => {
-      const eligible = getEligiblePlayers(players, prev.citiesPerPlayer);
+  const handleUndo = useCallback(() => setState(undoTurn), []);
 
-      if (eligible.length === 0) {
-        audio.playScoreReveal(true);
-        return {
-          ...prev,
-          players,
-          deck,
-          reserveDeck,
-          soldCount,
-          lotNumber,
-          currentCity: null,
-          phase: 'REVEAL_CEREMONY',
-          autoAwardQueue: null,
-        };
-      }
-
-      if (eligible.length === 1) {
-        const sole = eligible[0];
-        const needed = prev.citiesPerPlayer - sole.cities.length;
-        const collected = collectCitiesForAutoAward(needed, null, deck, reserveDeck);
-        audio.playReveal();
-        return {
-          ...prev,
-          players,
-          deck: collected.deck,
-          reserveDeck: collected.reserveDeck,
-          soldCount,
-          lotNumber,
-          currentCity: null,
-          phase: 'AUTO_AWARD',
-          autoAwardQueue: {
-            playerId: sole.id,
-            playerName: sole.name,
-            cities: collected.awarded,
-            reason: 'last_eligible',
-          },
-          bidHistory: [],
-          passedPlayerIds: [],
-          currentBid: 0,
-          highestBidderId: null,
-        };
-      }
-
-      const anyoneCanOpen = eligible.some((p) => p.balance >= MIN_BID);
-      if (!anyoneCanOpen) {
-        const target = [...eligible].sort((a, b) => a.cities.length - b.cities.length)[0];
-        const collected = collectCitiesForAutoAward(1, null, deck, reserveDeck);
-        audio.playReveal();
-        return {
-          ...prev,
-          players,
-          deck: collected.deck,
-          reserveDeck: collected.reserveDeck,
-          soldCount,
-          lotNumber,
-          currentCity: null,
-          phase: 'AUTO_AWARD',
-          autoAwardQueue: {
-            playerId: target.id,
-            playerName: target.name,
-            cities: collected.awarded,
-            reason: 'no_funds',
-          },
-          bidHistory: [],
-          passedPlayerIds: [],
-          currentBid: 0,
-          highestBidderId: null,
-        };
-      }
-
-      const drawn = drawNextCity(deck, reserveDeck);
-      if (!drawn.city) {
-        return {
-          ...prev,
-          players,
-          deck: drawn.deck,
-          reserveDeck: drawn.reserveDeck,
-          soldCount,
-          phase: 'REVEAL_CEREMONY',
-        };
-      }
-
-      const openingPlayerId = nextOpenerId(prev, players, wasUnsold);
-
-      audio.playReveal();
-
-      return {
-        ...prev,
-        players,
-        deck: drawn.deck,
-        reserveDeck: drawn.reserveDeck,
-        soldCount,
-        lotNumber: lotNumber + 1,
-        currentCity: drawn.city,
-        isReplacementLot: wasUnsold,
-        openingPlayerId,
-        activePlayerId: openingPlayerId,
-        currentBid: 0,
-        highestBidderId: null,
-        passedPlayerIds: [],
-        bidHistory: [],
-        lotUndoStack: [],
-        lastSold: null,
-        lastUnsold: null,
-        autoAwardQueue: null,
-        phase: 'REVEALING',
-      };
-    },
-    []
-  );
-
-  const handleNextLot = useCallback(() => {
-    setState((prev) => {
-      const wasUnsold = prev.phase === 'UNSOLD_BANNER';
-      return advanceAfterResolution(
-        prev,
-        prev.players,
-        prev.deck,
-        prev.reserveDeck,
-        prev.soldCount,
-        prev.lotNumber,
-        wasUnsold
-      );
-    });
-  }, [advanceAfterResolution]);
+  const handleNextLot = useCallback(() => setState((prev) => (isSettled(prev) ? advance(prev) : prev)), []);
 
   useEffect(() => {
     if (inOnlineRoom) {
@@ -644,61 +332,21 @@ export default function App() {
       return;
     }
     audio.setAnnouncementEndHandler(() => {
-      setState((prev) => {
-        if (prev.phase !== 'SOLD_BANNER' && prev.phase !== 'UNSOLD_BANNER') return prev;
-        return advanceAfterResolution(
-          prev,
-          prev.players,
-          prev.deck,
-          prev.reserveDeck,
-          prev.soldCount,
-          prev.lotNumber,
-          prev.phase === 'UNSOLD_BANNER'
-        );
-      });
+      setState((prev) => (isSettled(prev) ? advance(prev) : prev));
     });
     return () => {
       audio.setAnnouncementEndHandler(null);
     };
-  }, [advanceAfterResolution, inOnlineRoom]);
+  }, [inOnlineRoom]);
 
   const handleConfirmAutoAward = useCallback(() => {
     setState((prev) => {
-      if (!prev.autoAwardQueue) return prev;
-      const { playerId, cities } = prev.autoAwardQueue;
-      const startLot = prev.lotNumber + 1;
-      const updatedPlayers = prev.players.map((p) => {
-        if (p.id !== playerId) return p;
-        return {
-          ...p,
-          cities: [
-            ...p.cities,
-            ...cities.map((c, idx) => ({
-              city: c,
-              price: 0,
-              lotNumber: startLot + idx,
-              isFreeAutoAward: true,
-              bidCount: 0,
-            })),
-          ],
-        };
-      });
-
-      const nextSoldCount = prev.soldCount + cities.length;
-      const nextLotNum = prev.lotNumber + cities.length;
+      const granted = grantFreePicks(prev);
+      if (granted === prev) return prev;
       audio.playSold();
-
-      return advanceAfterResolution(
-        prev,
-        updatedPlayers,
-        prev.deck,
-        prev.reserveDeck,
-        nextSoldCount,
-        nextLotNum,
-        false
-      );
+      return advance(granted);
     });
-  }, [advanceAfterResolution]);
+  }, []);
 
   const handleStartRevealCeremony = useCallback(() => {
     audio.playScoreReveal(true);
@@ -747,6 +395,8 @@ export default function App() {
       mvpScore: analytics.mvpCity?.city.total ?? 0,
     });
 
+    // A computer player's score must not count for this account.
+    const mine = analytics.standings.find((s) => !s.player.bot) ?? champ;
     if (user) {
       void saveLocalMatchToCloud(user, {
         matchId: `loc_${Date.now()}_${user.uid.slice(0, 8)}`,
@@ -755,7 +405,7 @@ export default function App() {
         hotPotato: state.hotPotato,
         championName: champ.player.name,
         championScore: champ.totalScore,
-        playerScore: champ.totalScore,
+        playerScore: mine.totalScore,
         maxScore: state.citiesPerPlayer * 500,
         playerCount: state.players.length,
         citiesPerPlayer: state.citiesPerPlayer,
@@ -830,6 +480,7 @@ export default function App() {
       window.scrollTo({ top: 0 });
       return;
     }
+    clearLocalMatch();
     setState({
       ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks, commission, hotPotato),
       phase: 'SETUP',
@@ -878,27 +529,35 @@ export default function App() {
     if (!user?.emailVerified) return enter(null);
     void user.getIdToken().then(enter, () => enter(null));
   };
-  const handleCreateRoom = (playerName: string, settings: Partial<RoomSettings>) =>
+  const handleCreateRoom = (playerName: string, settings: Partial<RoomSettings>) => {
+    storeSettings({ onlineName: playerName });
     withIdToken((token) => mp.createRoom(playerName, settings, token));
-  const handleJoinRoom = (roomCode: string, playerName: string) =>
+  };
+  const handleJoinRoom = (roomCode: string, playerName: string) => {
+    storeSettings({ onlineName: playerName });
     withIdToken((token) => mp.joinRoom(roomCode, playerName, token));
+  };
 
   const handlePlayAgainSamePlayers = () => {
+    const { players } = state;
     handleStartGame(
-      state.players.map((p) => p.name),
+      players.map((p) => p.name),
       state.mode,
       state.startingBudget,
-      state.citiesPerPlayer
+      state.citiesPerPlayer,
+      players.map((p) => Boolean(p.bot))
     );
   };
 
   const handleRematchShuffled = () => {
-    const names = state.players.map((p) => p.name);
-    for (let i = names.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [names[i], names[j]] = [names[j], names[i]];
-    }
-    handleStartGame(names, state.mode, state.startingBudget, state.citiesPerPlayer);
+    const seats = shuffle(state.players);
+    handleStartGame(
+      seats.map((p) => p.name),
+      state.mode,
+      state.startingBudget,
+      state.citiesPerPlayer,
+      seats.map((p) => Boolean(p.bot))
+    );
   };
 
   const displayState = inOnlineGame && mp.snapshot?.gameState ? mp.snapshot.gameState : state;
@@ -985,7 +644,16 @@ export default function App() {
         />
 
         <main className="flex-1">
-          {inOnlineLobby && mp.snapshot ? (
+          {mp.restoring ? (
+            <div className="py-24 text-center">
+              <p role="status" className="text-sm text-[#434B3E] dark:text-[#B8B09E]">
+                Getting your seat back. The server may need up to a minute to wake.
+              </p>
+              <AtlasButton variant="paper" size="sm" className="mt-5" onClick={leaveRoom}>
+                Leave the room
+              </AtlasButton>
+            </div>
+          ) : inOnlineLobby && mp.snapshot ? (
             <OnlineLobbyView
               snapshot={mp.snapshot}
               playerId={mp.playerId}
@@ -1018,7 +686,7 @@ export default function App() {
                 renderRace={(quiz) => (
                   <OnlineEntryCard
                     settings={{ quiz }}
-                    defaultName={savedNames[0]}
+                    defaultName={settings.onlineName || savedNames[0]}
                     busy={mp.busy}
                     error={mp.error}
                     onClearError={mp.clearError}
@@ -1046,6 +714,14 @@ export default function App() {
                   onCommissionChange={setCommission}
                   hotPotato={hotPotato}
                   onHotPotatoChange={setHotPotato}
+                  unfinished={unfinished}
+                  onResume={handleResumeMatch}
+                  onDiscard={handleDiscardMatch}
+                  lastRoomCode={mp.lastRoomCode}
+                  onRejoinRoom={mp.rejoinLastRoom}
+                  onForgetRoom={mp.forgetLastRoom}
+                  initialBots={savedBots}
+                  onlineName={settings.onlineName}
                   initialNames={savedNames}
                   initialBudget={savedBudget}
                   initialPicksPerPlayer={savedPicks}
@@ -1090,6 +766,8 @@ export default function App() {
                   onPlaceBid={inOnlineGame ? mp.placeBid : handlePlaceBid}
                   onPass={inOnlineGame ? mp.pass : handlePass}
                   onUndo={inOnlineGame ? mp.undo : handleUndo}
+                  onBotTurn={handleBotTurn}
+                  paused={rulesOpen || cloudOpen || shortcutsOpen || confirmRestartOpen || leaving !== null}
                   onRevealComplete={inOnlineGame ? mp.revealComplete : handleRevealComplete}
                   onNextLot={inOnlineGame ? mp.nextLot : handleNextLot}
                   onRevealAutoPickSlot={inOnlineGame ? mp.revealAutoPickSlot : undefined}

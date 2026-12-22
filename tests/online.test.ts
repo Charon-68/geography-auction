@@ -86,8 +86,8 @@ after(stopServer);
 test('serves the app but not the server bundle', async () => {
   const index = await fetch(`${BASE}/`);
   assert.match(await index.text(), /<div id="root">/);
-  const art = await fetch(`${BASE}/src/assets/images/auction_stage_backdrop_1797846666341.jpg`);
-  assert.equal(art.headers.get('content-type'), 'image/jpeg');
+  const card = await fetch(`${BASE}/og.jpg`);
+  assert.equal(card.headers.get('content-type'), 'image/jpeg');
   for (const path of ['/server.mjs', '/%73erver.mjs', '/../server.mjs', '/%2e%2e/server.mjs']) {
     const body = await (await fetch(BASE + path)).text();
     assert.ok(!body.includes('createHmac'), `${path} exposes the server bundle`);
@@ -95,6 +95,9 @@ test('serves the app but not the server bundle', async () => {
   const deep = await fetch(`${BASE}/any/deep/link`);
   assert.equal(deep.status, 200);
   assert.match(await deep.text(), /<div id="root">/);
+  assert.equal((await fetch(`${BASE}/assets/index-gone.js`)).status, 404, 'a deleted build file is not the app');
+  const broken = await fetch(`${BASE}/api/rooms/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{' });
+  assert.deepEqual([broken.status, (await broken.json()).code], [400, 'BAD_REQUEST']);
   for (const path of ['/api/rooms/join', '/api/daily/submit']) {
     const res = await fetch(BASE + path, { method: 'POST' });
     assert.ok(res.status >= 400 && res.status < 500, `${path} without a body: ${res.status}`);
@@ -453,6 +456,60 @@ test('a limit never extends the clock, and a manual move or leaving clears it', 
   assert.equal((await view(waiting)).myLimit, null);
   // The limit's turn was already under way when they left; it must not bid for them.
   assert.equal((await until('SOLD_BANNER')).gameState!.lastSold!.price, 10);
+});
+
+test('a player who left gets a short clock, and a full one on returning', async () => {
+  const { roomCode, host, guest, send, view, until } = await startRoom();
+  await send(host, { type: 'auction:revealComplete' });
+  const live = await until('BIDDING');
+  const [active, waiting] = live.gameState!.activePlayerId === host.playerId ? [host, guest] : [guest, host];
+  await send(active, { type: 'room:leave' });
+  const away = await view(waiting);
+  assert.ok(away.turnDeadlineAt! - away.serverTime <= 3000, 'nobody waits ten seconds for an empty chair');
+  await call('/api/rooms/rejoin', { roomCode, ...active });
+  assert.equal((await view(waiting)).turnDeadlineAt, live.turnDeadlineAt, 'coming back restores the clock but adds nothing');
+});
+
+test('an empty table stops, and carries on when somebody returns', async () => {
+  const { roomCode, host, guest, send } = await startRoom();
+  await send(host, { type: 'auction:revealComplete' });
+  await send(host, { type: 'room:leave' });
+  await send(guest, { type: 'room:leave' });
+  await new Promise((r) => setTimeout(r, 3500)); // longer than an absent player's turn
+  const back = await call('/api/rooms/rejoin', { roomCode, ...guest });
+  const { gameState } = back.data.snapshot as RoomSnapshot;
+  assert.deepEqual([gameState!.phase, gameState!.lotNumber, gameState!.bidHistory.length], ['BIDDING', 1, 0]);
+});
+
+test('a rematch leaves out players who are gone', async () => {
+  const created = await call('/api/rooms/create', { playerName: 'Host', settings: { citiesPerPlayer: 2, startingBudget: 100 } });
+  const roomCode: string = created.data.roomCode;
+  const [b, c] = [
+    await call('/api/rooms/join', { roomCode, playerName: 'Bea' }),
+    await call('/api/rooms/join', { roomCode, playerName: 'Cal' }),
+  ];
+  const [host, bea, cal] = [created.data, b.data, c.data] as Seat[];
+  const send = (seat: Seat, message: object) =>
+    call('/api/rooms/action', { roomCode, playerId: seat.playerId, message }, bearer(seat.sessionToken));
+  let snap: RoomSnapshot = (await send(host, { type: 'room:start' })).data.snapshot;
+  assert.equal((await send(host, { type: 'room:playAgain' })).data.snapshot.gameState.lotNumber, 1);
+  for (let step = 0; snap.gameState?.phase !== 'RESULTS'; step++) {
+    assert.ok(step < 100, 'match did not finish');
+    await new Promise((r) => setTimeout(r, 30));
+    const gs = snap.gameState!;
+    const active = [host, bea, cal].find((s) => s.playerId === gs.activePlayerId) ?? host;
+    const [seat, type] = ({
+      REVEALING: [host, 'auction:revealComplete'],
+      BIDDING: [active, gs.currentBid === 0 ? 'auction:bid' : 'auction:pass'],
+      AUTO_AWARD: [host, 'auction:confirmAutoAward'],
+      REVEAL_CEREMONY: [host, 'reveal:finish'],
+    } as Record<string, [Seat, string]>)[gs.phase] ?? [host, 'auction:nextLot'];
+    snap = (await send(seat, { type, amount: 10 })).data.snapshot;
+  }
+  await send(cal, { type: 'room:leave' });
+  snap = (await send(host, { type: 'room:rematchShuffled' })).data.snapshot;
+  assert.deepEqual(snap.gameState!.players.map((p) => p.name).sort(), ['Bea', 'Host']);
+  assert.equal(snap.members.length, 2);
 });
 
 test('stamps reach the table, are throttled and leave the clock alone', async () => {

@@ -11,6 +11,11 @@ import type {
 import { audio } from '../utils/sound';
 
 const SESSION_KEY = 'meridian_online_session_v1';
+/** The same seat for a new tab, because phones drop a tab's own storage when they close it. */
+const LAST_SEAT_KEY = 'meridian_last_seat_v1';
+const LAST_SEAT_MAX_AGE_MS = 3 * 60 * 60_000; // the server keeps an idle room no longer
+/** Waits between tries to get a seat back: about 90 seconds in all, enough for a sleeping server to wake. */
+const RESTORE_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000, 20_000, 20_000, 20_000];
 
 function ordinal(n: number): string {
   const s = ['th', 'st', 'nd', 'rd'];
@@ -18,35 +23,64 @@ function ordinal(n: number): string {
   return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
 }
 
-function readStoredSession(): StoredRoomSession | null {
+function parseSession(raw: string | null): StoredRoomSession | null {
   try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredRoomSession>;
+    const parsed = JSON.parse(raw ?? 'null') as (Partial<StoredRoomSession> & { savedAt?: number }) | null;
     if (
-      typeof parsed.roomCode === 'string' &&
-      typeof parsed.playerId === 'string' &&
-      typeof parsed.sessionToken === 'string'
+      !parsed ||
+      typeof parsed.roomCode !== 'string' ||
+      typeof parsed.playerId !== 'string' ||
+      typeof parsed.sessionToken !== 'string' ||
+      (parsed.savedAt !== undefined && Date.now() - parsed.savedAt > LAST_SEAT_MAX_AGE_MS)
     ) {
-      return {
-        roomCode: parsed.roomCode,
-        playerId: parsed.playerId,
-        sessionToken: parsed.sessionToken,
-        playerName: typeof parsed.playerName === 'string' ? parsed.playerName : '',
-      };
+      return null;
     }
-    return null;
+    return {
+      roomCode: parsed.roomCode,
+      playerId: parsed.playerId,
+      sessionToken: parsed.sessionToken,
+      playerName: typeof parsed.playerName === 'string' ? parsed.playerName : '',
+    };
   } catch {
     return null;
+  }
+}
+
+function readStoredSession(): StoredRoomSession | null {
+  try {
+    return parseSession(sessionStorage.getItem(SESSION_KEY));
+  } catch {
+    return null;
+  }
+}
+
+/** A seat left behind by a tab that was closed without leaving the room. */
+function readLastSeat(): StoredRoomSession | null {
+  try {
+    return parseSession(localStorage.getItem(LAST_SEAT_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function forgetLastSeat(): void {
+  try {
+    localStorage.removeItem(LAST_SEAT_KEY);
+  } catch {
+    // ignore storage errors
   }
 }
 
 function saveStoredSession(session: StoredRoomSession | null): void {
   try {
     if (!session) {
+      const left = readStoredSession();
       sessionStorage.removeItem(SESSION_KEY);
+      // Another tab may hold a different seat: only forget this one.
+      if (left && left.playerId === readLastSeat()?.playerId) forgetLastSeat();
     } else {
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      localStorage.setItem(LAST_SEAT_KEY, JSON.stringify({ ...session, savedAt: Date.now() }));
     }
   } catch {
     // ignore storage errors
@@ -109,6 +143,9 @@ export function useMultiplayerRoom() {
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** True while a seat from before a refresh is being asked back. */
+  const [restoring, setRestoring] = useState(() => readStoredSession() !== null);
+  const [lastSeat, setLastSeat] = useState(() => (readStoredSession() ? null : readLastSeat()));
 
   const sessionRef = useRef<StoredRoomSession | null>(readStoredSession());
   const streamAbortRef = useRef<AbortController | null>(null);
@@ -144,6 +181,8 @@ export function useMultiplayerRoom() {
       setSnapshot(null);
       setPlayerId(null);
       setBusy(false);
+      setRestoring(false);
+      setLastSeat(null);
       setConnectionState('idle');
       audio.cancelSpeech();
       if (reason) setError(reason);
@@ -303,61 +342,67 @@ export function useMultiplayerRoom() {
     [applySnapshot, clearRoomLocal, startPollingFallback, stopSyncLoops]
   );
 
-  // Auto-restore seat if user refreshed the tab
-  useEffect(() => {
-    const saved = readStoredSession();
-    if (saved) {
+  /** Asks for a seat back. Only the server saying it is gone ends that: a sleeping or unreachable one is tried again. */
+  const restoreSeat = useCallback(
+    async (saved: StoredRoomSession) => {
+      stopSyncLoops();
+      const runId = activeRunIdRef.current;
       sessionRef.current = saved;
+      setRestoring(true);
       setConnectionState('connecting');
-      void (async () => {
+      const { roomCode, playerId: seatId, sessionToken } = saved;
+      for (let attempt = 0; ; attempt++) {
         try {
           const res = await fetch('/api/rooms/rejoin', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              roomCode: saved.roomCode,
-              playerId: saved.playerId,
-              sessionToken: saved.sessionToken,
-            }),
+            body: JSON.stringify({ roomCode, playerId: seatId, sessionToken }),
           });
-          if (!res.ok) {
-            clearRoomLocal();
+          if (activeRunIdRef.current !== runId) return;
+          if (res.status === 401 || res.status === 404) {
+            saveStoredSession(saved); // so that clearing forgets this seat in both places
+            clearRoomLocal(`Room ${roomCode} is no longer open.`);
             return;
           }
-          const data = (await res.json()) as {
-            ok: boolean;
-            roomCode: string;
-            playerId: string;
-            sessionToken: string;
-            snapshot: RoomSnapshot;
-          };
-          if (!data.ok) {
-            clearRoomLocal();
+          if (res.ok) {
+            const data = (await res.json()) as { snapshot: RoomSnapshot };
+            if (activeRunIdRef.current !== runId) return;
+            saveStoredSession(saved);
+            setPlayerId(seatId);
+            setRestoring(false);
+            setLastSeat(null);
+            lastRevRef.current = 0;
+            applySnapshot(data.snapshot, true);
+            startRoomSync(saved);
             return;
           }
-          const member = data.snapshot.members.find((m) => m.id === data.playerId);
-          const nextSession: StoredRoomSession = {
-            roomCode: data.roomCode,
-            playerId: data.playerId,
-            sessionToken: data.sessionToken,
-            playerName: member?.name ?? saved.playerName,
-          };
-          sessionRef.current = nextSession;
-          saveStoredSession(nextSession);
-          setPlayerId(data.playerId);
-          lastRevRef.current = 0;
-          applySnapshot(data.snapshot, true);
-          startRoomSync(nextSession);
         } catch {
-          clearRoomLocal();
+          // offline, or the server is waking up
         }
-      })();
-    }
+        if (activeRunIdRef.current !== runId) return;
+        const delay = RESTORE_DELAYS_MS[attempt];
+        if (delay === undefined) break;
+        await new Promise((resolve) => window.setTimeout(resolve, delay));
+        if (activeRunIdRef.current !== runId) return;
+      }
+      // Keep the seat: it may still be there once the connection is back.
+      sessionRef.current = null;
+      setRestoring(false);
+      setLastSeat(saved);
+      setConnectionState('idle');
+      setError('Could not reach the server. Your seat is kept, so try again in a moment.');
+    },
+    [applySnapshot, clearRoomLocal, startRoomSync, stopSyncLoops]
+  );
 
+  // A refreshed tab takes its seat back by itself.
+  useEffect(() => {
+    const saved = readStoredSession();
+    if (saved) void restoreSeat(saved);
     return () => {
       stopSyncLoops();
     };
-  }, [applySnapshot, clearRoomLocal, startRoomSync, stopSyncLoops]);
+  }, [restoreSeat, stopSyncLoops]);
 
   const sendAction = useCallback(
     async (message: ClientMessage) => {
@@ -570,6 +615,17 @@ export function useMultiplayerRoom() {
     isHost,
     error,
     busy,
+    restoring,
+    /** A room this browser still has a seat in, when the tab that held it was closed. */
+    lastRoomCode: lastSeat?.roomCode ?? null,
+    rejoinLastRoom: () => {
+      setError(null);
+      if (lastSeat) void restoreSeat(lastSeat);
+    },
+    forgetLastRoom: () => {
+      forgetLastSeat();
+      setLastSeat(null);
+    },
     clearError: () => setError(null),
     createRoom,
     joinRoom,

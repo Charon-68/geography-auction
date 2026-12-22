@@ -1,8 +1,29 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import fs from 'fs';
-import path from 'path';
-import {defineConfig} from 'vite';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {defineConfig, type Plugin} from 'vite';
+
+const root = import.meta.dirname;
+
+/** Writes sw.js with the list of this build's files, so a browser can keep a whole version of the app. */
+function offlineWorker(): Plugin {
+  return {
+    name: 'offline-worker',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      // Left out: letters no place name uses, fonts for old browsers, and Firestore, which needs a connection anyway.
+      const built = Object.keys(bundle).filter((f) => f.startsWith('assets/') && !/vietnamese|firestore|\.woff$/.test(f));
+      const files = ['/', '/favicon.svg', '/manifest.webmanifest', '/icon-192.png', ...built.sort().map((f) => `/${f}`)];
+      const template = fs.readFileSync(path.join(root, 'src/sw.js'), 'utf8');
+      const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+      const version = crypto.createHash('sha256').update(template + index + files.join()).digest('hex').slice(0, 12);
+      const source = template.replace("'__VERSION__'", `'${version}'`).replace("'__FILES__'", JSON.stringify(files));
+      this.emitFile({type: 'asset', fileName: 'sw.js', source});
+    },
+  };
+}
 
 export default defineConfig(() => {
   return {
@@ -10,24 +31,7 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/client/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
-      {
-        name: 'copy-unbundled-src-assets',
-        apply: 'build',
-        closeBundle(error?: Error): void {
-          if (error) {
-            return;
-          }
-          const distDir = path.resolve(__dirname, 'dist/client');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
-          }
-        },
-      },
+      offlineWorker(),
     ],
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
@@ -37,7 +41,7 @@ export default defineConfig(() => {
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': root,
       },
     },
     server: {

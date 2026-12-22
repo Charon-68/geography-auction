@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, MapPin, Minus, Plus, Shuffle } from 'lucide-react';
+import { ArrowRight, Bot, MapPin, Minus, Plus, Shuffle, User } from 'lucide-react';
 import { CITY_STATS } from '../data/cities';
 import { COUNTRY_STATS } from '../data/countries';
+import { shuffle } from '../engine/auction';
 import { COMMISSIONS } from '../engine/commissions';
 import { DAILY_BUDGET, DAILY_PICKS, dailyMode, getUtcDayKey } from '../engine/daily';
 import {
+  AuctionGameState,
   CommissionId,
   FACTORS,
   GameMode,
@@ -18,6 +20,7 @@ import { GamePicker } from './GamePicker';
 import { DailyPanel, type DailyPlay } from './DailyView';
 import { HowToPlay } from './HowToPlay';
 import { OnlineEntryCard } from './OnlineLobby';
+import { describeMatch, ResumeCard } from './ResumeCard';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { audio } from '../utils/sound';
 import type { RoomSettings } from '../types/multiplayer';
@@ -34,6 +37,16 @@ interface SetupViewProps {
   onCommissionChange: (id: CommissionId) => void;
   hotPotato: boolean;
   onHotPotatoChange: (hotPotato: boolean) => void;
+  /** A match this browser left unfinished. */
+  unfinished: AuctionGameState | null;
+  onResume: () => void;
+  onDiscard: () => void;
+  /** An online room this browser still has a seat in. */
+  lastRoomCode: string | null;
+  onRejoinRoom: () => void;
+  onForgetRoom: () => void;
+  initialBots: boolean[];
+  onlineName: string;
   initialNames: string[];
   initialBudget: number;
   initialPicksPerPlayer: number;
@@ -49,7 +62,8 @@ interface SetupViewProps {
     names: string[],
     mode: GameMode,
     startingBudget: number,
-    picksPerPlayer: number
+    picksPerPlayer: number,
+    bots: boolean[]
   ) => void;
   onPlayDaily: (play: DailyPlay) => void;
   onOpenMapple: () => void;
@@ -62,6 +76,14 @@ export function SetupView({
   onCommissionChange,
   hotPotato,
   onHotPotatoChange,
+  unfinished,
+  onResume,
+  onDiscard,
+  lastRoomCode,
+  onRejoinRoom,
+  onForgetRoom,
+  initialBots,
+  onlineName,
   initialNames,
   initialBudget,
   initialPicksPerPlayer,
@@ -92,6 +114,15 @@ export function SetupView({
     return base;
   });
 
+  const [bots, setBots] = useState<boolean[]>(() => Array.from({ length: 8 }, (_, i) => initialBots[i] ?? false));
+  const people = bots.slice(0, playerCount).filter((b) => !b).length;
+
+  const handlePlayerCount = (count: number) => {
+    setPlayerCount(count);
+    // Somebody has to play.
+    setBots((prev) => (prev.slice(0, count).every(Boolean) ? prev.map((b, i) => b && i > 0) : prev));
+  };
+
   const isDaily = playFormat === 'daily';
   const isCountries = (isDaily ? dailyMode(getUtcDayKey()) : mode) === 'countries';
   const stats = isCountries ? COUNTRY_STATS : CITY_STATS;
@@ -113,15 +144,12 @@ export function SetupView({
   };
 
   const handleShuffleNames = () => {
-    setNames((prev) => {
-      const active = prev.slice(0, playerCount);
-      for (let i = active.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [active[i], active[j]] = [active[j], active[i]];
-      }
-      return [...active, ...prev.slice(playerCount)];
-    });
+    const seats = shuffle(names.slice(0, playerCount).map((name, i) => ({ name, bot: bots[i] })));
+    setNames([...seats.map((seat) => seat.name), ...names.slice(playerCount)]);
+    setBots([...seats.map((seat) => seat.bot), ...bots.slice(playerCount)]);
   };
+
+  const toggleBot = (idx: number) => setBots((prev) => prev.map((b, i) => (i === idx ? !b : b)));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,12 +157,31 @@ export function SetupView({
       .slice(0, playerCount)
       .map((n, i) => n.trim() || `Player ${i + 1}`);
     const safeMinBudget = Math.max(picksPerPlayer * 10, effectiveBudget);
-    onStart(finalNames, mode, safeMinBudget, picksPerPlayer);
+    onStart(finalNames, mode, safeMinBudget, picksPerPlayer, bots.slice(0, playerCount));
   };
 
   return (
     <div className="min-h-[calc(100vh-4rem)]">
       <section className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-10 lg:py-12">
+        {lastRoomCode && (
+          <ResumeCard
+            title={`You still have a seat in room ${lastRoomCode}`}
+            detail="Your place is kept while the room is open."
+            action="Rejoin"
+            onResume={onRejoinRoom}
+            onDiscard={onForgetRoom}
+          />
+        )}
+        {unfinished && (
+          <ResumeCard
+            title="Carry on where you stopped?"
+            detail={describeMatch(unfinished)}
+            action="Resume match"
+            onResume={onResume}
+            onDiscard={onDiscard}
+          />
+        )}
+
         <motion.button
           type="button"
           initial={{ opacity: 0, y: 12 }}
@@ -240,7 +287,7 @@ export function SetupView({
               ) : playFormat === 'online' ? (
                 <OnlineEntryCard
                   settings={{ mode, commission, hotPotato, startingBudget: effectiveBudget, citiesPerPlayer: picksPerPlayer }}
-                  defaultName={names[0] || ''}
+                  defaultName={onlineName || names[0] || ''}
                   initialRoomCode={initialRoomCode}
                   busy={onlineBusy}
                   error={onlineError}
@@ -270,9 +317,11 @@ export function SetupView({
                           <button
                             key={count}
                             type="button"
+                            aria-label={`${count} players`}
+                            aria-pressed={active}
                             onClick={() => {
                               audio.playClick();
-                              setPlayerCount(count);
+                              handlePlayerCount(count);
                             }}
                             className={`h-10 rounded-lg font-mono-tabular text-sm font-bold transition-colors ${
                               active
@@ -297,7 +346,7 @@ export function SetupView({
                           audio.playClick();
                           handleShuffleNames();
                         }}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1E4D6B] dark:text-[#7BB4D6] hover:text-[#B84A35] dark:hover:text-[#E5B85B] transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1E4D6B] dark:text-[#7BB4D6] hover:text-[#A03D2A] dark:hover:text-[#E5B85B] transition-colors whitespace-nowrap"
                       >
                         <Shuffle className="h-3 w-3" />
                         <span>Shuffle</span>
@@ -324,13 +373,36 @@ export function SetupView({
                             aria-label={`Player ${idx + 1} name`}
                             className="w-full bg-transparent text-sm font-medium text-[#1F2922] dark:text-[#EAE3D2] placeholder-[#8F7F63] dark:placeholder-[#6B7987] focus:outline-none"
                           />
-                          <span className="font-mono-tabular text-[11px] text-[#8F7F63] dark:text-[#788593] shrink-0">
-                            {idx + 1}
-                          </span>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={bots[idx]}
+                            aria-label={`Computer plays seat ${idx + 1}`}
+                            title={bots[idx] ? 'Played by the computer' : 'Played by a person'}
+                            disabled={!bots[idx] && people === 1}
+                            onClick={() => {
+                              audio.playClick();
+                              toggleBot(idx);
+                            }}
+                            className={`-my-1 -mr-1.5 inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
+                              bots[idx]
+                                ? 'bg-[#1E4D6B] text-[#FAF4E6] dark:bg-[#2B6E96]'
+                                : 'bg-[#E8DCC2] text-[#434B3E] hover:bg-[#DECDA8] dark:bg-[#0B1117] dark:text-[#B8B09E] dark:hover:bg-[#222F3D]'
+                            }`}
+                          >
+                            {bots[idx] ? <Bot className="h-3.5 w-3.5" /> : <User className="h-3.5 w-3.5" />}
+                            {bots[idx] ? 'Computer' : 'Person'}
+                          </button>
                         </div>
                       ))}
                     </div>
                   </div>
+
+                  {people > 1 && (
+                    <p className="mt-3 text-xs text-[#66614F] dark:text-[#8A96A3]">
+                      Playing alone? Tap <strong className="font-semibold">Person</strong> on the other seats and the computer takes them.
+                    </p>
+                  )}
 
                   {/* Shared Buy-in & Picks Per Player */}
                   <div className="mt-6 pt-5 atlas-rule-t grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -480,7 +552,7 @@ export function SetupView({
               key={f.key}
               className={`pb-3.5 atlas-rule-b flex items-baseline gap-2.5 ${COMMISSIONS[shownCommission].factors.includes(f) ? '' : 'opacity-60'}`}
             >
-              <span className="font-mono-tabular text-xs font-semibold text-[#B84A35] dark:text-[#D9A744]">
+              <span className="font-mono-tabular text-xs font-semibold text-[#A03D2A] dark:text-[#D9A744]">
                 {String(idx + 1).padStart(2, '0')}
               </span>
               <span className="text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{f.label}</span>
