@@ -24,6 +24,7 @@ import {
   isQuotaExceededError,
   OperationType,
 } from '../lib/firebase';
+import { getUtcDayKey, nextDailyStreak } from '../engine/daily';
 import type { GameMode } from '../types/game';
 import type {
   ServerLeaderboardEntry,
@@ -289,6 +290,8 @@ export async function saveLocalMatchToCloud(
     const prevStreak = existingData ? Number(existingData.streakCurrent ?? 0) : 0;
     const prevBestStreak = existingData ? Number(existingData.streakBest ?? 0) : 0;
     const prevDay = existingData ? String(existingData.lastPlayedDay ?? '') : '';
+    const today = getUtcDayKey();
+    const streak = nextDailyStreak(prevDay, prevStreak, today);
 
     const batch = writeBatch(db);
     const matchRef = doc(db, 'matches', safeMatchId);
@@ -319,9 +322,9 @@ export async function saveLocalMatchToCloud(
       wins: prevWins + (won ? 1 : 0),
       bestScore: Math.max(prevBest, safePlayerScore),
       totalScore: prevTotal + safePlayerScore,
-      streakCurrent: prevStreak,
-      streakBest: Math.max(prevBestStreak, prevStreak),
-      lastPlayedDay: prevDay,
+      streakCurrent: streak,
+      streakBest: Math.max(prevBestStreak, streak),
+      lastPlayedDay: today,
       updatedAt: serverTimestamp(),
     });
 

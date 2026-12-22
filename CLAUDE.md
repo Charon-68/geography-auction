@@ -1,0 +1,27 @@
+# Meridian
+
+Geography auction game: React 19 + Vite client, one Express server (`server.ts`) that owns online rooms, Firebase Auth + Firestore for accounts and records. Live at https://meridian-auction.onrender.com (Render free plan). Current state and roadmap: `STATUS.md`. Threat model: `security_spec.md`. Deep background: `HANDOVER.md` (a snapshot from 2026-12-22; this file and `STATUS.md` win where they differ).
+
+## Hard rules
+- **Free only.** Firebase Spark and Render Free. Never enable billing, or add Cloud Functions, TTL policies, paid disks or paid APIs.
+- **Merging to `main` deploys to production.** Work on a branch, open a pull request, and get the owner's approval before merging. Never force-push.
+- Never commit, print or ask in chat for credentials. The service account JSON lives only in Render.
+- Keep the existing UI, atlas design (tokens in `src/index.css`) and game rules unless asked to change them.
+- Do not touch the old AI Studio Firebase project (`curious-plateau-f4cnq`, in `firebase-applet-config.json`).
+
+## Commands
+Use npm (`package-lock.json` is the only lockfile). Node 22.9 or newer.
+- `npm run dev`: http://localhost:3000. Reads an optional `.env`; without one it runs in guest mode with an in-memory ledger.
+- `npm run lint`: type-check and Firestore rules lint.
+- `npm test`: builds, then runs `tests/` against local Firebase emulators. Needs Java 21+.
+- `firebase deploy --only firestore:rules,firestore:indexes --project <id>`: production change, needs approval. Never pass `--force` (it deletes indexes missing from the file).
+
+## How it fits together
+- `src/engine/auction.ts` holds the rules, shared by Pass & Play (in `App.tsx`) and the server.
+- Online: the client posts commands to `/api/rooms/action` and gets snapshots over SSE, with polling as fallback (`src/hooks/useMultiplayerRoom.ts`). `/ws` exists but the client does not use it.
+- Everything in a room snapshot reaches every player. Hide unrevealed data in `buildSnapshot` / `buildSanitizedGameState`.
+- At RESULTS the server signs one receipt. `/api/matches/submit` checks the ID token, signature, expiry and seat owner, then writes four documents in one transaction (`server/firebaseAdmin.ts`), so a replay returns 409.
+- Clients never read or write `/leaderboard` directly. Pass & Play matches go to `/matches` and `/users` under `firestore.rules`.
+- A new Firestore query with a filter plus a sort needs an entry in `firestore.indexes.json`. The emulator does not enforce indexes, so tests will not catch a missing one.
+- `VITE_*` values are baked in at build time: changing one on Render needs a rebuild, not a restart.
+- The build writes the client to `dist/client` (public) and the server to `dist/server.mjs` (not public). Keep them apart.

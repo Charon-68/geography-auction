@@ -123,7 +123,6 @@ export interface RoomSnapshot {
   autoAwardSync: AutoAwardSyncState | null;
   revealSync: RevealSyncState | null;
   soundEvent: SyncedSoundEvent | null;
-  upcomingTeaserNames: string[];
   turnDeadlineAt?: number | null;
   turnDurationMs?: number;
   matchReceipt?: SignedMatchReceipt | null;

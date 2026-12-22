@@ -1,0 +1,25 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main] # Render deploys main only after this run passes
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v6 # Firestore emulator
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci --include=dev
+      - run: npm run lint
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm test
