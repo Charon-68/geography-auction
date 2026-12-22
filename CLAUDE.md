@@ -14,6 +14,7 @@ Use npm (`package-lock.json` is the only lockfile). Node 22.9 or newer.
 - `npm run dev`: http://localhost:3000. Reads an optional `.env`; without one it runs in guest mode with an in-memory ledger.
 - `npm run lint`: type-check and Firestore rules lint.
 - `npm test`: builds, then runs `tests/` against local Firebase emulators. Needs Java 21+ and Chrome (or `CHROME_PATH`). `tests/browser.test.ts` alone needs only a build.
+- `firebase deploy --only auth --project <id>`: switches on the sign-in providers listed in `firebase.json` (it never switches one off). Production change, needs approval.
 - `firebase deploy --only firestore:rules,firestore:indexes --project <id>`: production change, needs approval. Never pass `--force` (it deletes indexes missing from the file).
 
 ## How it fits together

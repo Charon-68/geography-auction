@@ -27,7 +27,7 @@ Updated 2026-12-23.
 - [x] Google provider enabled and `meridian-auction.onrender.com` authorized
 - [x] `firestore.rules` and `firestore.indexes.json` deployed to `meridian-production-12b4a` on 2026-12-22. Indexes are built; `/api/leaderboard` answers 200.
 - [x] Phase 3 `firestore.rules` and `firestore.indexes.json` deployed on 2026-12-22. The index is built; `/api/daily/leaderboard` answers 200.
-- [ ] Turn on email sign-in: Firebase console → Authentication → Sign-in method → Email/Password → Enable. Until then the form says to use Google.
+- [x] Email/Password provider enabled (2026-12-23, from `firebase.json` with `firebase deploy --only auth`; that command can only switch providers on)
 - [ ] Set Render → Settings → Auto-Deploy to "After CI Checks Pass" (`render.yaml` only applies if the service is managed by a Blueprint)
 - [ ] On production: Google sign-in, a two-account match, leaderboard after a restart, match history
 
