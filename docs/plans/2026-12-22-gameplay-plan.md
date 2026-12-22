@@ -49,40 +49,40 @@ Measured on this repo's data and engine with throwaway simulations. Bidders were
 A player sets "bid for me up to $X" at any time during a lot. $0 means "pass this lot". The server raises by the minimum on their turn until the limit, then passes.
 **Files:** `server.ts`, `src/types/multiplayer.ts`, `src/hooks/useMultiplayerRoom.ts`, `src/components/AuctionStage.tsx`, `tests/online.test.ts`
 **Produces:** `ClientMessage` `{ type: 'auction:setLimit'; limit: number | null }`; `RoomSnapshot.myLimit?: number | null`; `buildSnapshot(room, viewerId?)`; `performBidServer(room, bidderId, amount)`, extracted from the `auction:bid` case.
-- [ ] Failing tests: two limits of 100 and 60 end with the first player paying 70 (or 60 if they already held the bid at 60); limit 0 passes without waiting; one player's snapshot never contains another's limit; limits clear on the next lot; a limit above balance, negative, or not a multiple of 10 is rejected.
-- [ ] Store limits per room and lot. In `startTurnTimer`, when the active player has a limit, act after 700 ms so the bidding still reads as an auction. A manual bid or pass clears that player's limit.
-- [ ] Send `myLimit` on SSE, WebSocket and polling, so a refresh still shows an active limit.
-- [ ] UI: one field and a "Pass this lot" button in the bidding desk, usable while waiting.
+- [x] Failing tests: two limits of 100 and 60 end with the first player paying 70 (or 60 if they already held the bid at 60); limit 0 passes without waiting; one player's snapshot never contains another's limit; limits clear on the next lot; a limit above balance, negative, or not a multiple of 10 is rejected.
+- [x] Store limits per room and lot. In `startTurnTimer`, when the active player has a limit, act after 700 ms so the bidding still reads as an auction. A manual bid or pass clears that player's limit.
+- [x] Send `myLimit` on SSE, WebSocket and polling, so a refresh still shows an active limit.
+- [x] UI: one field and a "Pass this lot" button in the bidding desk, usable while waiting.
 
 ### 1.2 Money per open slot
 **Files:** `src/engine/auction.ts`, `src/components/AuctionStage.tsx`, new `tests/engine.test.ts`
 **Produces:** `cashPerSlot(player: Player, targetCities: number): number | null` (null when full)
-- [ ] Test: $600 with 4 of 6 filled gives 300; a full portfolio gives null.
-- [ ] Show "$165/slot" muted under each purse, online and Pass & Play.
+- [x] Test: $600 with 4 of 6 filled gives 300; a full portfolio gives null.
+- [x] Show "$165/slot" muted under each purse, online and Pass & Play.
 
 ### 1.3 Steadier fair value
 **Files:** `src/engine/auction.ts` (`computeGameAnalytics`), `tests/engine.test.ts`
-- [ ] Test: swapping the lowest-scoring lot for another low lot changes other lots' fair value by under 5%; fair values of paid lots sum to money spent (±1 per lot); free lots do not take a share.
-- [ ] Replace `max(80, poolMinScore - 55)` with `FAIR_VALUE_FLOOR = 125` (about today's median floor) and total the weights over paid lots only. Existing no-spend fallback stays.
+- [x] Test: swapping the lowest-scoring lot for another low lot changes other lots' fair value by under 5%; fair values of paid lots sum to money spent (±1 per lot); free lots do not take a share.
+- [x] Replace `max(80, poolMinScore - 55)` with `FAIR_VALUE_FLOOR = 125` (about today's median floor) and total the weights over paid lots only. Existing no-spend fallback stays.
 
 ### 1.4 Stamps (online)
 Five one-tap reactions: Hot lot, Trap, Bluff, Steal, Overpay. No text.
 **Files:** as 1.1
 **Produces:** `STAMPS` const and `StampKind`; `{ type: 'room:stamp'; stamp: StampKind }`; `RoomSnapshot.stamp?: { seq: number; playerId: string; stamp: StampKind }`
-- [ ] Tests: other players receive a stamp; an unknown stamp is rejected; a second within 1.5 seconds is ignored; a stamp never resets the turn clock.
-- [ ] Show by the sender's name for 2 seconds. It fades without movement under reduced motion.
+- [x] Tests: other players receive a stamp; an unknown stamp is rejected; a second within 1.5 seconds is ignored; a stamp never resets the turn clock.
+- [x] Show by the sender's name for 2 seconds. It fades without movement under reduced motion.
 
 ### 1.5 QR invite and share receipt
 **Files:** `src/components/OnlineLobby.tsx`, `src/components/ResultsView.tsx`, new `src/utils/share.ts`, `tests/engine.test.ts`
 **Produces:** `buildReceiptText(analytics: GameAnalytics, mode: GameMode, url: string): string`; `shareText(text: string): Promise<'shared' | 'copied' | 'failed'>` (Web Share, then clipboard)
-- [ ] Test: the text has mode, champion, score out of maximum, best bargain and the URL; with no paid lots, the bargain line is left out.
-- [ ] QR of the existing `?room=CODE` link as SVG, dark on light in both themes so phones can scan it. Check current library docs before choosing the package.
+- [x] Test: the text has mode, champion, score out of maximum, best bargain and the URL; with no paid lots, the bargain line is left out.
+- [x] QR of the existing `?room=CODE` link as SVG, dark on light in both themes so phones can scan it. Check current library docs before choosing the package.
 
 ### 1.6 Why it scored that
 **Files:** `src/engine/auction.ts`, `src/components/RevealCeremony.tsx`, `tests/engine.test.ts`
 **Produces:** `scoreInsight(city: City): string`, such as "Carried by Culture 48, held back by Safety 19."
-- [ ] Test: names the highest and lowest factors; ties take the earlier factor.
-- [ ] Show it only after that card's score is revealed.
+- [x] Test: names the highest and lowest factors; ties take the earlier factor.
+- [x] Show it only after that card's score is revealed.
 
 ## Phase 2: Commissions (breaks the wealth quiz)
 A lobby option. The table bids for a client who cares about three factors only. **Classic is the default.**

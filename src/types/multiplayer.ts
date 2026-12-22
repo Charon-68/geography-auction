@@ -112,6 +112,22 @@ export interface ServerVerifiedMatch {
   createdAtMs: number;
 }
 
+/** One-tap reactions. Keys travel over the wire; labels are what players see. */
+export const STAMPS = {
+  hot: 'Hot lot',
+  trap: 'Trap',
+  bluff: 'Bluff',
+  steal: 'Steal',
+  overpay: 'Overpay',
+} as const;
+export type StampKind = keyof typeof STAMPS;
+
+export interface StampEvent {
+  seq: number;
+  playerId: string;
+  stamp: StampKind;
+}
+
 export interface RoomSnapshot {
   roomCode: string;
   rev?: number;
@@ -126,6 +142,9 @@ export interface RoomSnapshot {
   turnDeadlineAt?: number | null;
   turnDurationMs?: number;
   matchReceipt?: SignedMatchReceipt | null;
+  stamp?: StampEvent | null;
+  /** The receiving player's own bid limit for this lot. Never includes anyone else's. */
+  myLimit?: number | null;
   serverTime: number;
 }
 
@@ -183,6 +202,15 @@ export type ClientMessage =
     }
   | {
       type: 'auction:pass';
+    }
+  | {
+      // The server bids the minimum for this player up to `limit`; 0 passes the lot, null cancels.
+      type: 'auction:setLimit';
+      limit: number | null;
+    }
+  | {
+      type: 'room:stamp';
+      stamp: StampKind;
     }
   | {
       type: 'auction:undo';

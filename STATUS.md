@@ -6,6 +6,7 @@ Updated 2026-12-22.
 - Pass & Play, online rooms, server-side turn clock, sealed scores
 - Verified match submission, leaderboard and match history, persistence across a restart, replay rejection (against Firebase emulators)
 - Firestore rules, daily streaks
+- Gameplay plan phase 1: private bid limits ("Bid for me up to", "Pass this lot"), stamps, QR invite, share result, cash per open slot, steadier fair value, one-line score insight
 
 ## Before production is fully live
 - [ ] Fix the `VITE_FIREBASE_*` variables on Render, then clear the build cache and deploy. The build after the 2026-12-22 merge still has none, so Google sign-in is off.
@@ -23,7 +24,7 @@ Updated 2026-12-22.
 
 ## Roadmap (all free)
 See [the gameplay plan](docs/plans/2026-12-22-gameplay-plan.md). In order:
-1. Faster, livelier matches: bid limits, stamps, QR invite, share receipt
+1. Done: faster, livelier matches
 2. Commissions: optional three-factor scoring
 3. Daily Meridian and practice against bots
 4. Hidden information, only after real playtests

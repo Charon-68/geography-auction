@@ -184,6 +184,19 @@ export function createNewGameState(
   };
 }
 
+/** Average a player can still pay for each open slot, or null once the portfolio is full. */
+export function cashPerSlot(player: Player, targetCities: number): number | null {
+  const open = targetCities - player.cities.length;
+  return open > 0 ? Math.floor(player.balance / open) : null;
+}
+
+/** One line on what helped and hurt a revealed score. */
+export function scoreInsight({ scores }: City): string {
+  const best = FACTORS.reduce((a, b) => (scores[b.index] > scores[a.index] ? b : a));
+  const worst = FACTORS.reduce((a, b) => (scores[b.index] < scores[a.index] ? b : a));
+  return `Carried by ${best.shortLabel} ${scores[best.index]}, held back by ${worst.shortLabel} ${scores[worst.index]}.`;
+}
+
 export function getMinRequiredBid(currentBid: number): number {
   return currentBid === 0 ? MIN_BID : currentBid + MIN_INCREMENT;
 }
@@ -245,6 +258,9 @@ export function collectCitiesForAutoAward(
   }
   return { awarded, deck: nextDeck, reserveDeck: nextReserve };
 }
+
+/** Score at which a lot is worth almost nothing. Fixed, so one weak lot cannot reprice all the others. */
+const FAIR_VALUE_FLOOR = 125;
 
 export function computeGameAnalytics(
   players: Player[],
@@ -309,17 +325,14 @@ export function computeGameAnalytics(
   const poolMaxScore = scoresOnly.length > 0 ? Math.max(...scoresOnly) : 450;
 
   // Fair Market Value calibrated so expected bids sum proportionally to actual game spend
-  const baseline = Math.max(80, poolMinScore - 55);
-  const totalAboveBaseline = allAcquired.reduce(
-    (s, c) => s + Math.max(10, c.city.total - baseline),
-    0
-  );
+  const weightOf = (c: { city: City }) => Math.max(10, c.city.total - FAIR_VALUE_FLOOR);
+  const paidLots = allAcquired.filter((c) => !c.isFreeAutoAward && c.price > 0);
+  const totalWeight = (paidLots.length > 0 ? paidLots : allAcquired).reduce((s, c) => s + weightOf(c), 0);
   const effectiveBudgetPool =
     totalMoneySpent > 0 ? totalMoneySpent : players.length * startingBudget;
 
   const allValuations: CityValuation[] = allAcquired.map((item) => {
-    const relativeWeight = Math.max(10, item.city.total - baseline) / Math.max(totalAboveBaseline, 1);
-    const fairValue = Math.round(relativeWeight * effectiveBudgetPool);
+    const fairValue = Math.round((weightOf(item) / totalWeight) * effectiveBudgetPool);
     const valueGap = fairValue - item.price;
     const scorePerHundred = item.price > 0 ? Math.round((item.city.total / item.price) * 100) : 0;
 

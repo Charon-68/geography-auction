@@ -166,3 +166,94 @@ test('two signed-in players finish a match; results persist and cannot be replay
   assert.deepEqual(mine.data.items.map((m: { receiptId: string }) => m.receiptId), [receipt.receiptId]);
   assert.equal(mine.data.items[0].playerScore, receipt.playerScores[host.playerId]);
 });
+
+type Seat = { playerId: string; sessionToken: string };
+
+/** A guest room on its first lot, still in REVEALING, so limits can be set before the clock starts. */
+async function startRoom() {
+  const created = await call('/api/rooms/create', {
+    playerName: 'Host',
+    settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100 },
+  });
+  const roomCode: string = created.data.roomCode;
+  const joined = await call('/api/rooms/join', { roomCode, playerName: 'Guest' });
+  const [host, guest] = [created.data, joined.data] as Seat[];
+  const send = (seat: Seat, message: object) =>
+    call('/api/rooms/action', { roomCode, playerId: seat.playerId, message }, bearer(seat.sessionToken));
+  const view = async (seat: Seat): Promise<RoomSnapshot> =>
+    (await call(`/api/rooms/${roomCode}/state`, undefined, { ...bearer(seat.sessionToken), 'X-Player-Id': seat.playerId })).data
+      .snapshot;
+  const until = async (phase: string): Promise<RoomSnapshot> => {
+    for (let i = 0; i < 60; i++) {
+      const snap = await view(host);
+      if (snap.gameState?.phase === phase) return snap;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error(`never reached ${phase}`);
+  };
+  await send(host, { type: 'room:start' });
+  return { roomCode, host, guest, send, view, until };
+}
+
+test('bid limits bid for the player, stay private and end with the lot', async () => {
+  const { host, guest, send, view, until } = await startRoom();
+  for (const limit of [110, -10, 15, '20']) {
+    assert.equal((await send(host, { type: 'auction:setLimit', limit })).data.code, 'INVALID_LIMIT', String(limit));
+  }
+  assert.equal((await send(host, { type: 'auction:setLimit', limit: 40 })).data.snapshot.myLimit, 40);
+  await send(guest, { type: 'auction:setLimit', limit: 20 });
+  assert.equal((await view(host)).myLimit, 40);
+  const guestView = await view(guest);
+  assert.equal(guestView.myLimit, 20);
+  const { myLimit: _own, serverTime: _now, ...rest } = guestView;
+  const { myLimit: _theirs, serverTime: _then, ...hostRest } = await view(host);
+  assert.deepEqual(rest, hostRest, 'apart from their own limit, both players see the same room');
+
+  const opener = (await view(host)).gameState!.openingPlayerId;
+  const sold = await until('SOLD_BANNER');
+  assert.equal(sold.gameState!.lastSold!.playerId, host.playerId);
+  assert.equal(sold.gameState!.lastSold!.price, opener === host.playerId ? 30 : 20);
+  assert.equal(sold.myLimit, null);
+
+  // $0 passes the lot in advance, without waiting for the 10-second clock.
+  await send(host, { type: 'auction:nextLot' });
+  await send(host, { type: 'auction:setLimit', limit: 0 });
+  await send(guest, { type: 'auction:setLimit', limit: 0 });
+  await until('UNSOLD_BANNER');
+});
+
+test('a limit never extends the clock, and a manual move or leaving clears it', async () => {
+  const { roomCode, host, guest, send, view, until } = await startRoom();
+  await send(host, { type: 'auction:revealComplete' });
+  const live = await until('BIDDING');
+  const [active, waiting] = live.gameState!.activePlayerId === host.playerId ? [host, guest] : [guest, host];
+  await new Promise((r) => setTimeout(r, 300));
+  const cancelled = await send(active, { type: 'auction:setLimit', limit: null });
+  assert.equal(cancelled.data.snapshot.turnDeadlineAt, live.turnDeadlineAt);
+
+  await send(waiting, { type: 'auction:setLimit', limit: 50 });
+  await send(active, { type: 'auction:setLimit', limit: 50 });
+  assert.equal((await send(active, { type: 'auction:bid', amount: 10 })).data.snapshot.myLimit, null);
+
+  await send(waiting, { type: 'room:leave' });
+  const back = await call('/api/rooms/rejoin', { roomCode, ...waiting });
+  assert.equal(back.data.snapshot.myLimit, null);
+  assert.equal((await view(waiting)).myLimit, null);
+  // The limit's turn was already under way when they left; it must not bid for them.
+  assert.equal((await until('SOLD_BANNER')).gameState!.lastSold!.price, 10);
+});
+
+test('stamps reach the table, are throttled and leave the clock alone', async () => {
+  const { host, guest, send, view, until } = await startRoom();
+  await send(host, { type: 'auction:revealComplete' });
+  const before = await until('BIDDING');
+  assert.equal((await send(guest, { type: 'room:stamp', stamp: 'rude words' })).data.code, 'INVALID_STAMP');
+  assert.equal((await send(guest, { type: 'room:stamp', stamp: 'constructor' })).data.code, 'INVALID_STAMP');
+  await send(guest, { type: 'room:stamp', stamp: 'bluff' });
+  const seen = await view(host);
+  assert.equal(seen.stamp?.playerId, guest.playerId);
+  assert.equal(seen.stamp?.stamp, 'bluff');
+  assert.equal(seen.turnDeadlineAt, before.turnDeadlineAt);
+  await send(guest, { type: 'room:stamp', stamp: 'trap' });
+  assert.equal((await view(host)).stamp?.stamp, 'bluff', 'second stamp within 1.5s is ignored');
+});

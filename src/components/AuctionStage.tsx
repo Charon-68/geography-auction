@@ -2,15 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Undo2, AlertCircle } from 'lucide-react';
 import type { AuctionGameState, City, Player } from '../types/game';
-import { getMinRequiredBid, validateBidAmount } from '../engine/auction';
+import { cashPerSlot, getMinRequiredBid, validateBidAmount } from '../engine/auction';
 import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { AtlasButton, BrassGavelIcon, CompassRoseIcon } from './AtlasControls';
+import { BidLimit, StampBar } from './OnlineDesk';
 import { fetchLocationPhoto } from '../utils/locationPhoto';
 import { audio } from '../utils/sound';
 
-import type { AutoAwardSyncState } from '../types/multiplayer';
+import type { AutoAwardSyncState, StampEvent, StampKind } from '../types/multiplayer';
 
 interface AuctionStageProps {
   state: AuctionGameState;
@@ -29,6 +30,10 @@ interface AuctionStageProps {
   turnDeadlineAt?: number | null;
   turnDurationMs?: number;
   serverTime?: number;
+  myLimit?: number | null;
+  onSetLimit?: (limit: number | null) => void;
+  stamp?: StampEvent | null;
+  onStamp?: (stamp: StampKind) => void;
   onRevealAutoPickSlot?: (slotIdx: number) => void;
 }
 
@@ -86,6 +91,10 @@ export function AuctionStage({
   turnDeadlineAt = null,
   turnDurationMs = 10000,
   serverTime,
+  myLimit = null,
+  onSetLimit,
+  stamp = null,
+  onStamp,
   onRevealAutoPickSlot,
 }: AuctionStageProps) {
   const isMyTurn = !onlineMode || (Boolean(myPlayerId) && state.activePlayerId === myPlayerId);
@@ -577,6 +586,8 @@ export function AuctionStage({
 
   const allCompleted = state.players.every((p) => p.cities.length >= state.citiesPerPlayer);
   const passedSet = new Set(state.passedPlayerIds);
+  const me = onlineMode ? state.players.find((p) => p.id === myPlayerId) : undefined;
+  const activeCashPerSlot = activePlayer ? cashPerSlot(activePlayer, state.citiesPerPlayer) : null;
 
   const focalLot =
     state.phase === 'SOLD_BANNER' && state.lastSold
@@ -886,6 +897,8 @@ export function AuctionStage({
                 </div>
               </div>
             </div>
+
+            {onlineMode && onStamp && <StampBar stamp={stamp} players={state.players} onStamp={onStamp} />}
           </section>
 
           {/* Right: Active Bidder Color-Tinted Auction Desk */}
@@ -962,7 +975,8 @@ export function AuctionStage({
                 </div>
               </div>
             ) : activePlayer ? (
-              <form onSubmit={handleSubmitBid} className="flex h-full flex-col justify-between">
+              <>
+              <form onSubmit={handleSubmitBid} className="flex flex-1 flex-col justify-between">
                 <div>
                   {/* Active Bidder Header + 10s Turn Clock */}
                   <div className="pb-4 atlas-rule-b">
@@ -1007,6 +1021,7 @@ export function AuctionStage({
                         </div>
                         <div className="text-[11px] font-mono-tabular font-semibold text-[#434B3E] dark:text-[#B8B09E]">
                           {activePlayer.cities.length}/{state.citiesPerPlayer}
+                          {activeCashPerSlot !== null && <div>${activeCashPerSlot}/slot</div>}
                         </div>
                       </div>
                     </div>
@@ -1232,6 +1247,16 @@ export function AuctionStage({
                   </div>
                 )}
               </form>
+              {me && onSetLimit && me.cities.length < state.citiesPerPlayer && me.balance >= minRequired && !passedSet.has(me.id) && (
+                <BidLimit
+                  key={state.lotNumber}
+                  limit={myLimit}
+                  minBid={minRequired}
+                  balance={me.balance}
+                  onSetLimit={onSetLimit}
+                />
+              )}
+              </>
             ) : null}
           </aside>
         </div>
@@ -1259,6 +1284,7 @@ export function AuctionStage({
               (state.phase === 'BIDDING' || state.phase === 'REVEALING') &&
               passedSet.has(player.id);
             const isFull = player.cities.length >= state.citiesPerPlayer;
+            const slotCash = cashPerSlot(player, state.citiesPerPlayer);
 
             const statusText = isFull
               ? 'Complete'
@@ -1331,6 +1357,7 @@ export function AuctionStage({
                     </div>
                     <div className="font-mono-tabular text-[11px] text-[#66614F] dark:text-[#8A96A3]">
                       {player.cities.length}/{state.citiesPerPlayer}
+                      {slotCash !== null && <div>${slotCash}/slot</div>}
                     </div>
                   </div>
                 </div>

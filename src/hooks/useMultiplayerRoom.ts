@@ -5,6 +5,7 @@ import type {
   RoomSnapshot,
   ServerMessage,
   SoundCuePayload,
+  StampKind,
   StoredRoomSession,
 } from '../types/multiplayer';
 import { audio } from '../utils/sound';
@@ -583,6 +584,8 @@ export function useMultiplayerRoom() {
     rematchShuffled: () => void sendAction({ type: 'room:rematchShuffled' }),
     placeBid: (amount: number) => void sendAction({ type: 'auction:bid', amount }),
     pass: () => void sendAction({ type: 'auction:pass' }),
+    setLimit: (limit: number | null) => void sendAction({ type: 'auction:setLimit', limit }),
+    sendStamp: (stamp: StampKind) => void sendAction({ type: 'room:stamp', stamp }),
     undo: () => void sendAction({ type: 'auction:undo' }),
     revealComplete: () => void sendAction({ type: 'auction:revealComplete' }),
     nextLot: () => void sendAction({ type: 'auction:nextLot' }),

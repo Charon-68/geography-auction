@@ -10,6 +10,7 @@ import {
   createNewGameState,
   drawNextCity,
   getEligiblePlayers,
+  getMinRequiredBid,
   getNextEligiblePlayerId,
   getOpeningPlayerId,
   validateBidAmount,
@@ -27,6 +28,7 @@ import {
 } from './src/types/game';
 import {
   maskCityForClient,
+  STAMPS,
   type AutoAwardSyncState,
   type ClientMessage,
   type RevealSyncState,
@@ -35,6 +37,7 @@ import {
   type RoomSnapshot,
   type ServerMessage,
   type SignedMatchReceipt,
+  type StampEvent,
   type SoundCuePayload,
   type SyncedSoundEvent,
 } from './src/types/multiplayer';
@@ -65,6 +68,7 @@ interface InternalMember {
   sseCount: number;
   disconnectTimer: NodeJS.Timeout | null;
   disconnectedAt: number | null;
+  lastStampAt: number;
 }
 
 interface RoomRecord {
@@ -81,6 +85,8 @@ interface RoomRecord {
   soundSeq: number;
   lastSoundEvent: SyncedSoundEvent | null;
   upcomingTeaserNames: string[];
+  bidLimits: Map<string, number>; // this lot only
+  lastStamp: StampEvent | null;
   timers: Set<NodeJS.Timeout>;
   phaseToken: number;
   turnDeadlineAt: number | null;
@@ -90,6 +96,8 @@ interface RoomRecord {
 }
 
 const TURN_DURATION_MS = 10_000;
+const LIMIT_BID_DELAY_MS = 700; // slow enough to follow as an auction
+const STAMP_COOLDOWN_MS = 1500;
 const RECEIPT_TTL_MS = 15 * 60_000;
 const MAX_ACTIVE_ROOMS = Math.max(20, Math.min(5000, Number(process.env.MAX_ACTIVE_ROOMS || 500)));
 
@@ -408,7 +416,7 @@ function buildSanitizedGameState(room: RoomRecord): AuctionGameState | null {
   };
 }
 
-function buildSnapshot(room: RoomRecord): RoomSnapshot {
+function buildSnapshot(room: RoomRecord, viewerId: string): RoomSnapshot {
   const members: RoomMember[] = room.members
     .slice()
     .sort((a, b) => a.seatIndex - b.seatIndex)
@@ -462,6 +470,8 @@ function buildSnapshot(room: RoomRecord): RoomSnapshot {
     turnDeadlineAt: room.turnDeadlineAt,
     turnDurationMs: TURN_DURATION_MS,
     matchReceipt: room.gameState?.phase === 'RESULTS' ? room.currentMatchReceipt : null,
+    stamp: room.lastStamp,
+    myLimit: room.bidLimits.get(viewerId) ?? null,
     serverTime: Date.now(),
   };
 }
@@ -481,15 +491,18 @@ function broadcastRoom(room: RoomRecord, soundCue?: SoundCuePayload): void {
     room.soundSeq += 1;
     room.lastSoundEvent = { seq: room.soundSeq, cue: soundCue };
   }
-  const snapshot = buildSnapshot(room);
-  const msg: ServerMessage = { type: 'room:state', snapshot };
+  const shared = buildSnapshot(room, '');
+  const messageFor = (viewerId: string): ServerMessage => ({
+    type: 'room:state',
+    snapshot: { ...shared, myLimit: room.bidLimits.get(viewerId) ?? null },
+  });
   for (const member of room.members) {
     if (member.connected && member.socket) {
-      sendJson(member.socket, msg);
+      sendJson(member.socket, messageFor(member.id));
     }
   }
   for (const client of room.sseClients) {
-    sendSse(client.res, msg);
+    sendSse(client.res, messageFor(client.memberId));
   }
 }
 
@@ -530,6 +543,69 @@ function refreshTeasers(room: RoomRecord): void {
   }
   const pool = [...gs.deck.slice(0, 6), ...gs.reserveDeck.slice(0, 6)].map((c) => c.name);
   room.upcomingTeaserNames = pool.length > 0 ? pool : ['Atlas', 'Meridian', 'Mystery', 'Horizon'];
+}
+
+/** Applies an already validated bid by the active player. */
+function performBidServer(room: RoomRecord, bidderId: string, amount: number): void {
+  const prev = room.gameState;
+  if (!prev || prev.phase !== 'BIDDING' || prev.activePlayerId !== bidderId) return;
+  const bidder = prev.players.find((p) => p.id === bidderId);
+  if (!bidder) return;
+
+  const nextHistory: AuctionGameState['bidHistory'] = [
+    ...prev.bidHistory,
+    { playerId: bidder.id, playerName: bidder.name, amount, type: 'bid' },
+  ];
+
+  const nextPassed = [...prev.passedPlayerIds];
+  let searchFrom = bidder.id;
+  let nextActive: string | null = null;
+
+  for (let guard = 0; guard < prev.players.length; guard++) {
+    const candidateId = getNextEligiblePlayerId(
+      prev.players,
+      searchFrom,
+      [...nextPassed, bidder.id],
+      prev.citiesPerPlayer
+    );
+    if (!candidateId) {
+      nextActive = null;
+      break;
+    }
+    const candidate = prev.players.find((p) => p.id === candidateId);
+    if (!candidate) break;
+    if (candidate.balance < amount + MIN_INCREMENT) {
+      nextPassed.push(candidate.id);
+      nextHistory.push({
+        playerId: candidate.id,
+        playerName: candidate.name,
+        amount: 0,
+        type: 'pass',
+      });
+      searchFrom = candidate.id;
+    } else {
+      nextActive = candidate.id;
+      break;
+    }
+  }
+
+  if (!nextActive) {
+    closeLotAsSoldServer(room, bidder.id, amount, nextHistory);
+    return;
+  }
+
+  const bidCount = nextHistory.filter((b) => b.type === 'bid').length;
+  room.gameState = {
+    ...prev,
+    currentBid: amount,
+    highestBidderId: bidder.id,
+    passedPlayerIds: nextPassed,
+    activePlayerId: nextActive,
+    bidHistory: nextHistory,
+    lotUndoStack: [],
+  };
+  startTurnTimer(room);
+  broadcastRoom(room, { type: 'bid', intensity: bidCount });
 }
 
 function performPassServer(room: RoomRecord, passerId: string): void {
@@ -575,6 +651,7 @@ function performPassServer(room: RoomRecord, passerId: string): void {
     prev.citiesPerPlayer
   );
   if (!nextActive) {
+    room.bidLimits.clear();
     room.gameState = {
       ...prev,
       phase: 'UNSOLD_BANNER',
@@ -612,7 +689,7 @@ function performPassServer(room: RoomRecord, passerId: string): void {
   broadcastRoom(room, { type: 'pass' });
 }
 
-function startTurnTimer(room: RoomRecord): void {
+function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_MS): void {
   clearRoomTimers(room);
   const gs = room.gameState;
   if (!gs || gs.phase !== 'BIDDING' || !gs.activePlayerId) {
@@ -622,8 +699,10 @@ function startTurnTimer(room: RoomRecord): void {
   const activeIdAtStart = gs.activePlayerId;
   const lotAtStart = gs.lotNumber;
   const histLenAtStart = gs.bidHistory.length;
-  room.turnDeadlineAt = Date.now() + TURN_DURATION_MS;
-  scheduleRoomTimer(room, TURN_DURATION_MS, () => {
+  room.turnDeadlineAt = deadline;
+  const msLeft = Math.max(0, deadline - Date.now());
+  const delay = room.bidLimits.has(activeIdAtStart) ? Math.min(LIMIT_BID_DELAY_MS, msLeft) : msLeft;
+  scheduleRoomTimer(room, delay, () => {
     const curr = room.gameState;
     if (
       !curr ||
@@ -634,7 +713,13 @@ function startTurnTimer(room: RoomRecord): void {
     ) {
       return;
     }
-    performPassServer(room, activeIdAtStart);
+    const nextBid = getMinRequiredBid(curr.currentBid);
+    // Read the limit now, not when the timer started: the player may have left since.
+    if (nextBid <= (room.bidLimits.get(activeIdAtStart) ?? 0)) {
+      performBidServer(room, activeIdAtStart, nextBid);
+    } else {
+      performPassServer(room, activeIdAtStart);
+    }
   });
 }
 
@@ -659,6 +744,7 @@ function closeLotAsSoldServer(
   const city = prev.currentCity;
   const winner = prev.players.find((p) => p.id === winnerId);
   if (!winner) return;
+  room.bidLimits.clear();
 
   const updatedPlayers = prev.players.map((p) =>
     p.id === winnerId
@@ -1096,6 +1182,8 @@ function triggerRevealNextItem(room: RoomRecord, spokenMode: boolean): void {
 
 function startNewMatchInRoom(room: RoomRecord, shuffleOrder: boolean): void {
   clearRoomTimers(room);
+  room.bidLimits.clear();
+  room.lastStamp = null;
   const orderedMembers = room.members.slice().sort((a, b) => a.seatIndex - b.seatIndex);
   if (shuffleOrder) {
     for (let i = orderedMembers.length - 1; i > 0; i--) {
@@ -1193,6 +1281,7 @@ function detachSocketFromRoom(ws: WebSocket, explicitLeave: boolean): void {
   }
 
   if (explicitLeave) {
+    room.bidLimits.delete(memberId);
     if (room.status === 'LOBBY') {
       room.members.splice(idx, 1);
       if (room.members.length === 0) {
@@ -1259,6 +1348,7 @@ function createRoomRecord(
     sseCount: 0,
     disconnectTimer: null,
     disconnectedAt: null,
+    lastStampAt: 0,
   };
 
   const room: RoomRecord = {
@@ -1275,6 +1365,8 @@ function createRoomRecord(
     soundSeq: 0,
     lastSoundEvent: null,
     upcomingTeaserNames: [],
+    bidLimits: new Map(),
+    lastStamp: null,
     timers: new Set(),
     phaseToken: 0,
     turnDeadlineAt: null,
@@ -1325,6 +1417,7 @@ function joinRoomRecord(
     sseCount: 0,
     disconnectTimer: null,
     disconnectedAt: null,
+    lastStampAt: 0,
   };
 
   room.members.push(member);
@@ -1333,6 +1426,7 @@ function joinRoomRecord(
 }
 
 function removeMemberFromRoomExplicit(room: RoomRecord, memberId: string): void {
+  room.bidLimits.delete(memberId);
   const idx = room.members.findIndex((m) => m.id === memberId);
   if (idx === -1) return;
   const member = room.members[idx];
@@ -1462,7 +1556,7 @@ function handleMessage(ws: WebSocket, raw: unknown): void {
       roomCode: created.room.code,
       playerId: created.host.id,
       sessionToken: created.host.sessionToken,
-      snapshot: buildSnapshot(created.room),
+      snapshot: buildSnapshot(created.room, created.host.id),
     });
     return;
   }
@@ -1481,7 +1575,7 @@ function handleMessage(ws: WebSocket, raw: unknown): void {
       roomCode: res.room.code,
       playerId: res.member.id,
       sessionToken: res.member.sessionToken,
-      snapshot: buildSnapshot(res.room),
+      snapshot: buildSnapshot(res.room, res.member.id),
     });
     return;
   }
@@ -1521,7 +1615,7 @@ function handleMessage(ws: WebSocket, raw: unknown): void {
       roomCode: code,
       playerId: member.id,
       sessionToken: member.sessionToken,
-      snapshot: buildSnapshot(room),
+      snapshot: buildSnapshot(room, member.id),
     });
     broadcastRoom(room);
     return;
@@ -1625,6 +1719,8 @@ function executeRoomCommand(
     case 'room:backToLobby': {
       if (!isHost) return;
       clearRoomTimers(room);
+      room.bidLimits.clear();
+      room.lastStamp = null;
       room.status = 'LOBBY';
       room.gameState = null;
       room.autoAwardSync = null;
@@ -1679,61 +1775,8 @@ function executeRoomCommand(
         return;
       }
 
-      const amount = msg.amount;
-      const nextHistory: AuctionGameState['bidHistory'] = [
-        ...prev.bidHistory,
-        { playerId: bidder.id, playerName: bidder.name, amount, type: 'bid' },
-      ];
-
-      const nextPassed = [...prev.passedPlayerIds];
-      let searchFrom = bidder.id;
-      let nextActive: string | null = null;
-
-      for (let guard = 0; guard < prev.players.length; guard++) {
-        const candidateId = getNextEligiblePlayerId(
-          prev.players,
-          searchFrom,
-          [...nextPassed, bidder.id],
-          prev.citiesPerPlayer
-        );
-        if (!candidateId) {
-          nextActive = null;
-          break;
-        }
-        const candidate = prev.players.find((p) => p.id === candidateId);
-        if (!candidate) break;
-        if (candidate.balance < amount + MIN_INCREMENT) {
-          nextPassed.push(candidate.id);
-          nextHistory.push({
-            playerId: candidate.id,
-            playerName: candidate.name,
-            amount: 0,
-            type: 'pass',
-          });
-          searchFrom = candidate.id;
-        } else {
-          nextActive = candidate.id;
-          break;
-        }
-      }
-
-      if (!nextActive) {
-        closeLotAsSoldServer(room, bidder.id, amount, nextHistory);
-        return;
-      }
-
-      const bidCount = nextHistory.filter((b) => b.type === 'bid').length;
-      room.gameState = {
-        ...prev,
-        currentBid: amount,
-        highestBidderId: bidder.id,
-        passedPlayerIds: nextPassed,
-        activePlayerId: nextActive,
-        bidHistory: nextHistory,
-        lotUndoStack: [],
-      };
-      startTurnTimer(room);
-      broadcastRoom(room, { type: 'bid', intensity: bidCount });
+      room.bidLimits.delete(caller.id);
+      performBidServer(room, bidder.id, msg.amount);
       return;
     }
 
@@ -1744,7 +1787,45 @@ function executeRoomCommand(
         onError('NOT_YOUR_TURN', 'Wait for your turn to pass.');
         return;
       }
+      room.bidLimits.delete(caller.id);
       performPassServer(room, caller.id);
+      return;
+    }
+
+    case 'auction:setLimit': {
+      const gs = room.gameState;
+      if (!gs || (gs.phase !== 'BIDDING' && gs.phase !== 'REVEALING')) return;
+      const player = gs.players.find((p) => p.id === caller.id);
+      if (!player || player.cities.length >= gs.citiesPerPlayer || gs.passedPlayerIds.includes(caller.id)) return;
+      const { limit } = msg;
+      if (limit === null) {
+        room.bidLimits.delete(caller.id);
+      } else if (!Number.isInteger(limit) || limit % MIN_INCREMENT !== 0 || limit < 0 || limit > player.balance) {
+        onError('INVALID_LIMIT', `Set a limit in steps of $${MIN_INCREMENT}, up to $${player.balance}.`);
+        return;
+      } else {
+        room.bidLimits.set(caller.id, limit);
+      }
+      // Keep the current deadline, so toggling a limit cannot buy more time.
+      if (gs.phase === 'BIDDING' && gs.activePlayerId === caller.id) {
+        startTurnTimer(room, room.turnDeadlineAt ?? undefined);
+      }
+      // Not broadcast: other players must not learn that a limit was set. HTTP callers get it in the response.
+      sendJson(caller.socket, { type: 'room:state', snapshot: buildSnapshot(room, caller.id) });
+      return;
+    }
+
+    case 'room:stamp': {
+      if (room.status !== 'PLAYING') return;
+      if (typeof msg.stamp !== 'string' || !Object.hasOwn(STAMPS, msg.stamp)) {
+        onError('INVALID_STAMP', 'Unknown stamp.');
+        return;
+      }
+      const now = Date.now();
+      if (now - caller.lastStampAt < STAMP_COOLDOWN_MS) return;
+      caller.lastStampAt = now;
+      room.lastStamp = { seq: (room.lastStamp?.seq ?? 0) + 1, playerId: caller.id, stamp: msg.stamp };
+      broadcastRoom(room);
       return;
     }
 
@@ -2212,7 +2293,7 @@ async function startServer(): Promise<void> {
     const changed = member.firebaseUid !== verifiedUser.uid;
     member.firebaseUid = verifiedUser.uid;
     if (changed) broadcastRoom(room);
-    res.json({ ok: true, bound: true, snapshot: buildSnapshot(room) });
+    res.json({ ok: true, bound: true, snapshot: buildSnapshot(room, member.id) });
   });
 
   app.post('/api/rooms/create', async (req, res) => {
@@ -2230,7 +2311,7 @@ async function startServer(): Promise<void> {
       roomCode: created.room.code,
       playerId: created.host.id,
       sessionToken: created.host.sessionToken,
-      snapshot: buildSnapshot(created.room),
+      snapshot: buildSnapshot(created.room, created.host.id),
     });
   });
 
@@ -2253,7 +2334,7 @@ async function startServer(): Promise<void> {
       roomCode: joined.room.code,
       playerId: joined.member.id,
       sessionToken: joined.member.sessionToken,
-      snapshot: buildSnapshot(joined.room),
+      snapshot: buildSnapshot(joined.room, joined.member.id),
     });
   });
 
@@ -2276,7 +2357,7 @@ async function startServer(): Promise<void> {
       roomCode: room.code,
       playerId: member.id,
       sessionToken: member.sessionToken,
-      snapshot: buildSnapshot(room),
+      snapshot: buildSnapshot(room, member.id),
     });
   });
 
@@ -2317,7 +2398,7 @@ async function startServer(): Promise<void> {
       res.json({ ok: true, left: true });
       return;
     }
-    res.json({ ok: true, snapshot: buildSnapshot(auth.room) });
+    res.json({ ok: true, snapshot: buildSnapshot(auth.room, auth.member.id) });
   });
 
   app.get('/api/rooms/:code/state', (req, res) => {
@@ -2333,7 +2414,7 @@ async function startServer(): Promise<void> {
       res.json({ ok: true, unchanged: true, rev: auth.room.rev });
       return;
     }
-    res.json({ ok: true, snapshot: buildSnapshot(auth.room) });
+    res.json({ ok: true, snapshot: buildSnapshot(auth.room, auth.member.id) });
   });
 
   app.get('/api/rooms/:code/stream', (req, res) => {
@@ -2357,7 +2438,7 @@ async function startServer(): Promise<void> {
     markMemberConnected(room, member);
 
     res.write(': connected\n\n');
-    sendSse(res, { type: 'room:state', snapshot: buildSnapshot(room) });
+    sendSse(res, { type: 'room:state', snapshot: buildSnapshot(room, member.id) });
 
     const keepAlive = setInterval(() => {
       try {
