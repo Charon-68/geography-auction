@@ -321,7 +321,7 @@ export function ResultsView({
                 <Shuffle className="h-4 w-4" />
                 <span>Shuffle Rematch</span>
               </AtlasButton>
-              <AtlasButton variant={primaryVariant} size="md" onClick={onPlayAgain}>
+              <AtlasButton variant={primaryVariant} size="md" onClick={onPlayAgain} aria-keyshortcuts="N">
                 <RotateCcw className="h-4 w-4" />
                 <span>Play Again</span>
               </AtlasButton>

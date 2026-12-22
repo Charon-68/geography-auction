@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { moveChoice } from '../utils/shortcuts';
 import { audio } from '../utils/sound';
 
 export type AtlasButtonVariant =
@@ -98,6 +99,7 @@ export function AtlasSegmented<T extends string>({
   return (
     <div
       role="tablist"
+      onKeyDown={moveChoice}
       className={`inline-flex items-center gap-1 rounded-xl border-[1.5px] border-[#1F2922] dark:border-[#324152] bg-[#E8DCC2] dark:bg-[#0B1117] p-1 shadow-[2px_2px_0_rgba(31,41,34,0.18)] dark:shadow-[2px_2px_0_rgba(0,0,0,0.45)] ${className}`}
     >
       {options.map((opt) => {
@@ -108,6 +110,7 @@ export function AtlasSegmented<T extends string>({
             type="button"
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
             onClick={() => {
               if (!active) {
                 audio.playToggle(true);

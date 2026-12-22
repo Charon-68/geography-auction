@@ -13,6 +13,7 @@ Updated 2026-12-23.
 - Scores shown out of 100 a place (stored out of 500 as before). Online, Bid and Pass stay in place and switch on for your turn, with the reason shown while you wait; Skip is Pass & Play only. Daily shows each sale and what everyone offered, then the reveal. "How to play" (bulb) on the start screen and in Daily.
 - Hot Potato, a second game for Pass & Play and online rooms: pay to push weak places away, or get stuck with them. Saved to history, not ranked. Rules, sources and simulation are in [its plan](docs/plans/2026-12-22-hot-potato-plan.md). Balanced with simple bots only, so whether it is fun is still open.
 - Mapple, a map and flag quiz opened from the start screen: five games (name them all, find it, name it, name the flag, pick the flag), the world or one continent, against the clock. Untimed practice of the ones you missed, a daily of ten questions, races of 2 to 8 players in a normal room, and a leaderboard per game and region. Rules and sources are in [its plan](docs/plans/2026-12-23-mapple-plan.md).
+- Keyboard play everywhere: Esc closes or goes back, Enter presses the main button, `?` lists every key and can switch the letter keys off. The Mapple map works with the arrow keys. The browser's Back button asks before it leaves a game or the site.
 
 ## Before production is fully live
 - [x] `VITE_FIREBASE_*` variables are in the live build; Google sign-in is offered (checked 2026-12-22)

@@ -61,7 +61,7 @@ function Race({ snapshot, playerId, isHost, onAnswers, onPlayAgain, onBackToLobb
         actions={
           isHost ? (
             <>
-              {race.over && <AtlasButton variant="forest" onClick={onPlayAgain}>Race again</AtlasButton>}
+              {race.over && <AtlasButton variant="forest" onClick={onPlayAgain} aria-keyshortcuts="N">Race again</AtlasButton>}
               <AtlasButton variant="paper" onClick={onBackToLobby}>{race.over ? 'Change the game' : 'End the race'}</AtlasButton>
             </>
           ) : (

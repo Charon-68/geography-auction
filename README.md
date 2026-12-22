@@ -1,204 +1,133 @@
 <div align="center">
 
-<img src="src/assets/images/meridian_retro_emblem_1797864445457.jpg" alt="Meridian Atlas Emblem" width="128" style="border-radius: 16px;" />
+<a href="https://meridian-auction.onrender.com">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.svg" />
+    <img src="docs/readme/hero-light.svg" width="100%" alt="Meridian: everyone bids, nobody knows the score. Three cities are auctioned on a world map, then their hidden scores are revealed." />
+  </picture>
+</a>
 
-# M E R I D I A N
+<br /><br />
 
-**Outbid your friends. Claim the globe. Unseal the hidden scores.**
+**The auction game where the whole world is for sale.**<br />
+You get $1000. Tokyo is up. Your friend just bid $400. Are they a genius or a fool?
 
-*An IPL-style live geography auction game wrapped in a tactile vintage atlas — complete with a nocturnal dark mode, zoomable Natural Earth cartography, Web Audio gavel cues, and real-time online multiplayer rooms.*
+<a href="https://meridian-auction.onrender.com"><img src="docs/readme/play.svg" width="230" alt="Play now" /></a>
 
-<br />
-
-### [Play Live on Render → https://meridian-auction.onrender.com/](https://meridian-auction.onrender.com/)
-
-[![Play Live](https://img.shields.io/badge/Play_Live-Render-46E3B7?style=for-the-badge&logo=render&logoColor=0E141B)](https://meridian-auction.onrender.com/)
-[![React 19](https://img.shields.io/badge/React-19-1E4D6B?style=for-the-badge&logo=react&logoColor=EAE3D2)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-7-2E5A3E?style=for-the-badge&logo=typescript&logoColor=EAE3D2)](https://www.typescriptlang.org/)
-[![Vite 8](https://img.shields.io/badge/Vite-8-C6922C?style=for-the-badge&logo=vite&logoColor=1F2922)](https://vite.dev/)
-[![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-B84A35?style=for-the-badge&logo=tailwindcss&logoColor=EAE3D2)](https://tailwindcss.com/)
-[![Express](https://img.shields.io/badge/Express-Server-0E141B?style=for-the-badge&logo=express&logoColor=D9A744)](https://expressjs.com/)
-[![Deploy to Render](https://img.shields.io/badge/Deploy-Render-2E3B4A?style=for-the-badge&logo=render&logoColor=46E3B7)](https://render.com/deploy?repo=https://github.com/Charon-68/geography-auction)
-
-<br />
-
-[**Play Live (Render)**](https://meridian-auction.onrender.com/) · [**Deploy**](https://render.com/deploy?repo=https://github.com/Charon-68/geography-auction) · [**Game Modes**](#-two-decks-two-ways-to-play) · [**Features**](#-whats-inside) · [**Controls**](#-keyboard-shortcuts) · [**Architecture**](#-architecture)
+<sub>Free · no sign-up · no download · 2–8 players · first load can take a minute while the server wakes up</sub>
 
 </div>
 
----
+## Warm-up round
 
-<p align="center">
-  <img src="src/assets/images/auction_stage_backdrop_1797846666341.jpg" alt="Meridian Auction Stage Artwork" width="100%" />
-</p>
+Every place has a hidden score out of 100. Pick the higher one, then tap to check.
 
-## Why Meridian?
+<details>
+<summary><b>Round 1</b> &nbsp; Las Vegas or Cape Town?</summary>
+<br />
 
-Most trivia games reward whoever remembers the most capital cities. **Meridian** rewards *valuation, nerve, and auction psychology*.
+> **Cape Town, 76.8.** Las Vegas gets 70.8. What happens in Vegas scores in Vegas.
 
-Every lot goes on the block with its **500-point hidden score sealed**. Players take turns raising or passing under a brisk **10-second shot clock** while balancing their purse, counting remaining open roster slots, and reading the room. Once every portfolio is full (with suspenseful automatic free picks filling any leftovers), the **Reveal Ceremony** unseals each city or country one by one—complete with ascending score ticks, live rank deltas, fair-value verdicts, and a dramatic expedition route across the world map.
+</details>
 
----
+<details>
+<summary><b>Round 2</b> &nbsp; Monaco or Istanbul?</summary>
+<br />
 
-## Two Decks, Two Ways to Play
+> **Monaco, 84.8.** Istanbul gets 81. Close enough that the cheaper one is the better buy.
 
-| | **World Cities Deck** | **Sovereign Countries Deck** |
-| :--- | :--- | :--- |
-| **Vibe** | Urban rivalries, skylines, culture & livability | Geopolitical heft, heritage, economy & global reach |
-| **Scoring** | **10 hidden factors** × 50 pts = **500 pts max** | **10 hidden factors** × 50 pts = **500 pts max** |
-| **Accent** | Forest & Terracotta | Ocean & Brass |
+</details>
 
-| | **Pass & Play** | **Online Multiplayer Rooms** |
-| :--- | :--- | :--- |
-| **Best For** | Couch game nights, TV casting, classrooms | Friends joining on their own phones or laptops |
-| **Players** | Local shared screen (custom buy-in & lot counts) | **2–8 players** via shareable room code |
-| **Undo Policy** | Available locally for accidental taps | **Disabled** (all bids & passes are final) |
-| **Turn Clock** | 10-second auto-pass countdown | **Server-authoritative 10s clock** synced to all devices |
-| **Reveal Sync** | Host drives pace, auto-voice & stepping | **Real-time SSE/WS sync** across every connected screen |
+<details>
+<summary><b>Boss round</b> &nbsp; Paris, New York City or Singapore?</summary>
+<br />
 
----
+> **Singapore, 90.8.** Paris gets 89.6 and New York City 89. Only one city in the game beats it, and it was up for sale at the top of this page.
 
-## What's Inside
+</details>
 
-### Cartographic Atlas UI & Nocturnal Dark Mode
-Two handcrafted visual themes inspired by **Natural Earth**, **Civilization VI's war room**, **Lichess**, **GeoGuessr**, and **CARTO Dark Matter** — never harsh `#000000` black and never lazy CSS inversion filters.
+**3 of 3?** You are ready to lose money to your friends. **0 of 3?** You are ready to bluff.
 
-| Token | Vintage Atlas (Light) | Nocturnal Atlas (Dark) | Role |
-| :--- | :---: | :---: | :--- |
-| **Canvas** | `#F2E9D5` | `#0E141B` | Warm parchment / deep maritime slate |
-| **Plate** | `#FAF4E6` | `#161F29` | Primary cards & bidding desk |
-| **Ocean** | `#C7DCE2` | `#0D1926` | World atlas sea bathymetry |
-| **Primary Ink** | `#1F2922` | `#EAE3D2` | High-contrast archival typography |
-| **Accent — Forest** | `#2E5A3E` | `#3E7C58` | Positive bids, steals & online presence |
-| **Accent — Brass** | `#C6922C` | `#D9A744` | Active focus, spotlights & standout lots |
-| **Accent — Terracotta** | `#B84A35` | `#C95B44` | Timer urgency, hammers & overpays |
+## Choose your game
 
-*Zero-flash theme persistence via a pre-paint bootstrap script and instant CSS custom-property switching on the SVG world map.*
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/readme/auction.webp" alt="An auction in progress: a city, the highest bid, a clock and bid buttons" />
+<h3>🔨 Auction</h3>
+<b>Outbid them. Regret it later.</b><br />
+Ten seconds a turn. Scores stay sealed until the last lot is sold.
+</td>
+<td width="50%" valign="top">
+<img src="docs/readme/hot-potato.webp" alt="Hot Potato in progress: push the place on or take it" />
+<h3>🥔 Hot Potato</h3>
+<b>Nobody wants this city.</b><br />
+Pay to push it to the next player, or take it and live with it.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/readme/daily.webp" alt="The Daily: choose your secret maximum for a place" />
+<h3>📅 Daily</h3>
+<b>Same 12 places. Whole world. One try.</b><br />
+Set your secret maximum, beat the rivals, share your squares.
+</td>
+<td width="50%" valign="top">
+<img src="docs/readme/mapple.webp" alt="Mapple: a world map filling in as countries are named" />
+<h3>🗺️ Mapple</h3>
+<b>Name all 197 countries. Go.</b><br />
+Five map and flag quizzes. Play alone or race your friends.
+</td>
+</tr>
+</table>
 
-### Live Auction Mechanics
-- **10-Second Shot Clock**: Every turn ticks down smoothly (forest → amber at `4s` → terracotta at `2s`). Hit `0s` and you automatically pass.
-- **One-Tap Quick Bids**: Preset raise buttons above the custom bid box place your bid immediately—no redundant second confirmation click.
-- **Real-Time Presence & Reconnect**: Online rooms track player connection dots, survive brief refreshes, and synchronize every lot, gavel, and reveal beat with server clock-offset correction.
-- **Suspenseful Auto Free Picks**: When only one bidder needs remaining slots, leftover lots drop in with dramatic pacing before transitioning straight into the Reveal Ceremony.
+## Your controller
 
-### Interactive World Map & Audio
-- **Zoomable Natural Earth Map**: Pinch or two-finger trackpad scroll directly over the map block to zoom in/out, drag to pan, and use hover-revealed zoom/reset controls.
-- **Live Expedition Routes**: During the Reveal Ceremony, a dashed route trail traces each player's portfolio across the globe.
-- **Procedural Sound & Auctioneer Voice**: Synthesized Web Audio clicks, ascending count-up ratchets, stamp slams, gavel strikes, and victory fanfare—plus toggleable spoken auctioneer calls (automatically reciting countries and scores in Auto mode).
+| Key | Move |
+| :-- | :-- |
+| <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> | Bid, instantly |
+| <kbd>P</kbd> | Pass, and pretend you never wanted it |
+| <kbd>Space</kbd> | Reveal the next score |
+| <kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd> | Travel the Mapple map |
+| <kbd>Esc</kbd> | Back out of anything |
+| <kbd>?</kbd> | See every key |
 
-### Reveal Ceremony & Post-Game Analytics
-- **Synchronized Spotlight**: Portfolios stay anchored on top while the active flag/postcard, world map, and reveal button stay locked to the exact same pick.
-- **Fair-Value Verdicts**: Every reveal stamps whether you pulled off a **steal** (`+$`) or suffered an **overpay** (`-$`) compared to the pool's expected bid.
-- **Full Analytics Suite**: Completed Territory Map, Standings Ledger, MVP Postcard, Awards (**Best Bargain**, **Worst Purchase**, **Highest Hammer**), Recharts **Portfolio Bar**, **10-Factor Radar**, and **Price vs. Score Scatter** plots, expandable Factor Breakdown table, Passed Lots, and **Past Champions** history.
+## The world in numbers
 
----
+| 778 cities | 197 countries | 10 hidden factors | 10 seconds a turn | $0 to play |
+| :-: | :-: | :-: | :-: | :-: |
 
-<p align="center">
-  <img src="src/assets/images/finale_ceremony_backdrop_1797846666611.jpg" alt="Meridian Reveal Ceremony Artwork" width="100%" />
-</p>
-
-## How to Play
-
-1. **Choose a Mode** — Pick **Cities** or **Countries**, set the shared **Buy-In** and **Lots per Player**, and launch either **Pass & Play** or an **Online Room**.
-2. **Bid Under the Clock** — On your turn, tap a quick-bid price button (or press `1–4`), type a custom amount, or **Pass** before the 10-second clock hits zero.
-3. **Outlast the Table** — Winning a lot deducts the hammer price from your purse and lights up your territory on the world map.
-4. **Unseal the Scores** — Once rosters fill, watch the **Reveal Ceremony** flip every sealed pick in round-by-round order with live rank deltas (`▲`/`▼`) and fair-value verdicts.
-5. **Crown the Champion** — Explore the full 10-factor breakdown, trade banter over the boldest overpay, and hit **Shuffle Rematch**.
-
----
-
-## Keyboard Shortcuts
-
-| Key | Action | Context |
-| :--- | :--- | :--- |
-| `1` – `4` | Instant one-tap quick bid | Active bidding turn |
-| `B` / `Enter` | Submit custom bid / advance | Bidding & Reveal |
-| `P` | Pass on current lot | Active bidding turn |
-| `Z` | Undo last action | Pass & Play only *(disabled online)* |
-| `Space` | Reveal next pick / open standings | Reveal Ceremony |
-
----
-
-## Run Locally
+## Host your own table
 
 ```bash
-# 1. Clone the repository
-git clone https://github.com/Charon-68/geography-auction.git
-cd geography-auction
-
-# 2. Install dependencies
 npm install
-
-# 3. Start the full-stack dev server (Express + Vite middleware on port 3000)
 npm run dev
 ```
 
-Open `http://localhost:3000` in two browser windows to test online multiplayer rooms right away.
+Open `http://localhost:3000`. No keys or accounts needed.
 
-Guest play needs no configuration. To enable Google sign-in and cloud records locally, copy `.env.example` to `.env` and fill it in.
-
-### Checks
-
-```bash
-npm run lint   # types + Firestore rules lint
-npm test       # build + end-to-end tests on local Firebase emulators (needs Java 21+)
-```
-
-### Production Build & Start
-
-```bash
-npm run build
-npm start
-```
-
----
-
-## One-Click Deploy on Render
-
-This repository ships with a ready-to-use **`render.yaml`** Blueprint (Node 22, health checks on `/api/health`, graceful shutdown, and static asset caching).
-
-1. Click **[Deploy to Render](https://render.com/deploy?repo=https://github.com/Charon-68/geography-auction)** — or create a new **Blueprint** service in Render pointed at this repo.
-2. Render runs `npm install --include=dev && npm run build` and starts `node dist/server.mjs`.
-3. For accounts and the leaderboard, set the `FIREBASE_*` and `VITE_FIREBASE_*` variables from `.env.example` in Render, then rebuild (Vite reads `VITE_*` at build time).
-4. Share your live Render URL with friends—create a room, read out the code, and play!
-
-Changes reach production through a pull request: GitHub Actions runs the checks, and once merged to `main` Render deploys after they pass. See [STATUS.md](STATUS.md) for current status and roadmap.
-
-> **Note:** On Render's free tier, idle instances spin down briefly. Meridian detects slow wake-ups automatically and displays a friendly `"Waking server…"` indicator while the instance boots.
-
----
-
-## Architecture
-
-```text
-geography-auction/
-├── render.yaml                  # Render Blueprint deployment config
-├── server.ts                    # Authoritative Express + room state + 10s turn clock server
-├── server/firebaseAdmin.ts      # Token checks, verified match ledger & leaderboard
-├── firestore.rules              # Firestore security rules (+ firestore.indexes.json)
-├── tests/                       # End-to-end and security-rules tests
-├── index.html                   # Pre-paint theme bootstrap & typography
-└── src/
-    ├── App.tsx                  # Mode routing, online/local bridge & theme controller
-    ├── index.css                # Light & Nocturnal Atlas semantic CSS variables
-    ├── data/                    # Cities & Countries decks + 10-factor ratings
-    ├── engine/auction.ts        # Deterministic bidding, valuation & analytics engine
-    ├── types/                   # Game & multiplayer snapshot contracts
-    ├── utils/                   # Procedural Web Audio, speech synthesis & match history
-    └── components/
-        ├── SetupView.tsx        # Buy-in, deck size, roster & Pass & Play / Online hub
-        ├── OnlineLobby.tsx      # Room creation, code join, live presence & host settings
-        ├── AuctionStage.tsx     # Live lot desk, 10s clock, instant quick-bids & portfolios
-        ├── WorldAtlasMap.tsx    # Zoomable Natural Earth SVG map + route trails
-        ├── RevealCeremony.tsx   # Synchronized score unsealing & fair-value verdicts
-        ├── ResultsView.tsx      # Theme-aware Recharts analytics & territory atlas
-        └── TopBar.tsx           # Voice, sound, rules & Light/Dark atlas toggle
-```
-
-<div align="center">
-
+<details>
+<summary><b>Behind the curtain</b> (for developers)</summary>
 <br />
 
-<sub>Built with care for geography nerds, auction bluffers, and late-night map watchers.</sub>
+React 19 and Vite in the browser, one Express server that owns every online room, and Firebase for sign-in and records. The server checks every ranked score itself, so nobody can invent one.
+
+| | |
+| :-- | :-- |
+| Check | `npm run lint` and `npm test` (tests need Java 21+) |
+| Accounts | Copy `.env.example` to `.env` and fill it in |
+| Deploy | [`render.yaml`](render.yaml) runs it on Render's free plan. Merging to `main` goes live. |
+| Status | [`STATUS.md`](STATUS.md) |
+| Security | [`security_spec.md`](security_spec.md) |
+| Redraw the art | `node docs/readme/build.mjs` |
+
+</details>
+
+<div align="center">
+<br />
+
+**Going once. Going twice.**
+
+<a href="https://meridian-auction.onrender.com"><b>Take a seat →</b></a>
 
 </div>

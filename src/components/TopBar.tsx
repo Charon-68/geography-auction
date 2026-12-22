@@ -1,4 +1,4 @@
-import { RotateCcw, Volume2, VolumeX, BookOpen, Mic, MicOff, Moon, Sun, Cloud } from 'lucide-react';
+import { Keyboard, RotateCcw, Volume2, VolumeX, BookOpen, Mic, MicOff, Moon, Sun, Cloud } from 'lucide-react';
 import type { GameMode, GamePhase } from '../types/game';
 import { MeridianMark } from './MeridianLogo';
 import { AtlasButton } from './AtlasControls';
@@ -15,6 +15,7 @@ interface TopBarProps {
   /** Left out where the auction rules do not apply. */
   onOpenRules?: () => void;
   onOpenCloud: () => void;
+  onOpenShortcuts: () => void;
   accountInitial?: string | null;
   onRequestRestart: () => void;
   lotProgressText?: string;
@@ -36,6 +37,7 @@ export function TopBar({
   onToggleVoice,
   onOpenRules,
   onOpenCloud,
+  onOpenShortcuts,
   accountInitial = null,
   onRequestRestart,
   lotProgressText,
@@ -74,6 +76,7 @@ export function TopBar({
             <button
               type="button"
               onClick={onOpenRules}
+              aria-keyshortcuts="R"
               className="hover:text-[#1F2922] dark:hover:text-[#EAE3D2] hover:underline underline-offset-4 decoration-[#B84A35] dark:decoration-[#D9A744] transition-colors whitespace-nowrap shrink-0"
             >
               Rules
@@ -90,10 +93,22 @@ export function TopBar({
           <AtlasButton
             variant="ghost"
             size="sm"
+            onClick={onOpenShortcuts}
+            aria-label="Keyboard shortcuts"
+            aria-keyshortcuts="?"
+            title="Keyboard shortcuts (?)"
+            className="h-11 w-11 px-0 max-lg:hidden! [@media(pointer:coarse)]:hidden!" // no keyboard to speak of
+          >
+            <Keyboard className="h-[21px] w-[21px] text-[#1F2922] dark:text-[#EAE3D2]" strokeWidth={2} />
+          </AtlasButton>
+          <AtlasButton
+            variant="ghost"
+            size="sm"
             silent
             onClick={onOpenCloud}
+            aria-keyshortcuts="L"
             aria-label="Open leaderboard and cloud ledger"
-            title={accountInitial ? 'Synced account & leaderboard' : 'Leaderboard & optional sign-in'}
+            title={accountInitial ? 'Synced account & leaderboard (L)' : 'Leaderboard & optional sign-in (L)'}
             className="h-11 w-11 px-0"
           >
             {accountInitial ? (
@@ -109,8 +124,9 @@ export function TopBar({
             size="sm"
             silent
             onClick={onToggleTheme}
+            aria-keyshortcuts="T"
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+            title={theme === 'dark' ? 'Light mode (T)' : 'Dark mode (T)'}
             className="h-11 w-11 px-0"
           >
             {theme === 'dark' ? (
@@ -124,8 +140,9 @@ export function TopBar({
             size="sm"
             silent
             onClick={onToggleVoice}
+            aria-keyshortcuts="V"
             aria-label={voiceEnabled ? 'Disable auctioneer voice' : 'Enable auctioneer voice'}
-            title={voiceEnabled ? 'Auctioneer voice on' : 'Auctioneer voice off'}
+            title={voiceEnabled ? 'Auctioneer voice on (V)' : 'Auctioneer voice off (V)'}
             className="h-11 w-11 px-0"
           >
             {voiceEnabled ? (
@@ -139,8 +156,9 @@ export function TopBar({
             size="sm"
             silent
             onClick={onToggleSound}
+            aria-keyshortcuts="M"
             aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
-            title={soundEnabled ? 'Sound effects on' : 'Sound effects off'}
+            title={soundEnabled ? 'Sound effects on (M)' : 'Sound effects off (M)'}
             className="h-11 w-11 px-0"
           >
             {soundEnabled ? (
@@ -160,7 +178,7 @@ export function TopBar({
                 {startLabel}
               </AtlasButton>
             ) : (
-              <AtlasButton variant="ghost" size="sm" onClick={onOpenRules} className="max-sm:hidden!">
+              <AtlasButton variant="ghost" size="sm" onClick={onOpenRules} aria-keyshortcuts="R" className="max-sm:hidden!">
                 <BookOpen className="h-3.5 w-3.5" />
                 <span>Rules</span>
               </AtlasButton>
@@ -172,6 +190,7 @@ export function TopBar({
                   variant="ghost"
                   size="sm"
                   onClick={onOpenRules}
+                  aria-keyshortcuts="R"
                   className="max-sm:hidden!" // plain `hidden` loses to .atlas-btn
                 >
                   <BookOpen className="h-3.5 w-3.5" />

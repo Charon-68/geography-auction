@@ -31,3 +31,6 @@ Use npm (`package-lock.json` is the only lockfile). Node 22.9 or newer.
 - A new Firestore query with a filter plus a sort needs an entry in `firestore.indexes.json`. The emulator does not enforce indexes, so tests will not catch a missing one.
 - `VITE_*` values are baked in at build time: changing one on Render needs a rebuild, not a restart.
 - The build writes the client to `dist/client` (public) and the server to `dist/server.mjs` (not public). Keep them apart.
+- Keyboard: a key works because a button carries it in `aria-keyshortcuts` (`src/utils/shortcuts.ts` clicks that button). Add keys that way, not with new listeners, and list them in `ShortcutsModal.tsx`. Dialogs use `Modal.tsx`, which gives them Esc and focus handling.
+- Back never leaves by surprise: `src/hooks/useBackGuard.ts` keeps one extra history entry. Change the address only with its `setAddress`, never `history.replaceState`.
+- `README.md` is a pitch for players. Its art is drawn by `node docs/readme/build.mjs`; developer detail belongs here or in `STATUS.md`.

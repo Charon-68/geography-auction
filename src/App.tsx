@@ -1,5 +1,4 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { TopBar } from './components/TopBar';
 import { SetupView } from './components/SetupView';
 import { DailyView, type DailyPlay } from './components/DailyView';
@@ -10,6 +9,8 @@ import { AuctionStage } from './components/AuctionStage';
 import { RevealCeremony } from './components/RevealCeremony';
 import { RulesModal } from './components/RulesModal';
 import { CloudModal } from './components/CloudModal';
+import { Modal } from './components/Modal';
+import { ShortcutsModal } from './components/ShortcutsModal';
 import { LogoSplash } from './components/MeridianLogo';
 import { AtlasButton } from './components/AtlasControls';
 import {
@@ -31,9 +32,11 @@ import {
   getEligiblePlayers,
   getNextEligiblePlayerId,
 } from './engine/auction';
+import { isTextField, openDialog, runShortcut } from './utils/shortcuts';
 import { audio } from './utils/sound';
 import { saveMatchRecord } from './utils/history';
 import { useMultiplayerRoom } from './hooks/useMultiplayerRoom';
+import { leaveSite, setAddress, useBackGuard } from './hooks/useBackGuard';
 import { useAuth } from './contexts/AuthContext';
 import {
   saveLocalMatchToCloud,
@@ -118,6 +121,8 @@ export default function App() {
   const [cloudOpen, setCloudOpen] = useState(false);
   const [lastSyncStatus, setLastSyncStatus] = useState<CloudSyncStatus | null>(null);
   const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [leaving, setLeaving] = useState<'ask' | 'stuck' | null>(null);
   const { user, profile, refreshProfile, setCloudStatus } = useAuth();
   const localRecordedKeyRef = useRef<string | null>(null);
 
@@ -154,7 +159,7 @@ export default function App() {
     if (mp.snapshot?.roomCode) {
       const nextUrl = `${window.location.pathname}?room=${mp.snapshot.roomCode}`;
       if (window.location.search !== `?room=${mp.snapshot.roomCode}`) {
-        window.history.replaceState(null, '', nextUrl);
+        setAddress(nextUrl);
       }
     }
   }, [mp.snapshot?.roomCode]);
@@ -777,7 +782,7 @@ export default function App() {
 
   const leaveRoom = () => {
     mp.leaveRoom();
-    window.history.replaceState(null, '', window.location.pathname);
+    setAddress(window.location.pathname);
   };
 
   const handleRequestRestart = () => {
@@ -832,6 +837,42 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  /** One step back for Esc and the browser's Back button. False if this is already the start screen. */
+  const goBack = (): boolean => {
+    const dialog = openDialog();
+    if (dialog) {
+      dialog.close();
+      return true;
+    }
+    if (inOnlineLobby || (!inOnlineRoom && !showMapple && !showDaily && state.phase === 'RESULTS')) {
+      setConfirmRestartOpen(true); // the Leave button says what it does, but a stray key must not drop a room or the results
+      return true;
+    }
+    if (!inOnlineRoom && !showMapple && !showDaily && state.phase === 'SETUP') return false;
+    handleRequestRestart();
+    return true;
+  };
+
+  useBackGuard(() => {
+    if (goBack()) return false;
+    setLeaving('ask');
+    return true;
+  });
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (showSplash) return;
+      if (e.key !== 'Escape') return runShortcut(e);
+      if (e.defaultPrevented || e.repeat || e.isComposing || openDialog()) return; // a dialog closes itself
+      e.preventDefault(); // or the browser would close the dialog this opens
+      const focused = document.activeElement as HTMLElement | null;
+      if (isTextField(focused) && focused?.dataset.esc !== 'leave') focused?.blur();
+      else goBack();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   /** Seats a signed-in player with their account, so the match can count for them. */
   const withIdToken = (enter: (idToken: string | null) => void) => {
     if (!user?.emailVerified) return enter(null);
@@ -866,6 +907,26 @@ export default function App() {
     : displayState.phase === 'SETUP'
       ? mode
       : displayState.mode;
+
+  const confirmText = inOnlineRoom
+    ? { title: 'Leave online room?', body: 'You will exit the room and return to the start screen.', stay: 'Stay', leave: 'Leave Room' }
+    : showMapple
+      ? {
+          title: 'Leave this quiz?',
+          body: 'Your answers so far will not be saved. To see your result, press Give up instead.',
+          stay: 'Keep Playing',
+          leave: 'Leave',
+        }
+      : displayState.phase === 'RESULTS'
+        ? { title: 'Leave the results?', body: 'You will return to the start screen.', stay: 'Stay', leave: 'Leave' }
+        : {
+            title: 'Leave current auction?',
+            body: `Your current bids and claimed ${
+              displayState.mode === 'countries' ? 'countries' : 'cities'
+            } will be cleared and you will return to the player ledger.`,
+            stay: 'Keep Playing',
+            leave: 'Start Fresh',
+          };
 
   const connectedByPlayerId = useMemo(() => {
     if (!mp.snapshot) return undefined;
@@ -908,6 +969,7 @@ export default function App() {
           onToggleVoice={() => setVoiceEnabled((v) => !v)}
           onOpenRules={showMapple || mp.snapshot?.settings.quiz ? undefined : () => setRulesOpen(true)}
           onOpenCloud={() => setCloudOpen(true)}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
           accountInitial={
             user
               ? (profile?.displayName || user.displayName || 'P').slice(0, 1).toUpperCase()
@@ -1083,52 +1145,46 @@ export default function App() {
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
       <CloudModal open={cloudOpen} onClose={() => setCloudOpen(false)} />
 
-      {/* Custom Restart / Leave Confirmation Modal */}
-      <AnimatePresence>
-        {confirmRestartOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F2922]/55 dark:bg-black/70 p-4"
-            onClick={() => setConfirmRestartOpen(false)}
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 8 }}
-              transition={{ type: 'spring', stiffness: 400, damping: 28 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md atlas-plate rounded-xl p-6"
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+
+      <Modal open={confirmRestartOpen} onClose={() => setConfirmRestartOpen(false)} label={confirmText.title} className="max-w-md p-6">
+        <h3 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">{confirmText.title}</h3>
+        <p className="mt-2 text-sm text-[#434B3E] dark:text-[#B8B09E]">{confirmText.body}</p>
+        <div className="mt-6 flex items-center justify-end gap-3">
+          <AtlasButton variant="paper" size="sm" onClick={() => setConfirmRestartOpen(false)}>
+            {confirmText.stay}
+          </AtlasButton>
+          <AtlasButton variant="terracotta" size="sm" onClick={handleConfirmRestart}>
+            {confirmText.leave}
+          </AtlasButton>
+        </div>
+      </Modal>
+
+      <Modal open={leaving !== null} onClose={() => setLeaving(null)} label="Leave Meridian?" className="max-w-md p-6">
+        <h3 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
+          {leaving === 'stuck' ? 'Nothing to go back to' : 'Leave Meridian?'}
+        </h3>
+        <p className="mt-2 text-sm text-[#434B3E] dark:text-[#B8B09E]">
+          {leaving === 'stuck' ? 'Meridian was the first page in this tab. Close the tab to leave.' : 'You will go back to the page you came from.'}
+        </p>
+        <div className="mt-6 flex items-center justify-end gap-3">
+          <AtlasButton variant="forest" size="sm" onClick={() => setLeaving(null)}>
+            Stay
+          </AtlasButton>
+          {leaving === 'ask' && (
+            <AtlasButton
+              variant="paper"
+              size="sm"
+              onClick={() => {
+                setLeaving(null);
+                leaveSite(() => setLeaving('stuck'));
+              }}
             >
-              <h3 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-                {inOnlineRoom ? 'Leave online room?' : showMapple ? 'Leave this quiz?' : 'Leave current auction?'}
-              </h3>
-              <p className="mt-2 text-sm text-[#434B3E] dark:text-[#B8B09E]">
-                {inOnlineRoom
-                  ? 'You will exit the room and return to the start screen.'
-                  : showMapple
-                    ? 'Your answers so far will not be saved. To see your result, press Give up instead.'
-                    : `Your current bids and claimed ${
-                      displayState.mode === 'countries' ? 'countries' : 'cities'
-                    } will be cleared and you will return to the player ledger.`}
-              </p>
-              <div className="mt-6 flex items-center justify-end gap-3">
-                <AtlasButton
-                  variant="paper"
-                  size="sm"
-                  onClick={() => setConfirmRestartOpen(false)}
-                >
-                  Keep Playing
-                </AtlasButton>
-                <AtlasButton variant="terracotta" size="sm" onClick={handleConfirmRestart}>
-                  {inOnlineRoom ? 'Leave Room' : showMapple ? 'Leave' : 'Start Fresh'}
-                </AtlasButton>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              Leave
+            </AtlasButton>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

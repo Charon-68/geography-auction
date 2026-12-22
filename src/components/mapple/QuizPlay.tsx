@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { ArrowRight, Check, Flame, SkipForward, X } from 'lucide-react';
 import { continuesName, exactCountry, guessCountry } from '../../engine/countryNames';
 import { continentOf, countryName, formatClock, isComplete, isRight, quizTotal, REGION_LABELS, scoreQuiz, type Quiz } from '../../engine/mapple';
+import { isTextField, openDialog } from '../../utils/shortcuts';
 import { audio } from '../../utils/sound';
 import { AtlasButton } from '../AtlasControls';
 import { CountryFlag } from '../CountryFlag';
@@ -161,14 +162,16 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
   }, [isTyped, index, reveal]);
 
   useEffect(() => {
-    if (kind !== 'pick') return;
+    if (!isTyped) return;
+    // Typing always goes to the answer, wherever the focus went. Runs before the shortcuts, which leave text fields alone.
     const onKey = (e: KeyboardEvent) => {
-      const option = question?.options?.[Number(e.key) - 1];
-      if (option && !e.metaKey && !e.ctrlKey && !e.altKey) answer(option);
+      if (/^\p{L}$/u.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey && !openDialog() && !isTextField(document.activeElement)) {
+        inputRef.current?.focus({ preventScroll: true });
+      }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [isTyped]);
 
   /** Takes a country in "Name them all", or says why not. */
   const claim = (code: string) => {
@@ -265,6 +268,13 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
                 value={text}
                 readOnly={reveal !== null}
                 onChange={(e) => handleType(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Escape' || !text) return;
+                  e.preventDefault(); // the first Esc clears the box, the next one asks to leave
+                  kept.current = '';
+                  setText('');
+                }}
+                data-esc="leave"
                 placeholder="Country name"
                 autoComplete="off"
                 autoCorrect="off"
@@ -347,6 +357,7 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
                 key={code}
                 type="button"
                 aria-label={reveal ? countryName(code) : `Flag ${i + 1}`}
+                aria-keyshortcuts={reveal ? undefined : String(i + 1)}
                 onClick={() => (reveal ? continueAfterReveal() : answer(code))}
                 className={`atlas-btn h-auto! flex-col gap-2! p-2.5! sm:p-3! ${
                   isAnswer ? 'atlas-btn-forest' : isWrong ? 'atlas-btn-terracotta' : 'atlas-btn-paper'
@@ -421,7 +432,7 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
 
 function SkipButton({ isRevealing, onSkip, onNext }: { isRevealing: boolean; onSkip: () => void; onNext: () => void }) {
   return (
-    <AtlasButton variant={isRevealing ? 'forest' : 'paper'} size="lg" silent className="px-4!" onClick={isRevealing ? onNext : onSkip}>
+    <AtlasButton variant={isRevealing ? 'forest' : 'paper'} size="lg" silent className="px-4!" aria-keyshortcuts={isRevealing ? 'Enter Space S' : 'S'} onClick={isRevealing ? onNext : onSkip}>
       {isRevealing ? <ArrowRight className="h-4 w-4" /> : <SkipForward className="h-4 w-4" />}
       <span>{isRevealing ? 'Next' : 'Skip'}</span>
     </AtlasButton>

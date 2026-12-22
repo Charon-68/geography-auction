@@ -1,7 +1,8 @@
-import { useRef } from 'react';
+import { useState } from 'react';
 import { Lightbulb, X } from 'lucide-react';
 import { DAILY_BUDGET, DAILY_LOTS, DAILY_PICKS } from '../engine/daily';
 import { AtlasButton } from './AtlasControls';
+import { Modal } from './Modal';
 
 interface Guide {
   title: string;
@@ -61,56 +62,48 @@ export type GuideId = keyof typeof GUIDES;
 
 /** The bulb button and the short guide it opens. The full rules stay in RulesModal. */
 export function HowToPlay({ guide, className = '' }: { guide: GuideId; className?: string }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [isOpen, setIsOpen] = useState(false);
   const { title, goal, steps, tip }: Guide = GUIDES[guide];
-  const close = () => dialogRef.current?.close();
+  const close = () => setIsOpen(false);
 
   return (
     <>
-      <AtlasButton variant="mustard" size="sm" className={className} onClick={() => dialogRef.current?.showModal()}>
+      <AtlasButton variant="mustard" size="sm" className={className} aria-keyshortcuts="H" onClick={() => setIsOpen(true)}>
         <Lightbulb className="h-4 w-4" />
         <span>How to play</span>
       </AtlasButton>
-      <dialog
-        ref={dialogRef}
-        aria-label={`How to play: ${title}`}
-        onClick={(e) => e.target === e.currentTarget && close()}
-        onKeyDown={(e) => e.stopPropagation()} // the desks listen for Enter, B and P on the window
-        className="atlas-plate m-auto max-h-[88dvh] w-[min(34rem,calc(100vw-2rem))] overflow-y-auto rounded-xl p-0 text-left whitespace-normal backdrop:bg-[#1F2922]/55 dark:backdrop:bg-black/70"
-      >
-        <div className="p-6 sm:p-8">
-          <div className="flex items-start justify-between gap-4">
-            <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">{title}</h2>
-            <AtlasButton variant="ghost" size="sm" onClick={close} aria-label="Close" className="h-9 w-9 shrink-0 px-0!">
-              <X className="h-4 w-4" />
-            </AtlasButton>
-          </div>
-          <p className="mt-1 text-base font-semibold text-[#2E5A3E] dark:text-[#6EC292]">{goal}</p>
-          <ol className="mt-5 space-y-4">
-            {steps.map((step, i) => (
-              <li key={step.title} className="flex gap-4">
-                <span
-                  aria-hidden="true"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1F2922] bg-[#E2B857] font-mono-tabular text-sm font-bold text-[#161F29] dark:border-[#39485A] dark:bg-[#D9A744]"
-                >
-                  {i + 1}
-                </span>
-                <div className="text-sm leading-relaxed text-[#434B3E] dark:text-[#B8B09E]">
-                  <strong className="block text-base text-[#1F2922] dark:text-[#EAE3D2]">{step.title}</strong>
-                  {step.text}
-                </div>
-              </li>
-            ))}
-          </ol>
-          <p className="mt-5 flex gap-3 rounded-lg bg-[#FFF5D6] px-4 py-3 text-sm text-[#434B3E] dark:bg-[#2E2514] dark:text-[#EAE3D2]">
-            <Lightbulb aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-            {tip}
-          </p>
-          <AtlasButton variant="forest" size="lg" className="mt-6 w-full" onClick={close}>
-            Got it
+      <Modal open={isOpen} onClose={close} label={`How to play: ${title}`} className="max-w-[34rem] p-6 sm:p-8">
+        <div className="flex items-start justify-between gap-4">
+          <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">{title}</h2>
+          <AtlasButton variant="ghost" size="sm" onClick={close} aria-label="Close" className="h-9 w-9 shrink-0 px-0!">
+            <X className="h-4 w-4" />
           </AtlasButton>
         </div>
-      </dialog>
+        <p className="mt-1 text-base font-semibold text-[#2E5A3E] dark:text-[#6EC292]">{goal}</p>
+        <ol className="mt-5 space-y-4">
+          {steps.map((step, i) => (
+            <li key={step.title} className="flex gap-4">
+              <span
+                aria-hidden="true"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1F2922] bg-[#E2B857] font-mono-tabular text-sm font-bold text-[#161F29] dark:border-[#39485A] dark:bg-[#D9A744]"
+              >
+                {i + 1}
+              </span>
+              <div className="text-sm leading-relaxed text-[#434B3E] dark:text-[#B8B09E]">
+                <strong className="block text-base text-[#1F2922] dark:text-[#EAE3D2]">{step.title}</strong>
+                {step.text}
+              </div>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-5 flex gap-3 rounded-lg bg-[#FFF5D6] px-4 py-3 text-sm text-[#434B3E] dark:bg-[#2E2514] dark:text-[#EAE3D2]">
+          <Lightbulb aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          {tip}
+        </p>
+        <AtlasButton variant="forest" size="lg" className="mt-6 w-full" onClick={close}>
+          Got it
+        </AtlasButton>
+      </Modal>
     </>
   );
 }
