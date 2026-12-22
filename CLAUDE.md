@@ -1,10 +1,10 @@
 # Meridian
 
-Geography auction game: React 19 + Vite client, one Express server (`server.ts`) that owns online rooms, Firebase Auth + Firestore for accounts and records. Live at https://meridian-auction.onrender.com (Render free plan). Current state and roadmap: `STATUS.md`. Threat model: `security_spec.md`. Deep background: `HANDOVER.md` (a snapshot from 2026-12-22; this file and `STATUS.md` win where they differ).
+Geography auction game: React 19 + Vite client, one Express server (`server.ts`) that owns online rooms, Firebase Auth + Firestore for accounts and records. Live at https://meridian-auction.onrender.com (Render free plan). Current state: `STATUS.md`. Feature plan: `docs/plans/2026-12-22-gameplay-plan.md`. Threat model: `security_spec.md`. Deep background: `HANDOVER.md` (a snapshot from 2026-12-22; this file and `STATUS.md` win where they differ).
 
 ## Hard rules
 - **Free only.** Firebase Spark and Render Free. Never enable billing, or add Cloud Functions, TTL policies, paid disks or paid APIs.
-- **Merging to `main` deploys to production.** Work on a branch, open a pull request, and get the owner's approval before merging. Never force-push.
+- **Merging to `main` deploys to production.** The owner gave standing permission on 2026-12-22 to push and merge without asking. Still use a branch and pull request for code, merge only when CI passes, and check `/api/health` shows `rooms: 0` first, because a deploy ends live games. Never force-push.
 - Never commit, print or ask in chat for credentials. The service account JSON lives only in Render.
 - Keep the existing UI, atlas design (tokens in `src/index.css`) and game rules unless asked to change them.
 - Do not touch the old AI Studio Firebase project (`curious-plateau-f4cnq`, in `firebase-applet-config.json`).

@@ -8,7 +8,7 @@ Updated 2026-12-22.
 - Firestore rules, daily streaks
 
 ## Before production is fully live
-- [ ] Rebuild on Render with the `VITE_FIREBASE_*` values. The build live on 2026-12-22 has none, so Google sign-in is off.
+- [ ] Fix the `VITE_FIREBASE_*` variables on Render, then clear the build cache and deploy. The build after the 2026-12-22 merge still has none, so Google sign-in is off.
 - [ ] Add `meridian-auction.onrender.com` to Firebase Authentication → Settings → Authorized domains
 - [ ] Deploy `firestore.rules` and `firestore.indexes.json`. `/api/leaderboard` returned 503 on 2026-12-22, most likely from missing indexes.
 - [ ] Set Render → Settings → Auto-Deploy to "After CI Checks Pass" (`render.yaml` only applies if the service is managed by a Blueprint)
@@ -22,7 +22,10 @@ Updated 2026-12-22.
 - GitHub may not offer branch protection for a private repository on a free plan, so "no direct pushes to `main`" is a convention.
 
 ## Roadmap (all free)
-1. Daily Challenge and solo vs. bots (`src/engine/daily.ts` is written, no UI yet)
-2. Split the bundle so charts load only on the results screen
-3. Shareable scorecard image, themed decks, spectator mode
-4. Major upgrades: Express 5, lucide-react 1.x
+See [the gameplay plan](docs/plans/2026-12-22-gameplay-plan.md). In order:
+1. Faster, livelier matches: bid limits, stamps, QR invite, share receipt
+2. Commissions: optional three-factor scoring
+3. Daily Meridian and practice against bots
+4. Hidden information, only after real playtests
+
+Maintenance: load charts only on the results screen; Express 5 and lucide-react 1.x.
