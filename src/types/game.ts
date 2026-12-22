@@ -1,5 +1,7 @@
 export type GameMode = 'cities' | 'countries';
 
+export type CommissionId = 'classic' | 'heritage' | 'escape' | 'refuge';
+
 export type FactorKey =
   | 'economy'
   | 'infrastructure'
@@ -104,6 +106,7 @@ export type GamePhase =
 
 export interface AuctionGameState {
   mode: GameMode;
+  commission: CommissionId;
   phase: GamePhase;
   players: Player[];
   startingBudget: number;

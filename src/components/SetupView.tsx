@@ -3,12 +3,15 @@ import { motion } from 'framer-motion';
 import { ArrowRight, Minus, Plus, Shuffle } from 'lucide-react';
 import { CITY_STATS } from '../data/cities';
 import { COUNTRY_STATS } from '../data/countries';
+import { COMMISSIONS } from '../engine/commissions';
 import {
+  CommissionId,
   FACTORS,
   GameMode,
   PLAYER_COLORS,
 } from '../types/game';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
+import { CommissionPicker } from './Commission';
 import { OnlineEntryCard } from './OnlineLobby';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { audio } from '../utils/sound';
@@ -22,6 +25,8 @@ const MAX_PICKS = 12;
 interface SetupViewProps {
   mode: GameMode;
   onModeChange: (mode: GameMode) => void;
+  commission: CommissionId;
+  onCommissionChange: (id: CommissionId) => void;
   initialNames: string[];
   initialBudget: number;
   initialPicksPerPlayer: number;
@@ -44,6 +49,8 @@ interface SetupViewProps {
 export function SetupView({
   mode,
   onModeChange,
+  commission,
+  onCommissionChange,
   initialNames,
   initialBudget,
   initialPicksPerPlayer,
@@ -140,6 +147,14 @@ export function SetupView({
                   ]}
                 />
               </div>
+
+              <div className="mt-5">
+                <CommissionPicker
+                  value={commission}
+                  onChange={onCommissionChange}
+                  accent={isCountries ? 'ocean' : 'forest'}
+                />
+              </div>
             </div>
 
             <div className="mt-7">
@@ -177,6 +192,7 @@ export function SetupView({
               {playFormat === 'online' ? (
                 <OnlineEntryCard
                   mode={mode}
+                  commission={commission}
                   defaultName={names[0] || ''}
                   initialBudget={effectiveBudget}
                   initialPicksPerPlayer={picksPerPlayer}
@@ -409,12 +425,15 @@ export function SetupView({
       <section id="scoring-factors" className="mx-auto max-w-[1440px] px-4 pt-4 pb-16 sm:px-6 lg:px-10">
         <div className="flex items-baseline justify-between gap-4 pb-5 atlas-rule-b">
           <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">Scoring Factors</h2>
-          <span className="font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">50 each · 500 max</span>
+          <span className="font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">{commission === 'classic' ? '50 each' : '3 count'} · 500 max</span>
         </div>
 
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-x-8 gap-y-4">
           {FACTORS.map((f, idx) => (
-            <div key={f.key} className="pb-3.5 atlas-rule-b flex items-baseline gap-2.5">
+            <div
+              key={f.key}
+              className={`pb-3.5 atlas-rule-b flex items-baseline gap-2.5 ${COMMISSIONS[commission].factors.includes(f) ? '' : 'opacity-60'}`}
+            >
               <span className="font-mono-tabular text-xs font-semibold text-[#B84A35] dark:text-[#D9A744]">
                 {String(idx + 1).padStart(2, '0')}
               </span>

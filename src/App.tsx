@@ -13,6 +13,7 @@ import { AtlasButton } from './components/AtlasControls';
 import {
   AuctionGameState,
   CITIES_PER_PLAYER,
+  CommissionId,
   GameMode,
   MIN_BID,
   MIN_INCREMENT,
@@ -56,6 +57,7 @@ export default function App() {
   const [playFormat, setPlayFormat] = useState<'local' | 'online'>(
     initialUrlRoom ? 'online' : 'local'
   );
+  const [commission, setCommission] = useState<CommissionId>('classic');
   const [mode, setMode] = useState<GameMode>('cities');
   const [savedNames, setSavedNames] = useState<string[]>(INITIAL_NAMES);
   const [savedBudget, setSavedBudget] = useState<number>(STARTING_BUDGET);
@@ -152,6 +154,7 @@ export default function App() {
       id: `${receipt?.receiptId ?? `${Date.now()}-${gs.mode}-${champ.player.name}`}`,
       playedAt,
       mode: gs.mode,
+      commission: gs.commission,
       championName: champ.player.name,
       championScore: champ.totalScore,
       playerCount: gs.players.length,
@@ -248,13 +251,14 @@ export default function App() {
         soundEnabled,
         voiceEnabled,
         startingBudget,
-        picksPerPlayer
+        picksPerPlayer,
+        commission
       );
       setState(next);
       audio.playReveal();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [soundEnabled, voiceEnabled, savedBudget, savedPicks]
+    [soundEnabled, voiceEnabled, savedBudget, savedPicks, commission]
   );
 
   const handleStartFromHeader = () => {
@@ -683,6 +687,7 @@ export default function App() {
       id: `${Date.now()}-${state.mode}-${champ.player.name}`,
       playedAt,
       mode: state.mode,
+      commission: state.commission,
       championName: champ.player.name,
       championScore: champ.totalScore,
       playerCount: state.players.length,
@@ -694,6 +699,7 @@ export default function App() {
       void saveLocalMatchToCloud(user, {
         matchId: `loc_${Date.now()}_${user.uid.slice(0, 8)}`,
         mode: state.mode,
+        commission: state.commission,
         championName: champ.player.name,
         championScore: champ.totalScore,
         playerScore: champ.totalScore,
@@ -724,7 +730,7 @@ export default function App() {
     }
     if (state.phase === 'SETUP' || state.phase === 'RESULTS') {
       setState({
-        ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks),
+        ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks, commission),
         phase: 'SETUP',
       });
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -743,7 +749,7 @@ export default function App() {
       return;
     }
     setState({
-      ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks),
+      ...createNewGameState(savedNames, mode, soundEnabled, voiceEnabled, savedBudget, savedPicks, commission),
       phase: 'SETUP',
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -852,6 +858,8 @@ export default function App() {
                 <SetupView
                   mode={mode}
                   onModeChange={setMode}
+                  commission={commission}
+                  onCommissionChange={setCommission}
                   initialNames={savedNames}
                   initialBudget={savedBudget}
                   initialPicksPerPlayer={savedPicks}
@@ -920,6 +928,7 @@ export default function App() {
               {displayState.phase === 'REVEAL_CEREMONY' && (
                 <RevealCeremony
                   mode={displayState.mode}
+                  commission={displayState.commission}
                   players={displayState.players}
                   citiesPerPlayer={displayState.citiesPerPlayer}
                   revealedCityIds={displayState.revealedCityIds}

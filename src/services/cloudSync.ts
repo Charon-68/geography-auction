@@ -25,7 +25,7 @@ import {
   OperationType,
 } from '../lib/firebase';
 import { getUtcDayKey, nextDailyStreak } from '../engine/daily';
-import type { GameMode } from '../types/game';
+import type { CommissionId, GameMode } from '../types/game';
 import type {
   ServerLeaderboardEntry,
   ServerVerifiedMatch,
@@ -75,6 +75,8 @@ export interface CloudSyncResult {
 export interface SaveLocalMatchPayload {
   matchId: string;
   mode: GameMode;
+  /** shortcut: only keeps commission scores out of bestScore; store it once firestore.rules allows the field. */
+  commission: CommissionId;
   championName: string;
   championScore: number;
   playerScore: number;
@@ -320,7 +322,7 @@ export async function saveLocalMatchToCloud(
       displayName: handle,
       gamesPlayed: prevGames + 1,
       wins: prevWins + (won ? 1 : 0),
-      bestScore: Math.max(prevBest, safePlayerScore),
+      bestScore: payload.commission === 'classic' ? Math.max(prevBest, safePlayerScore) : prevBest,
       totalScore: prevTotal + safePlayerScore,
       streakCurrent: streak,
       streakBest: Math.max(prevBestStreak, streak),
@@ -361,8 +363,8 @@ export async function submitVerifiedOnlineMatch(
   if (!user.emailVerified) {
     return { status: 'error', message: 'Verified Google account required for online leaderboard.' };
   }
-  if (!playerId || !receipt || receipt.v !== 2) {
-    return { status: 'error', code: 'NO_RECEIPT', message: 'No signed v2 match receipt available.' };
+  if (!playerId || !receipt) {
+    return { status: 'error', code: 'NO_RECEIPT', message: 'No signed match receipt available.' };
   }
 
   try {

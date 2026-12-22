@@ -31,6 +31,8 @@ import { WorldAtlasMap } from './WorldAtlasMap';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { audio } from '../utils/sound';
 import { buildReceiptText, shareText } from '../utils/share';
+import { COMMISSIONS, commissionTag } from '../engine/commissions';
+import { CommissionNote } from './Commission';
 import { clearMatchHistory, loadMatchHistory, type SavedMatchRecord } from '../utils/history';
 
 interface ResultsViewProps {
@@ -121,7 +123,7 @@ export function ResultsView({
 
   const [shareLabel, setShareLabel] = useState('Share result');
   const handleShare = async () => {
-    const outcome = await shareText(buildReceiptText(analytics, state.mode, window.location.origin));
+    const outcome = await shareText(buildReceiptText(analytics, state, window.location.origin));
     if (outcome === 'shared') return;
     setShareLabel(outcome === 'copied' ? 'Copied' : 'Could not share');
     window.setTimeout(() => setShareLabel('Share result'), 1800);
@@ -155,14 +157,14 @@ export function ResultsView({
   );
 
   const radarData = useMemo(() => {
-    return FACTORS.map((f) => {
+    return COMMISSIONS[state.commission].factors.map((f) => {
       const point: Record<string, string | number> = { factor: f.shortLabel };
       analytics.standings.forEach((s) => {
         point[s.player.id] = s.factorAverages[f.index];
       });
       return point;
     });
-  }, [analytics.standings]);
+  }, [analytics.standings, state.commission]);
 
   const scatterData = useMemo(
     () =>
@@ -255,17 +257,18 @@ export function ResultsView({
               ${champion?.unspent} left
             </span>
           </div>
+          <CommissionNote id={state.commission} className="mt-4 inline-block" />
           {(matchReceipt?.sig || cloudSyncStatus || onOpenCloud) && (
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
               {onlineMode && cloudSyncStatus === 'synced' && matchReceipt?.sig && (
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[#2E5A3E] dark:text-[#52A875]">
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  <span>Verified on leaderboard</span>
+                  <span>{state.commission === 'classic' ? 'Verified on leaderboard' : 'Verified and saved to your history'}</span>
                 </span>
               )}
               {onlineMode && cloudSyncStatus !== 'synced' && matchReceipt?.sig && (
                 <span className="text-[#66614F] dark:text-[#8A96A3]">
-                  Signed receipt issued · sign in before match end to rank
+                  Signed receipt issued · sign in before match end to {state.commission === 'classic' ? 'rank' : 'save it'}
                 </span>
               )}
               {!onlineMode && cloudSyncStatus === 'synced' && (
@@ -548,7 +551,7 @@ export function ResultsView({
         <div className="atlas-plate rounded-xl p-6 lg:col-span-7">
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <h2 className="font-display-soft text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">10-Factor Profile</h2>
+              <h2 className="font-display-soft text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">{COMMISSIONS[state.commission].factors.length}-Factor Profile</h2>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {analytics.standings.map((s) => {
@@ -852,7 +855,7 @@ export function ResultsView({
                               {FACTORS.map((f) => {
                                 const val = item.city.scores[f.index];
                                 return (
-                                  <div key={f.key}>
+                                  <div key={f.key} className={COMMISSIONS[state.commission].factors.includes(f) ? '' : 'opacity-60'}>
                                     <div className="flex items-center justify-between text-xs mb-1">
                                       <span className="text-[#434B3E] dark:text-[#B8B09E] truncate pr-2">{f.shortLabel}</span>
                                       <span className="font-mono-tabular font-bold text-[#1F2922] dark:text-[#EAE3D2]">{val}</span>
@@ -905,8 +908,16 @@ export function ResultsView({
                 {FACTORS.map((f) => {
                   const leaderVal = analytics.factorLeaders[f.index]?.value ?? -1;
                   return (
-                    <tr key={f.key} className="hover:bg-[#EFE5CE]/35 dark:hover:bg-[#1C2733]/75 transition-colors">
-                      <td className="px-5 py-3.5 font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{f.label}</td>
+                    <tr
+                      key={f.key}
+                      className={`hover:bg-[#EFE5CE]/35 dark:hover:bg-[#1C2733]/75 transition-colors ${COMMISSIONS[state.commission].factors.includes(f) ? '' : 'opacity-60'}`}
+                    >
+                      <td className="px-5 py-3.5 font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
+                        {f.label}
+                        {!COMMISSIONS[state.commission].factors.includes(f) && (
+                          <span className="ml-2 text-xs font-normal">not counted</span>
+                        )}
+                      </td>
                       {analytics.standings.map((s) => {
                         const val = s.factorSums[f.index];
                         const avg = s.factorAverages[f.index];
@@ -1000,7 +1011,7 @@ export function ResultsView({
                     {rec.championName}
                   </div>
                   <div className="text-[#66614F] dark:text-[#8A96A3] truncate">
-                    {rec.playedAt} · {rec.mode === 'countries' ? 'Countries' : 'Cities'} · {rec.playerCount}p
+                    {rec.playedAt} · {rec.mode === 'countries' ? 'Countries' : 'Cities'}{commissionTag(rec.commission)} · {rec.playerCount}p
                   </div>
                 </div>
                 <div className="text-right font-mono-tabular shrink-0">

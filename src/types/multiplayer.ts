@@ -1,9 +1,10 @@
-import type { AuctionGameState, City, GameMode } from './game';
+import type { AuctionGameState, City, CommissionId, GameMode } from './game';
 
 export type RoomStatus = 'LOBBY' | 'PLAYING';
 
 export interface RoomSettings {
   mode: GameMode;
+  commission: CommissionId;
   startingBudget: number;
   citiesPerPlayer: number;
 }
@@ -54,16 +55,19 @@ export interface RevealSyncState {
   activeRevealId: string | null;
   beat: 'idle' | 'counting' | 'verdict';
   revealedCityIds: string[];
+  /** Only the next lot: the full order would rank every sealed portfolio. */
+  nextRevealId?: string | null;
   revealedFairValues?: Record<string, number>;
   revealedValueGaps?: Record<string, number>;
 }
 
 export interface SignedMatchReceipt {
-  v: 2;
+  v: 3;
   receiptId: string;
   nonce: string;
   roomCode: string;
   mode: GameMode;
+  commission: CommissionId;
   championName: string;
   championScore: number;
   maxScore: number;
@@ -96,6 +100,7 @@ export interface ServerLeaderboardEntry {
 export interface ServerVerifiedMatch {
   id: string;
   mode: GameMode;
+  commission: CommissionId;
   championName: string;
   championScore: number;
   playerScore: number;

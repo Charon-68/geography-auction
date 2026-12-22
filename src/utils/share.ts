@@ -1,10 +1,15 @@
-import type { GameAnalytics, GameMode } from '../types/game';
+import { commissionTag } from '../engine/commissions';
+import type { AuctionGameState, GameAnalytics } from '../types/game';
 
-export function buildReceiptText(analytics: GameAnalytics, mode: GameMode, url: string): string {
+export function buildReceiptText(
+  analytics: GameAnalytics,
+  { mode, commission }: Pick<AuctionGameState, 'mode' | 'commission'>,
+  url: string
+): string {
   const champion = analytics.standings[0];
   const bargain = analytics.bestBargain;
   return [
-    `Meridian · ${mode === 'countries' ? 'Countries' : 'Cities'}`,
+    `Meridian · ${mode === 'countries' ? 'Countries' : 'Cities'}${commissionTag(commission)}`,
     `Champion: ${champion.player.name}, ${champion.totalScore.toLocaleString('en-US')} / ${champion.maxPossible.toLocaleString('en-US')}`,
     ...(bargain ? [`Best bargain: ${bargain.city.name} for $${bargain.price} (worth $${bargain.fairValue})`] : []),
     url,

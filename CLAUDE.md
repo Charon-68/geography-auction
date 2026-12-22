@@ -17,10 +17,10 @@ Use npm (`package-lock.json` is the only lockfile). Node 22.9 or newer.
 - `firebase deploy --only firestore:rules,firestore:indexes --project <id>`: production change, needs approval. Never pass `--force` (it deletes indexes missing from the file).
 
 ## How it fits together
-- `src/engine/auction.ts` holds the rules, shared by Pass & Play (in `App.tsx`) and the server.
+- `src/engine/auction.ts` holds the rules, shared by Pass & Play (in `App.tsx`) and the server. A commission (`src/engine/commissions.ts`) rescores the pool before the deck is dealt, so everything after reads `city.total`.
 - Online: the client posts commands to `/api/rooms/action` and gets snapshots over SSE, with polling as fallback (`src/hooks/useMultiplayerRoom.ts`). `/ws` exists but the client does not use it.
 - Everything in a room snapshot reaches every player, except `myLimit`, which `broadcastRoom` fills in per viewer. Hide unrevealed data in `buildSnapshot` / `buildSanitizedGameState`.
-- At RESULTS the server signs one receipt. `/api/matches/submit` checks the ID token, signature, expiry and seat owner, then writes four documents in one transaction (`server/firebaseAdmin.ts`), so a replay returns 409.
+- At RESULTS the server signs one receipt. `/api/matches/submit` checks the ID token, signature, expiry and seat owner, then writes four documents in one transaction (`server/firebaseAdmin.ts`), so a replay returns 409. Only Classic matches write the leaderboard one.
 - Clients never read or write `/leaderboard` directly. Pass & Play matches go to `/matches` and `/users` under `firestore.rules`.
 - A new Firestore query with a filter plus a sort needs an entry in `firestore.indexes.json`. The emulator does not enforce indexes, so tests will not catch a missing one.
 - `VITE_*` values are baked in at build time: changing one on Render needs a rebuild, not a restart.

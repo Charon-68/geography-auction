@@ -1,10 +1,12 @@
 import { CITIES } from '../data/cities';
 import { COUNTRIES } from '../data/countries';
+import { applyCommission, COMMISSIONS } from './commissions';
 import {
   AuctionGameState,
   CITIES_PER_PLAYER,
   City,
   CityValuation,
+  CommissionId,
   FACTORS,
   GameAnalytics,
   GameMode,
@@ -35,12 +37,13 @@ export function getPoolForMode(mode: GameMode): City[] {
 export function buildBalancedGameDeck(
   playerCount: number,
   mode: GameMode = 'cities',
-  citiesPerPlayer = CITIES_PER_PLAYER
+  citiesPerPlayer = CITIES_PER_PLAYER,
+  commission: CommissionId = 'classic'
 ): {
   deck: City[];
   reserveDeck: City[];
 } {
-  const sourcePool = getPoolForMode(mode);
+  const sourcePool = applyCommission(getPoolForMode(mode), commission);
   const totalNeeded = Math.max(1, Math.min(sourcePool.length, playerCount * citiesPerPlayer));
   const highPool = shuffle(sourcePool.filter((c) => c.tier === 'high'));
   const medPool = shuffle(sourcePool.filter((c) => c.tier === 'medium'));
@@ -142,18 +145,20 @@ export function createNewGameState(
   soundEnabled = true,
   voiceEnabled = true,
   startingBudget = STARTING_BUDGET,
-  citiesPerPlayer = CITIES_PER_PLAYER
+  citiesPerPlayer = CITIES_PER_PLAYER,
+  commission: CommissionId = 'classic'
 ): AuctionGameState {
   const safeBudget = Math.max(MIN_BID, Math.round(startingBudget / 10) * 10);
   const safePicks = Math.max(2, Math.min(12, Math.round(citiesPerPlayer)));
   const players = createInitialPlayers(playerNames, safeBudget);
-  const { deck, reserveDeck } = buildBalancedGameDeck(players.length, mode, safePicks);
+  const { deck, reserveDeck } = buildBalancedGameDeck(players.length, mode, safePicks, commission);
   const firstCity = deck[0] ?? null;
   const remainingDeck = deck.slice(1);
   const openingPlayerId = getOpeningPlayerId(players, null, safePicks);
 
   return {
     mode,
+    commission,
     phase: 'REVEALING',
     players,
     startingBudget: safeBudget,
@@ -191,10 +196,19 @@ export function cashPerSlot(player: Player, targetCities: number): number | null
 }
 
 /** One line on what helped and hurt a revealed score. */
-export function scoreInsight({ scores }: City): string {
-  const best = FACTORS.reduce((a, b) => (scores[b.index] > scores[a.index] ? b : a));
-  const worst = FACTORS.reduce((a, b) => (scores[b.index] < scores[a.index] ? b : a));
+export function scoreInsight({ scores }: City, commission: CommissionId = 'classic'): string {
+  const { factors } = COMMISSIONS[commission];
+  const best = factors.reduce((a, b) => (scores[b.index] > scores[a.index] ? b : a));
+  const worst = factors.reduce((a, b) => (scores[b.index] < scores[a.index] ? b : a));
   return `Carried by ${best.shortLabel} ${scores[best.index]}, held back by ${worst.shortLabel} ${scores[worst.index]}.`;
+}
+
+/** Lot ids in the order they are unsealed: players take turns, each saving their best lot for last. */
+export function revealOrder(players: Player[], picks: number): string[] {
+  const portfolios = players.map((p) => [...p.cities].sort((a, b) => a.city.total - b.city.total));
+  return Array.from({ length: picks }, (_, slot) =>
+    portfolios.flatMap((lots) => (lots[slot] ? [lots[slot].city.id] : []))
+  ).flat();
 }
 
 export function getMinRequiredBid(currentBid: number): number {

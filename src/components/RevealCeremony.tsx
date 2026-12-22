@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Eye, FastForward, Pause, Play } from 'lucide-react';
-import type { City, GameMode, Player } from '../types/game';
-import { computeGameAnalytics, scoreInsight } from '../engine/auction';
+import type { City, CommissionId, GameMode, Player } from '../types/game';
+import { computeGameAnalytics, revealOrder, scoreInsight } from '../engine/auction';
 import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
 import { WorldAtlasMap } from './WorldAtlasMap';
@@ -13,6 +13,7 @@ import type { RevealSyncState } from '../types/multiplayer';
 
 interface RevealCeremonyProps {
   mode: GameMode;
+  commission: CommissionId;
   players: Player[];
   citiesPerPlayer: number;
   revealedCityIds: string[];
@@ -70,6 +71,7 @@ function useCountUp(
 
 export function RevealCeremony({
   mode,
+  commission,
   players,
   citiesPerPlayer,
   revealedCityIds,
@@ -149,7 +151,7 @@ export function RevealCeremony({
     return map;
   }, [analytics.allValuations]);
 
-  // Round-by-round reveal sequence (slot 0 for each player, then slot 1, etc.)
+  // Players take turns, each saving their best lot for last
   const revealSequence = useMemo(() => {
     const seq: {
       city: City;
@@ -166,12 +168,11 @@ export function RevealCeremony({
       fairValue: number;
       valueGap: number;
       isFree: boolean;
-      slotIndex: number;
     }[] = [];
 
-    for (let slot = 0; slot < citiesPerPlayer; slot++) {
+    for (const lotId of revealOrder(players, citiesPerPlayer)) {
       for (const player of players) {
-        const ac = player.cities[slot];
+        const ac = player.cities.find((c) => c.city.id === lotId);
         if (ac) {
           const val = valuationById.get(ac.city.id);
           seq.push({
@@ -195,7 +196,6 @@ export function RevealCeremony({
                 ? revealSync.revealedValueGaps[ac.city.id]
                 : (val?.valueGap ?? 0),
             isFree: ac.isFreeAutoAward,
-            slotIndex: slot,
           });
         }
       }
@@ -210,7 +210,9 @@ export function RevealCeremony({
   );
 
   const allRevealed = unrevealed.length === 0;
-  const nextToReveal = unrevealed[0] ?? null;
+  // Online, sealed scores are hidden from this client, so only the server knows which lot is next
+  const nextToReveal =
+    unrevealed.find((item) => item.cityId === revealSync?.nextRevealId) ?? unrevealed[0] ?? null;
 
   const lastRevealedItem = useMemo(() => {
     if (revealedCityIds.length === 0) return null;
@@ -927,7 +929,7 @@ export function RevealCeremony({
                     transition={{ duration: 0.26 }}
                     className="basis-full text-sm text-[#434B3E] dark:text-[#B8B09E]"
                   >
-                    {scoreInsight(displayItem.city)}
+                    {scoreInsight(displayItem.city, commission)}
                   </motion.p>
                 </>
               ) : (

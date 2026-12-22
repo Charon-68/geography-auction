@@ -7,6 +7,7 @@ import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { AtlasButton, BrassGavelIcon, CompassRoseIcon } from './AtlasControls';
+import { CommissionNote } from './Commission';
 import { BidLimit, StampBar } from './OnlineDesk';
 import { fetchLocationPhoto } from '../utils/locationPhoto';
 import { audio } from '../utils/sound';
@@ -847,6 +848,8 @@ export function AuctionStage({
                 </motion.div>
               )}
             </AnimatePresence>
+
+            <CommissionNote id={state.commission} />
 
             {/* Clean Bid / Leader Ledger Strip */}
             <div className="atlas-plate rounded-xl px-5 py-4 flex items-center justify-between gap-4">
