@@ -1,0 +1,613 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { getApp, getApps, initializeApp, cert, applicationDefault, type ServiceAccount } from 'firebase-admin/app';
+import { getAuth, type Auth } from 'firebase-admin/auth';
+import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore';
+import type { GameMode } from '../src/types/game';
+import type { ServerLeaderboardEntry, ServerVerifiedMatch } from '../src/types/multiplayer';
+
+export interface VerifiedFirebaseUser {
+  uid: string;
+  displayName: string;
+  emailVerified: boolean;
+}
+
+export interface MatchSubmissionWriteInput {
+  entryId: string;
+  receiptKey: string;
+  nonceKey: string;
+  receiptId: string;
+  nonce: string;
+  ownerUid: string;
+  displayName: string;
+  mode: GameMode;
+  championName: string;
+  championScore: number;
+  playerScore: number;
+  maxScore: number;
+  normalizedPct: number;
+  playerCount: number;
+  citiesPerPlayer: number;
+  mvpName: string;
+  mvpScore: number;
+  won: boolean;
+  playedAt: string;
+  createdAtMs: number;
+}
+
+export class ReplayDetectedError extends Error {
+  constructor(message = 'This match receipt has already been submitted.') {
+    super(message);
+    this.name = 'ReplayDetectedError';
+  }
+}
+
+export interface DurableMatchLedger {
+  readonly mode: 'firestore' | 'memory';
+  submitVerifiedMatch(input: MatchSubmissionWriteInput): Promise<{
+    match: ServerVerifiedMatch;
+    leaderboardEntry: ServerLeaderboardEntry;
+  }>;
+  isReplayed(receiptKey: string, nonceKey: string): Promise<boolean>;
+  getLeaderboard(mode: 'all' | GameMode, maxItems: number): Promise<ServerLeaderboardEntry[]>;
+  getMyVerifiedMatches(ownerUid: string, maxItems: number): Promise<ServerVerifiedMatch[]>;
+}
+
+const MAX_VERIFIED_MATCHES_MEM = 1000;
+const MAX_LEADERBOARD_ENTRIES_MEM = 500;
+const MAX_USED_KEYS_MEM = 5000;
+const LEADERBOARD_CACHE_TTL_MS = 60_000;
+const GOOGLE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+interface AdminContext {
+  projectId: string;
+  auth: Auth | null;
+  db: Firestore | null;
+}
+
+let cachedCerts: Record<string, string> = {};
+let certsExpiresAt = 0;
+
+function parseServiceAccountFromEnv(): ServiceAccount | null {
+  const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const projectId = typeof parsed.project_id === 'string' ? parsed.project_id : '';
+    const clientEmail = typeof parsed.client_email === 'string' ? parsed.client_email : '';
+    const privateKeyRaw = typeof parsed.private_key === 'string' ? parsed.private_key : '';
+    if (!projectId || !clientEmail || !privateKeyRaw) {
+      console.warn('SECURITY: FIREBASE_SERVICE_ACCOUNT_JSON is missing required fields.');
+      return null;
+    }
+    return {
+      projectId,
+      clientEmail,
+      // Support Render env vars where newlines are escaped as \\n.
+      privateKey: privateKeyRaw.replace(/\\n/g, '\n'),
+    };
+  } catch {
+    console.warn('SECURITY: Could not parse FIREBASE_SERVICE_ACCOUNT_JSON; falling back to memory mode.');
+    return null;
+  }
+}
+
+function hasValidAdcFile(): boolean {
+  const p = (process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim();
+  if (!p) return false;
+  try {
+    return fs.existsSync(p);
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeDisplayName(raw: unknown): string {
+  if (typeof raw !== 'string') return 'Player';
+  return (
+    raw
+      .replace(/[\u0000-\u001F\u007F]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 40) || 'Player'
+  );
+}
+
+function initAdminContext(): AdminContext {
+  const envProjectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
+  const validEnvProjectId = /^[a-z0-9-]+$/.test(envProjectId) ? envProjectId : '';
+  const serviceAccount = parseServiceAccountFromEnv();
+  const databaseId = (process.env.FIRESTORE_DATABASE_ID || '').trim();
+
+  const resolvedProjectId = serviceAccount?.projectId || validEnvProjectId;
+
+  if (serviceAccount || hasValidAdcFile()) {
+    try {
+      const app = getApps().length
+        ? getApp()
+        : initializeApp({
+            credential: serviceAccount ? cert(serviceAccount) : applicationDefault(),
+            ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),
+          });
+      const db =
+        databaseId && databaseId !== '(default)'
+          ? getFirestore(app, databaseId)
+          : getFirestore(app);
+      const auth = getAuth(app);
+      return {
+        projectId: resolvedProjectId,
+        auth,
+        db,
+      };
+    } catch (err) {
+      console.warn(
+        'Firebase Admin initialization failed; falling back to memory mode:',
+        err instanceof Error ? err.message : 'unknown error'
+      );
+    }
+  }
+
+  return {
+    projectId: validEnvProjectId,
+    auth: null,
+    db: null,
+  };
+}
+
+async function getGooglePublicCerts(): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (now < certsExpiresAt && Object.keys(cachedCerts).length > 0) {
+    return cachedCerts;
+  }
+  const resp = await fetch(GOOGLE_CERTS_URL);
+  if (!resp.ok) throw new Error('Could not fetch Firebase signing certificates.');
+  const cacheControl = resp.headers.get('cache-control') || '';
+  const match = cacheControl.match(/max-age=(\d+)/i);
+  const maxAgeSec = match ? Number(match[1]) : 3600;
+  const ttlMs = Math.max(5 * 60_000, Math.min(3600_000, maxAgeSec * 1000));
+  const data = (await resp.json()) as Record<string, string>;
+  cachedCerts = data;
+  certsExpiresAt = now + ttlMs;
+  return cachedCerts;
+}
+
+function decodeBase64UrlJson(segment: string): Record<string, unknown> | null {
+  try {
+    const buf = Buffer.from(segment, 'base64url');
+    const parsed: unknown = JSON.parse(buf.toString('utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+async function verifyTokenViaPublicCerts(
+  token: string,
+  projectId: string,
+  requireEmailVerified: boolean
+): Promise<VerifiedFirebaseUser | null> {
+  if (!projectId) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+
+  const header = decodeBase64UrlJson(headerB64);
+  const payload = decodeBase64UrlJson(payloadB64);
+  if (!header || !payload) return null;
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) return null;
+
+  let certs: Record<string, string>;
+  try {
+    certs = await getGooglePublicCerts();
+  } catch {
+    return null;
+  }
+
+  let certPem = Object.prototype.hasOwnProperty.call(certs, header.kid) ? certs[header.kid] : null;
+  if (!certPem) {
+    certsExpiresAt = 0;
+    try {
+      certs = await getGooglePublicCerts();
+      certPem = Object.prototype.hasOwnProperty.call(certs, header.kid) ? certs[header.kid] : null;
+    } catch {
+      return null;
+    }
+  }
+  if (!certPem) return null;
+
+  try {
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    if (!verifier.verify(certPem, Buffer.from(sigB64, 'base64url'))) return null;
+  } catch {
+    return null;
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const uid = typeof payload.sub === 'string' ? payload.sub : '';
+  const aud = typeof payload.aud === 'string' ? payload.aud : '';
+  const iss = typeof payload.iss === 'string' ? payload.iss : '';
+  const exp = typeof payload.exp === 'number' ? payload.exp : 0;
+  const iat = typeof payload.iat === 'number' ? payload.iat : 0;
+  const authTime = typeof payload.auth_time === 'number' ? payload.auth_time : 0;
+  const emailVerified = payload.email_verified === true;
+
+  if (!uid || uid.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(uid)) return null;
+  if (aud !== projectId) return null;
+  if (iss !== `https://securetoken.google.com/${projectId}`) return null;
+  if (exp <= nowSec) return null;
+  if (iat <= 0 || iat > nowSec + 60) return null;
+  if (authTime <= 0 || authTime > nowSec + 60) return null;
+  if (requireEmailVerified && !emailVerified) return null;
+
+  return {
+    uid,
+    displayName: sanitizeDisplayName(payload.name),
+    emailVerified,
+  };
+}
+
+function makeDocIdSafe(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 200);
+}
+
+/**
+ * Durable Firestore ledger backed by firebase-admin atomic transactions.
+ * Keeps daily Spark read/write usage minimal via a 60s per-mode server cache.
+ */
+export class FirestoreAdminLedger implements DurableMatchLedger {
+  public readonly mode = 'firestore' as const;
+  private readonly lbCache = new Map<string, { expiresAt: number; items: ServerLeaderboardEntry[] }>();
+
+  constructor(private readonly db: Firestore) {}
+
+  async isReplayed(receiptKey: string, nonceKey: string): Promise<boolean> {
+    const rId = makeDocIdSafe(receiptKey);
+    const nId = makeDocIdSafe(nonceKey);
+    const [rSnap, nSnap] = await this.db.getAll(
+      this.db.collection('usedReceipts').doc(rId),
+      this.db.collection('usedNonces').doc(nId)
+    );
+    return rSnap.exists || nSnap.exists;
+  }
+
+  async submitVerifiedMatch(input: MatchSubmissionWriteInput): Promise<{
+    match: ServerVerifiedMatch;
+    leaderboardEntry: ServerLeaderboardEntry;
+  }> {
+    const rId = makeDocIdSafe(input.receiptKey);
+    const nId = makeDocIdSafe(input.nonceKey);
+    const usedReceiptRef = this.db.collection('usedReceipts').doc(rId);
+    const usedNonceRef = this.db.collection('usedNonces').doc(nId);
+    const matchRef = this.db.collection('verifiedMatches').doc(input.entryId);
+    const lbRef = this.db.collection('leaderboard').doc(input.entryId);
+
+    const match: ServerVerifiedMatch = {
+      id: input.entryId,
+      mode: input.mode,
+      championName: input.championName,
+      championScore: input.championScore,
+      playerScore: input.playerScore,
+      maxScore: input.maxScore,
+      normalizedPct: input.normalizedPct,
+      playerCount: input.playerCount,
+      citiesPerPlayer: input.citiesPerPlayer,
+      mvpName: input.mvpName,
+      mvpScore: input.mvpScore,
+      won: input.won,
+      receiptId: input.receiptId,
+      serverVerified: true,
+      playedAt: input.playedAt,
+      createdAtMs: input.createdAtMs,
+    };
+
+    const leaderboardEntry: ServerLeaderboardEntry = {
+      id: input.entryId,
+      displayName: input.displayName,
+      mode: input.mode,
+      score: input.playerScore,
+      maxScore: input.maxScore,
+      normalizedPct: input.normalizedPct,
+      playerCount: input.playerCount,
+      mvpName: input.mvpName,
+      mvpScore: input.mvpScore,
+      receiptId: input.receiptId,
+      serverVerified: true,
+      createdAtMs: input.createdAtMs,
+    };
+
+    await this.db.runTransaction(async (tx) => {
+      // Firestore transactions require all reads before any writes.
+      const [rSnap, nSnap, mSnap] = await Promise.all([
+        tx.get(usedReceiptRef),
+        tx.get(usedNonceRef),
+        tx.get(matchRef),
+      ]);
+      if (rSnap.exists || nSnap.exists || mSnap.exists) {
+        throw new ReplayDetectedError();
+      }
+
+      tx.create(usedReceiptRef, {
+        receiptId: input.receiptId,
+        ownerId: input.ownerUid,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      tx.create(usedNonceRef, {
+        nonce: input.nonce,
+        ownerId: input.ownerUid,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      tx.create(matchRef, {
+        ownerId: input.ownerUid,
+        mode: input.mode,
+        championName: input.championName,
+        championScore: input.championScore,
+        playerScore: input.playerScore,
+        maxScore: input.maxScore,
+        normalizedPct: input.normalizedPct,
+        playerCount: input.playerCount,
+        citiesPerPlayer: input.citiesPerPlayer,
+        mvpName: input.mvpName,
+        mvpScore: input.mvpScore,
+        won: input.won,
+        receiptId: input.receiptId,
+        serverVerified: true,
+        playedAt: input.playedAt,
+        createdAtMs: input.createdAtMs,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      tx.create(lbRef, {
+        ownerId: input.ownerUid,
+        displayName: input.displayName,
+        mode: input.mode,
+        source: 'online',
+        score: input.playerScore,
+        maxScore: input.maxScore,
+        normalizedPct: input.normalizedPct,
+        playerCount: input.playerCount,
+        mvpName: input.mvpName,
+        mvpScore: input.mvpScore,
+        receiptId: input.receiptId,
+        serverVerified: true,
+        visibility: 'public',
+        createdAtMs: input.createdAtMs,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    });
+
+    this.lbCache.clear();
+    return { match, leaderboardEntry };
+  }
+
+  async getLeaderboard(mode: 'all' | GameMode, maxItems: number): Promise<ServerLeaderboardEntry[]> {
+    const cacheKey = `${mode}:${maxItems}`;
+    const cached = this.lbCache.get(cacheKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.items;
+    }
+
+    let q = this.db
+      .collection('leaderboard')
+      .where('visibility', '==', 'public')
+      .where('serverVerified', '==', true);
+    if (mode !== 'all') {
+      q = q.where('mode', '==', mode);
+    }
+    const snap = await q
+      .orderBy('normalizedPct', 'desc')
+      .orderBy('createdAtMs', 'asc')
+      .limit(maxItems)
+      .get();
+
+    const items: ServerLeaderboardEntry[] = snap.docs.map((docSnap) => {
+      const d = docSnap.data();
+      return {
+        id: docSnap.id,
+        displayName: sanitizeDisplayName(d.displayName),
+        mode: d.mode === 'countries' ? 'countries' : 'cities',
+        score: Number(d.score ?? 0),
+        maxScore: Number(d.maxScore ?? 3000),
+        normalizedPct: Number(d.normalizedPct ?? 0),
+        playerCount: Number(d.playerCount ?? 2),
+        mvpName: String(d.mvpName ?? '—').slice(0, 60),
+        mvpScore: Number(d.mvpScore ?? 0),
+        receiptId: String(d.receiptId ?? ''),
+        serverVerified: true,
+        createdAtMs: Number(d.createdAtMs ?? Date.now()),
+      };
+    });
+
+    this.lbCache.set(cacheKey, { expiresAt: Date.now() + LEADERBOARD_CACHE_TTL_MS, items });
+    return items;
+  }
+
+  async getMyVerifiedMatches(ownerUid: string, maxItems: number): Promise<ServerVerifiedMatch[]> {
+    const snap = await this.db
+      .collection('verifiedMatches')
+      .where('ownerId', '==', ownerUid)
+      .orderBy('createdAtMs', 'desc')
+      .limit(maxItems)
+      .get();
+
+    return snap.docs.map((docSnap) => {
+      const d = docSnap.data();
+      return {
+        id: docSnap.id,
+        mode: d.mode === 'countries' ? 'countries' : 'cities',
+        championName: String(d.championName ?? 'Champion').slice(0, 40),
+        championScore: Number(d.championScore ?? 0),
+        playerScore: Number(d.playerScore ?? 0),
+        maxScore: Number(d.maxScore ?? 3000),
+        normalizedPct: Number(d.normalizedPct ?? 0),
+        playerCount: Number(d.playerCount ?? 2),
+        citiesPerPlayer: Number(d.citiesPerPlayer ?? 6),
+        mvpName: String(d.mvpName ?? '—').slice(0, 60),
+        mvpScore: Number(d.mvpScore ?? 0),
+        won: Boolean(d.won),
+        receiptId: String(d.receiptId ?? ''),
+        serverVerified: true,
+        playedAt: String(d.playedAt ?? ''),
+        createdAtMs: Number(d.createdAtMs ?? Date.now()),
+      };
+    });
+  }
+}
+
+/**
+ * Bounded in-memory fallback used only when Firebase Admin credentials are not configured
+ * (for local development or isolated previews).
+ */
+export class MemoryMatchLedger implements DurableMatchLedger {
+  public readonly mode = 'memory' as const;
+  private readonly usedReceiptKeys = new Set<string>();
+  private readonly usedNonceKeys = new Set<string>();
+  private readonly verifiedMatches: Array<ServerVerifiedMatch & { ownerUid: string }> = [];
+  private readonly leaderboard: Array<ServerLeaderboardEntry & { ownerUid: string }> = [];
+
+  private prune(s: Set<string>): void {
+    while (s.size > MAX_USED_KEYS_MEM) {
+      const first = s.values().next().value;
+      if (first === undefined) break;
+      s.delete(first);
+    }
+  }
+
+  async isReplayed(receiptKey: string, nonceKey: string): Promise<boolean> {
+    return this.usedReceiptKeys.has(receiptKey) || this.usedNonceKeys.has(nonceKey);
+  }
+
+  async submitVerifiedMatch(input: MatchSubmissionWriteInput): Promise<{
+    match: ServerVerifiedMatch;
+    leaderboardEntry: ServerLeaderboardEntry;
+  }> {
+    if (this.usedReceiptKeys.has(input.receiptKey) || this.usedNonceKeys.has(input.nonceKey)) {
+      throw new ReplayDetectedError();
+    }
+
+    this.usedReceiptKeys.add(input.receiptKey);
+    this.usedNonceKeys.add(input.nonceKey);
+    this.prune(this.usedReceiptKeys);
+    this.prune(this.usedNonceKeys);
+
+    const match: ServerVerifiedMatch = {
+      id: input.entryId,
+      mode: input.mode,
+      championName: input.championName,
+      championScore: input.championScore,
+      playerScore: input.playerScore,
+      maxScore: input.maxScore,
+      normalizedPct: input.normalizedPct,
+      playerCount: input.playerCount,
+      citiesPerPlayer: input.citiesPerPlayer,
+      mvpName: input.mvpName,
+      mvpScore: input.mvpScore,
+      won: input.won,
+      receiptId: input.receiptId,
+      serverVerified: true,
+      playedAt: input.playedAt,
+      createdAtMs: input.createdAtMs,
+    };
+
+    const leaderboardEntry: ServerLeaderboardEntry = {
+      id: input.entryId,
+      displayName: input.displayName,
+      mode: input.mode,
+      score: input.playerScore,
+      maxScore: input.maxScore,
+      normalizedPct: input.normalizedPct,
+      playerCount: input.playerCount,
+      mvpName: input.mvpName,
+      mvpScore: input.mvpScore,
+      receiptId: input.receiptId,
+      serverVerified: true,
+      createdAtMs: input.createdAtMs,
+    };
+
+    this.verifiedMatches.unshift({ ...match, ownerUid: input.ownerUid });
+    if (this.verifiedMatches.length > MAX_VERIFIED_MATCHES_MEM) {
+      this.verifiedMatches.length = MAX_VERIFIED_MATCHES_MEM;
+    }
+
+    this.leaderboard.push({ ...leaderboardEntry, ownerUid: input.ownerUid });
+    this.leaderboard.sort((a, b) =>
+      b.normalizedPct !== a.normalizedPct
+        ? b.normalizedPct - a.normalizedPct
+        : a.createdAtMs - b.createdAtMs
+    );
+    if (this.leaderboard.length > MAX_LEADERBOARD_ENTRIES_MEM) {
+      this.leaderboard.length = MAX_LEADERBOARD_ENTRIES_MEM;
+    }
+
+    return { match, leaderboardEntry };
+  }
+
+  async getLeaderboard(mode: 'all' | GameMode, maxItems: number): Promise<ServerLeaderboardEntry[]> {
+    const filtered =
+      mode === 'all' ? this.leaderboard : this.leaderboard.filter((e) => e.mode === mode);
+    return filtered.slice(0, maxItems).map(({ ownerUid: _ownerUid, ...pub }) => pub);
+  }
+
+  async getMyVerifiedMatches(ownerUid: string, maxItems: number): Promise<ServerVerifiedMatch[]> {
+    return this.verifiedMatches
+      .filter((m) => m.ownerUid === ownerUid)
+      .slice(0, maxItems)
+      .map(({ ownerUid: _ownerUid, ...pub }) => pub);
+  }
+}
+
+export interface FirebaseServerRuntime {
+  projectId: string;
+  ledger: DurableMatchLedger;
+  verifyFirebaseIdToken: (
+    token: string,
+    requireEmailVerified?: boolean
+  ) => Promise<VerifiedFirebaseUser | null>;
+}
+
+export function createFirebaseServerRuntime(): FirebaseServerRuntime {
+  const ctx = initAdminContext();
+  const ledger: DurableMatchLedger = ctx.db
+    ? new FirestoreAdminLedger(ctx.db)
+    : new MemoryMatchLedger();
+
+  const verifyFirebaseIdToken = async (
+    token: string,
+    requireEmailVerified = true
+  ): Promise<VerifiedFirebaseUser | null> => {
+    if (typeof token !== 'string' || token.length < 100 || token.length > 4096) return null;
+
+    if (ctx.auth) {
+      try {
+        const decoded = await ctx.auth.verifyIdToken(token, false);
+        if (!decoded.uid || !/^[a-zA-Z0-9_-]{1,128}$/.test(decoded.uid)) return null;
+        if (requireEmailVerified && decoded.email_verified !== true) return null;
+        return {
+          uid: decoded.uid,
+          displayName: sanitizeDisplayName(decoded.name),
+          emailVerified: decoded.email_verified === true,
+        };
+      } catch {
+        return null;
+      }
+    }
+
+    return verifyTokenViaPublicCerts(token, ctx.projectId, requireEmailVerified);
+  };
+
+  if (ledger.mode === 'firestore') {
+    console.log('Meridian persistence: Firebase Admin Firestore (durable Spark mode)');
+  } else {
+    console.log(
+      'Meridian persistence: in-memory fallback (set FIREBASE_SERVICE_ACCOUNT_JSON on Render for durable Firestore)'
+    );
+  }
+
+  return {
+    projectId: ctx.projectId,
+    ledger,
+    verifyFirebaseIdToken,
+  };
+}

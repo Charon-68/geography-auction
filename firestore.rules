@@ -1,0 +1,291 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0 / Global Safety Net: Default-deny everything not explicitly matched.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Security Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidDayKey(val) {
+      return val is string && val.size() <= 10 && val.matches('^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$');
+    }
+
+    function twoDigit(n) {
+      return n < 10 ? '0' + string(n) : string(n);
+    }
+
+    function dayKeyOf(ts) {
+      return string(ts.year()) + '-' + twoDigit(ts.month()) + '-' + twoDigit(ts.day());
+    }
+
+    function isCurrentUtcDay(dayKey) {
+      // Allow a 2-hour grace buffer across UTC midnight so legitimate finishers are never rejected.
+      return dayKey == dayKeyOf(request.time) ||
+        dayKey == dayKeyOf(request.time - duration.value(2, 'h'));
+    }
+
+    // ---- Entity Validation Blueprints (Anti-Update-Gap) ----
+    function isValidUserProfile(data) {
+      return data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 40 &&
+        data.gamesPlayed is int &&
+        data.gamesPlayed >= 0 &&
+        data.gamesPlayed <= 1000000 &&
+        data.wins is int &&
+        data.wins >= 0 &&
+        data.wins <= data.gamesPlayed &&
+        data.bestScore is int &&
+        data.bestScore >= 0 &&
+        data.bestScore <= 6000 &&
+        data.totalScore is int &&
+        data.totalScore >= 0 &&
+        data.totalScore <= 6000000000 &&
+        data.streakCurrent is int &&
+        data.streakCurrent >= 0 &&
+        data.streakCurrent <= 36500 &&
+        data.streakBest is int &&
+        data.streakBest >= data.streakCurrent &&
+        data.streakBest <= 36500 &&
+        isValidDayKey(data.lastPlayedDay) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Client-submitted personal archive is strictly limited to unverified local Pass & Play matches.
+    function isValidLocalMatchRecord(data) {
+      return data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.mode in ['cities', 'countries'] &&
+        data.source == 'local' &&
+        data.verified == false &&
+        data.championName is string &&
+        data.championName.size() >= 1 &&
+        data.championName.size() <= 40 &&
+        data.citiesPerPlayer is int &&
+        data.citiesPerPlayer >= 2 &&
+        data.citiesPerPlayer <= 12 &&
+        data.playerCount is int &&
+        data.playerCount >= 2 &&
+        data.playerCount <= 8 &&
+        data.maxScore is int &&
+        data.maxScore == data.citiesPerPlayer * 500 &&
+        data.championScore is int &&
+        data.championScore >= 0 &&
+        data.championScore <= data.maxScore &&
+        data.playerScore is int &&
+        data.playerScore >= 0 &&
+        data.playerScore <= data.maxScore &&
+        data.mvpName is string &&
+        data.mvpName.size() >= 1 &&
+        data.mvpName.size() <= 60 &&
+        data.mvpScore is int &&
+        data.mvpScore >= 1 &&
+        data.mvpScore <= 500 &&
+        data.won is bool &&
+        data.won == (data.playerScore == data.championScore) &&
+        data.dayKey == '' &&
+        data.receiptSig == '' &&
+        data.receiptId == '' &&
+        data.playedAt is string &&
+        data.playedAt.size() >= 1 &&
+        data.playedAt.size() <= 32 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDailyAttempt(data) {
+      return data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 40 &&
+        data.dayKey is string &&
+        data.dayKey.size() == 10 &&
+        data.dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        isCurrentUtcDay(data.dayKey) &&
+        data.mode in ['cities', 'countries'] &&
+        data.score is int &&
+        data.score >= 0 &&
+        data.score <= 3000 &&
+        data.rank is int &&
+        data.rank >= 1 &&
+        data.rank <= 4 &&
+        data.verified == false &&
+        data.visibility == 'public' &&
+        data.createdAt is timestamp;
+    }
+
+    // ---- 1. Owner-Only User Profiles (Zero public PII / zero list scraping / zero pre-seeded stats) ----
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll([
+          'ownerId', 'displayName', 'gamesPlayed', 'wins', 'bestScore',
+          'totalScore', 'streakCurrent', 'streakBest', 'lastPlayedDay',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'displayName', 'gamesPlayed', 'wins', 'bestScore',
+          'totalScore', 'streakCurrent', 'streakBest', 'lastPlayedDay',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().gamesPlayed == 0 &&
+        incoming().wins == 0 &&
+        incoming().bestScore == 0 &&
+        incoming().totalScore == 0 &&
+        incoming().streakCurrent == 0 &&
+        incoming().streakBest == 0 &&
+        incoming().lastPlayedDay == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Rename display handle
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']) ||
+          // Action: Record completed local Pass & Play match (+1 bounded increment, same-day streak lock)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'gamesPlayed', 'wins', 'bestScore', 'totalScore',
+              'streakCurrent', 'streakBest', 'lastPlayedDay', 'updatedAt'
+            ]) &&
+            incoming().gamesPlayed == existing().gamesPlayed + 1 &&
+            incoming().wins >= existing().wins &&
+            incoming().wins <= existing().wins + 1 &&
+            incoming().bestScore >= existing().bestScore &&
+            incoming().totalScore >= existing().totalScore &&
+            incoming().totalScore <= existing().totalScore + 6000 &&
+            incoming().streakBest >= existing().streakBest &&
+            (
+              (incoming().lastPlayedDay == existing().lastPlayedDay && incoming().streakCurrent == existing().streakCurrent) ||
+              (isCurrentUtcDay(incoming().lastPlayedDay) && incoming().lastPlayedDay != existing().lastPlayedDay && incoming().streakCurrent <= existing().streakCurrent + 1)
+            )
+          )
+        );
+
+      // Block profile deletion so players cannot reset lifetime counters to bypass limits.
+      allow delete: if false;
+    }
+
+    // ---- 2. Personal Unverified Local Match Archive (Online/verified writes strictly forbidden) ----
+    match /matches/{matchId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(matchId) &&
+        existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedUser() &&
+        existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(matchId) &&
+        incoming().keys().hasAll([
+          'ownerId', 'mode', 'source', 'verified', 'championName', 'championScore',
+          'playerScore', 'maxScore', 'playerCount', 'citiesPerPlayer',
+          'mvpName', 'mvpScore', 'won', 'dayKey', 'receiptSig', 'receiptId',
+          'playedAt', 'createdAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'mode', 'source', 'verified', 'championName', 'championScore',
+          'playerScore', 'maxScore', 'playerCount', 'citiesPerPlayer',
+          'mvpName', 'mvpScore', 'won', 'dayKey', 'receiptSig', 'receiptId',
+          'playedAt', 'createdAt'
+        ]) &&
+        incoming().createdAt == request.time &&
+        isValidLocalMatchRecord(incoming());
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(matchId) &&
+        existing().ownerId == request.auth.uid;
+    }
+
+    // ---- 3. Server-Authoritative Verified Match Records (Client writes completely blocked) ----
+    match /verifiedMatches/{matchId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(matchId) &&
+        existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser() &&
+        existing().ownerId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // ---- 4. Server-Authoritative Public Leaderboard (Client writes completely blocked) ----
+    match /leaderboard/{entryId} {
+      allow get: if isValidId(entryId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+      allow create, update, delete: if false;
+    }
+
+    // ---- 5. One-Per-User-Per-Day Personal Daily Attempt (Locked to current UTC date, unverified) ----
+    match /dailyEntries/{entryId} {
+      allow get: if isValidId(entryId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+
+      allow create: if isVerifiedUser() &&
+        isValidId(entryId) &&
+        incoming().keys().hasAll([
+          'ownerId', 'displayName', 'dayKey', 'mode', 'score', 'rank',
+          'verified', 'visibility', 'createdAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'displayName', 'dayKey', 'mode', 'score', 'rank',
+          'verified', 'visibility', 'createdAt'
+        ]) &&
+        entryId == incoming().dayKey + '_' + request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isValidDailyAttempt(incoming());
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ---- 6. Server-Only Replay Protection Collections (Admin SDK only; all client access denied) ----
+    match /usedReceipts/{receiptKey} {
+      allow read, write: if false;
+    }
+
+    match /usedNonces/{nonceKey} {
+      allow read, write: if false;
+    }
+  }
+}

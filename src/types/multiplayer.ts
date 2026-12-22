@@ -15,6 +15,7 @@ export interface RoomMember {
   isHost: boolean;
   connected: boolean;
   seatIndex: number;
+  boundUid?: boolean;
 }
 
 export type SoundCuePayload =
@@ -57,6 +58,60 @@ export interface RevealSyncState {
   revealedValueGaps?: Record<string, number>;
 }
 
+export interface SignedMatchReceipt {
+  v: 2;
+  receiptId: string;
+  nonce: string;
+  roomCode: string;
+  mode: GameMode;
+  championName: string;
+  championScore: number;
+  maxScore: number;
+  playerCount: number;
+  citiesPerPlayer: number;
+  mvpName: string;
+  mvpScore: number;
+  playerScores: Record<string, number>;
+  seatOwners: Record<string, string>;
+  issuedAt: number;
+  expiresAt: number;
+  sig: string;
+}
+
+export interface ServerLeaderboardEntry {
+  id: string;
+  displayName: string;
+  mode: GameMode;
+  score: number;
+  maxScore: number;
+  normalizedPct: number;
+  playerCount: number;
+  mvpName: string;
+  mvpScore: number;
+  receiptId: string;
+  serverVerified: true;
+  createdAtMs: number;
+}
+
+export interface ServerVerifiedMatch {
+  id: string;
+  mode: GameMode;
+  championName: string;
+  championScore: number;
+  playerScore: number;
+  maxScore: number;
+  normalizedPct: number;
+  playerCount: number;
+  citiesPerPlayer: number;
+  mvpName: string;
+  mvpScore: number;
+  won: boolean;
+  receiptId: string;
+  serverVerified: true;
+  playedAt: string;
+  createdAtMs: number;
+}
+
 export interface RoomSnapshot {
   roomCode: string;
   rev?: number;
@@ -71,6 +126,7 @@ export interface RoomSnapshot {
   upcomingTeaserNames: string[];
   turnDeadlineAt?: number | null;
   turnDurationMs?: number;
+  matchReceipt?: SignedMatchReceipt | null;
   serverTime: number;
 }
 

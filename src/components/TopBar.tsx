@@ -1,4 +1,4 @@
-import { RotateCcw, Volume2, VolumeX, BookOpen, Mic, MicOff, Moon, Sun } from 'lucide-react';
+import { RotateCcw, Volume2, VolumeX, BookOpen, Mic, MicOff, Moon, Sun, Cloud } from 'lucide-react';
 import type { GameMode, GamePhase } from '../types/game';
 import { MeridianMark } from './MeridianLogo';
 import { AtlasButton } from './AtlasControls';
@@ -13,6 +13,8 @@ interface TopBarProps {
   onToggleSound: () => void;
   onToggleVoice: () => void;
   onOpenRules: () => void;
+  onOpenCloud: () => void;
+  accountInitial?: string | null;
   onRequestRestart: () => void;
   lotProgressText?: string;
   hideHeaderStart?: boolean;
@@ -31,6 +33,8 @@ export function TopBar({
   onToggleSound,
   onToggleVoice,
   onOpenRules,
+  onOpenCloud,
+  accountInitial = null,
   onRequestRestart,
   lotProgressText,
   hideHeaderStart = false,
@@ -78,8 +82,25 @@ export function TopBar({
           </div>
         )}
 
-        {/* Zone 3: Theme + Audio controls + primary action */}
+        {/* Zone 3: Account + Theme + Audio controls + primary action */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <AtlasButton
+            variant="ghost"
+            size="sm"
+            silent
+            onClick={onOpenCloud}
+            aria-label="Open leaderboard and cloud ledger"
+            title={accountInitial ? 'Synced account & leaderboard' : 'Leaderboard & optional sign-in'}
+            className="h-11 w-11 px-0"
+          >
+            {accountInitial ? (
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#1E4D6B] dark:bg-[#2B6E96] text-xs font-bold text-[#FAF4E6] ring-1 ring-[#1F2922]/20 dark:ring-white/25">
+                {accountInitial}
+              </span>
+            ) : (
+              <Cloud className="h-[20px] w-[20px] text-[#1F2922] dark:text-[#EAE3D2]" strokeWidth={2.1} />
+            )}
+          </AtlasButton>
           <AtlasButton
             variant="ghost"
             size="sm"

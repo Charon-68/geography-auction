@@ -7,6 +7,7 @@ import { AuctionStage } from './components/AuctionStage';
 import { RevealCeremony } from './components/RevealCeremony';
 import { ResultsView } from './components/ResultsView';
 import { RulesModal } from './components/RulesModal';
+import { CloudModal } from './components/CloudModal';
 import { LogoSplash } from './components/MeridianLogo';
 import { AtlasButton } from './components/AtlasControls';
 import {
@@ -30,6 +31,12 @@ import {
 import { audio } from './utils/sound';
 import { saveMatchRecord } from './utils/history';
 import { useMultiplayerRoom } from './hooks/useMultiplayerRoom';
+import { useAuth } from './contexts/AuthContext';
+import {
+  saveLocalMatchToCloud,
+  submitVerifiedOnlineMatch,
+  type CloudSyncStatus,
+} from './services/cloudSync';
 
 const INITIAL_NAMES = ['Aarav', 'Maya', 'Julian', 'Sora'];
 
@@ -63,7 +70,11 @@ export default function App() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [cloudOpen, setCloudOpen] = useState(false);
+  const [lastSyncStatus, setLastSyncStatus] = useState<CloudSyncStatus | null>(null);
   const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
+  const { user, profile, refreshProfile, setCloudStatus } = useAuth();
+  const localRecordedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -103,7 +114,19 @@ export default function App() {
     }
   }, [mp.snapshot?.roomCode]);
 
-  // Save finished online match once to local Past Champions ledger
+  // Silently bind verified Google account UID to active room seat prior to RESULTS
+  useEffect(() => {
+    if (!inOnlineRoom || !mp.snapshot || !mp.playerId || !user || !user.emailVerified) return;
+    if (mp.snapshot.gameState?.phase === 'RESULTS') return;
+    const myMember = mp.snapshot.members.find((m) => m.id === mp.playerId);
+    if (myMember?.boundUid) return;
+    void user
+      .getIdToken()
+      .then((token) => mp.bindFirebaseIdentity(token))
+      .catch(() => {});
+  }, [inOnlineRoom, mp.snapshot, mp.playerId, mp.bindFirebaseIdentity, user]);
+
+  // Save finished online match once to local Past Champions ledger + authoritative Render verification
   useEffect(() => {
     if (!inOnlineGame || !mp.snapshot?.gameState) {
       onlineRecordedKeyRef.current = null;
@@ -120,19 +143,36 @@ export default function App() {
 
     const analytics = computeGameAnalytics(gs.players, gs.citiesPerPlayer, gs.startingBudget);
     const champ = analytics.standings[0];
-    if (champ) {
-      saveMatchRecord({
-        id: `${Date.now()}-${gs.mode}-${champ.player.name}`,
-        playedAt: new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-        mode: gs.mode,
-        championName: champ.player.name,
-        championScore: champ.totalScore,
-        playerCount: gs.players.length,
-        mvpName: analytics.mvpCity?.city.name ?? '—',
-        mvpScore: analytics.mvpCity?.city.total ?? 0,
+    if (!champ) return;
+
+    const playedAt = new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const receipt = mp.snapshot.matchReceipt ?? null;
+
+    saveMatchRecord({
+      id: `${receipt?.receiptId ?? `${Date.now()}-${gs.mode}-${champ.player.name}`}`,
+      playedAt,
+      mode: gs.mode,
+      championName: champ.player.name,
+      championScore: champ.totalScore,
+      playerCount: gs.players.length,
+      mvpName: analytics.mvpCity?.city.name ?? '—',
+      mvpScore: analytics.mvpCity?.city.total ?? 0,
+    });
+
+    if (user) {
+      void submitVerifiedOnlineMatch(
+        user,
+        mp.playerId,
+        receipt,
+        profile?.displayName ?? user.displayName ?? undefined
+      ).then((res) => {
+        setLastSyncStatus(res.status);
+        setCloudStatus(res.status);
       });
+    } else {
+      setLastSyncStatus('guest');
     }
-  }, [inOnlineGame, mp.snapshot]);
+  }, [inOnlineGame, mp.snapshot, mp.playerId, user, profile?.displayName, setCloudStatus]);
 
   const closeLotAsSold = useCallback(
     (
@@ -616,32 +656,62 @@ export default function App() {
 
   const handleFinishToResults = useCallback(() => {
     audio.playVictory();
-    setState((prev) => {
-      const analytics = computeGameAnalytics(
-        prev.players,
-        prev.citiesPerPlayer,
-        prev.startingBudget
-      );
-      const champ = analytics.standings[0];
-      if (champ) {
-        saveMatchRecord({
-          id: `${Date.now()}-${prev.mode}-${champ.player.name}`,
-          playedAt: new Date().toLocaleDateString(undefined, {
-            month: 'short',
-            day: 'numeric',
-          }),
-          mode: prev.mode,
-          championName: champ.player.name,
-          championScore: champ.totalScore,
-          playerCount: prev.players.length,
-          mvpName: analytics.mvpCity?.city.name ?? '—',
-          mvpScore: analytics.mvpCity?.city.total ?? 0,
-        });
-      }
-      return { ...prev, phase: 'RESULTS' };
-    });
+    setState((prev) => ({ ...prev, phase: 'RESULTS' }));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  // Save finished Pass & Play match once (local + optional Firebase cloud sync)
+  useEffect(() => {
+    if (inOnlineGame || state.phase !== 'RESULTS') {
+      if (state.phase !== 'RESULTS') localRecordedKeyRef.current = null;
+      return;
+    }
+    const matchKey = `local-${state.mode}-${state.lotNumber}-${state.players.map((p) => p.name).join(',')}`;
+    if (localRecordedKeyRef.current === matchKey) return;
+    localRecordedKeyRef.current = matchKey;
+
+    const analytics = computeGameAnalytics(
+      state.players,
+      state.citiesPerPlayer,
+      state.startingBudget
+    );
+    const champ = analytics.standings[0];
+    if (!champ) return;
+
+    const playedAt = new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    saveMatchRecord({
+      id: `${Date.now()}-${state.mode}-${champ.player.name}`,
+      playedAt,
+      mode: state.mode,
+      championName: champ.player.name,
+      championScore: champ.totalScore,
+      playerCount: state.players.length,
+      mvpName: analytics.mvpCity?.city.name ?? '—',
+      mvpScore: analytics.mvpCity?.city.total ?? 0,
+    });
+
+    if (user) {
+      void saveLocalMatchToCloud(user, {
+        matchId: `loc_${Date.now()}_${user.uid.slice(0, 8)}`,
+        mode: state.mode,
+        championName: champ.player.name,
+        championScore: champ.totalScore,
+        playerScore: champ.totalScore,
+        maxScore: state.citiesPerPlayer * 500,
+        playerCount: state.players.length,
+        citiesPerPlayer: state.citiesPerPlayer,
+        mvpName: analytics.mvpCity?.city.name ?? 'Unknown',
+        mvpScore: Math.max(1, analytics.mvpCity?.city.total ?? 1),
+        playedAt,
+      }).then((res) => {
+        setLastSyncStatus(res.status);
+        setCloudStatus(res.status);
+        if (res.status === 'synced') void refreshProfile(true);
+      });
+    } else {
+      setLastSyncStatus('guest');
+    }
+  }, [inOnlineGame, state, user, refreshProfile, setCloudStatus]);
 
   const handleRequestRestart = () => {
     if (inOnlineRoom) {
@@ -744,6 +814,12 @@ export default function App() {
           onToggleSound={() => setSoundEnabled((v) => !v)}
           onToggleVoice={() => setVoiceEnabled((v) => !v)}
           onOpenRules={() => setRulesOpen(true)}
+          onOpenCloud={() => setCloudOpen(true)}
+          accountInitial={
+            user
+              ? (profile?.displayName || user.displayName || 'P').slice(0, 1).toUpperCase()
+              : null
+          }
           onRequestRestart={handleRequestRestart}
           lotProgressText={lotProgressText}
           hideHeaderStart={!inOnlineRoom && playFormat === 'online'}
@@ -785,8 +861,26 @@ export default function App() {
                   onlineBusy={mp.busy}
                   onlineError={mp.error}
                   onClearOnlineError={mp.clearError}
-                  onCreateOnlineRoom={mp.createRoom}
-                  onJoinOnlineRoom={mp.joinRoom}
+                  onCreateOnlineRoom={(playerName, settings) => {
+                    if (user && user.emailVerified) {
+                      void user
+                        .getIdToken()
+                        .then((t) => mp.createRoom(playerName, settings, t))
+                        .catch(() => mp.createRoom(playerName, settings, null));
+                    } else {
+                      mp.createRoom(playerName, settings, null);
+                    }
+                  }}
+                  onJoinOnlineRoom={(roomCode, playerName) => {
+                    if (user && user.emailVerified) {
+                      void user
+                        .getIdToken()
+                        .then((t) => mp.joinRoom(roomCode, playerName, t))
+                        .catch(() => mp.joinRoom(roomCode, playerName, null));
+                    } else {
+                      mp.joinRoom(roomCode, playerName, null);
+                    }
+                  }}
                   onStart={handleStartGame}
                 />
               )}
@@ -842,6 +936,9 @@ export default function App() {
                   state={displayState}
                   onlineMode={inOnlineGame}
                   isHost={mp.isHost}
+                  matchReceipt={inOnlineGame ? mp.snapshot?.matchReceipt ?? null : null}
+                  cloudSyncStatus={lastSyncStatus}
+                  onOpenCloud={() => setCloudOpen(true)}
                   onPlayAgain={inOnlineGame ? mp.playAgain : handlePlayAgainSamePlayers}
                   onRematchShuffled={
                     inOnlineGame ? mp.rematchShuffled : handleRematchShuffled
@@ -855,6 +952,7 @@ export default function App() {
       </div>
 
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <CloudModal open={cloudOpen} onClose={() => setCloudOpen(false)} />
 
       {/* Custom Restart / Leave Confirmation Modal */}
       <AnimatePresence>

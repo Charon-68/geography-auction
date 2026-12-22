@@ -19,8 +19,10 @@ import {
   YAxis,
   ZAxis,
 } from 'recharts';
-import { ChevronDown, ChevronUp, RotateCcw, Settings2, Shuffle, Trophy } from 'lucide-react';
+import { ChevronDown, ChevronUp, Cloud, RotateCcw, Settings2, ShieldCheck, Shuffle, Trophy } from 'lucide-react';
 import type { AuctionGameState, CityValuation } from '../types/game';
+import type { SignedMatchReceipt } from '../types/multiplayer';
+import type { CloudSyncStatus } from '../services/cloudSync';
 import { FACTORS } from '../types/game';
 import { computeGameAnalytics } from '../engine/auction';
 import { CountryFlag } from './CountryFlag';
@@ -37,6 +39,9 @@ interface ResultsViewProps {
   onEditSetup: () => void;
   onlineMode?: boolean;
   isHost?: boolean;
+  matchReceipt?: SignedMatchReceipt | null;
+  cloudSyncStatus?: CloudSyncStatus | null;
+  onOpenCloud?: () => void;
 }
 
 type ExplorerTab = 'cities' | 'factors' | 'unsold';
@@ -64,6 +69,9 @@ export function ResultsView({
   onEditSetup,
   onlineMode = false,
   isHost = true,
+  matchReceipt = null,
+  cloudSyncStatus = null,
+  onOpenCloud,
 }: ResultsViewProps) {
   const isDark = useIsDark();
   const isCountries = state.mode === 'countries';
@@ -238,6 +246,46 @@ export function ResultsView({
               ${champion?.unspent} left
             </span>
           </div>
+          {(matchReceipt?.sig || cloudSyncStatus || onOpenCloud) && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+              {onlineMode && cloudSyncStatus === 'synced' && matchReceipt?.sig && (
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#2E5A3E] dark:text-[#52A875]">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span>Verified on leaderboard</span>
+                </span>
+              )}
+              {onlineMode && cloudSyncStatus !== 'synced' && matchReceipt?.sig && (
+                <span className="text-[#66614F] dark:text-[#8A96A3]">
+                  Signed receipt issued · sign in before match end to rank
+                </span>
+              )}
+              {!onlineMode && cloudSyncStatus === 'synced' && (
+                <span className="inline-flex items-center gap-1.5 text-[#1E4D6B] dark:text-[#7AB8DC] font-medium">
+                  <Cloud className="h-3.5 w-3.5" />
+                  <span>Saved to local archive</span>
+                </span>
+              )}
+              {cloudSyncStatus === 'quota' && (
+                <span className="text-[#8B5A2B] dark:text-[#E5B85B] font-medium">
+                  Free daily cloud limit reached · saved locally
+                </span>
+              )}
+              {cloudSyncStatus === 'offline' && (
+                <span className="text-[#66614F] dark:text-[#8A96A3]">
+                  Offline · saved locally
+                </span>
+              )}
+              {onOpenCloud && (
+                <button
+                  type="button"
+                  onClick={onOpenCloud}
+                  className="font-semibold text-[#1E4D6B] dark:text-[#7AB8DC] hover:underline underline-offset-4"
+                >
+                  View Leaderboard
+                </button>
+              )}
+            </div>
+          )}
         </motion.div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">

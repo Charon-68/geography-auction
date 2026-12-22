@@ -35,9 +35,11 @@ import {
   type RoomSettings,
   type RoomSnapshot,
   type ServerMessage,
+  type SignedMatchReceipt,
   type SoundCuePayload,
   type SyncedSoundEvent,
 } from './src/types/multiplayer';
+import { createFirebaseServerRuntime, ReplayDetectedError } from './server/firebaseAdmin';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -57,6 +59,7 @@ interface InternalMember {
   name: string;
   color: string;
   sessionToken: string;
+  firebaseUid: string | null;
   seatIndex: number;
   connected: boolean;
   socket: WebSocket | null;
@@ -75,6 +78,7 @@ interface RoomRecord {
   gameState: AuctionGameState | null;
   autoAwardSync: AutoAwardSyncState | null;
   revealSync: RevealSyncState | null;
+  currentMatchReceipt: SignedMatchReceipt | null;
   soundSeq: number;
   lastSoundEvent: SyncedSoundEvent | null;
   upcomingTeaserNames: string[];
@@ -87,6 +91,171 @@ interface RoomRecord {
 }
 
 const TURN_DURATION_MS = 10_000;
+const RECEIPT_TTL_MS = 15 * 60_000;
+const MAX_ACTIVE_ROOMS = Math.max(20, Math.min(5000, Number(process.env.MAX_ACTIVE_ROOMS || 500)));
+
+const RECEIPT_SECRET = (() => {
+  const configured = (process.env.RECEIPT_SECRET || '').trim();
+  if (configured.length >= 32) return configured;
+  if (isProduction) {
+    console.warn(
+      'SECURITY: RECEIPT_SECRET env var is unset or shorter than 32 chars. Using an ephemeral secret; receipts will invalidate on restart.'
+    );
+  }
+  return crypto.randomBytes(32).toString('hex');
+})();
+
+const firebaseRuntime = createFirebaseServerRuntime();
+
+function isPlainSafeObject(val: unknown): val is Record<string, unknown> {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
+  const keys = Object.getOwnPropertyNames(val);
+  for (const k of keys) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') return false;
+  }
+  return true;
+}
+
+function sortRecord<T extends string | number>(rec: Record<string, T>): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const k of Object.keys(rec).sort()) {
+    out[k] = rec[k];
+  }
+  return out;
+}
+
+function computeReceiptSignature(payload: Omit<SignedMatchReceipt, 'sig'>): string {
+  const canonical = JSON.stringify({
+    v: 2,
+    receiptId: payload.receiptId,
+    nonce: payload.nonce,
+    roomCode: payload.roomCode,
+    mode: payload.mode,
+    championName: payload.championName,
+    championScore: payload.championScore,
+    maxScore: payload.maxScore,
+    playerCount: payload.playerCount,
+    citiesPerPlayer: payload.citiesPerPlayer,
+    mvpName: payload.mvpName,
+    mvpScore: payload.mvpScore,
+    playerScores: sortRecord(payload.playerScores),
+    seatOwners: sortRecord(payload.seatOwners),
+    issuedAt: payload.issuedAt,
+    expiresAt: payload.expiresAt,
+  });
+  return crypto.createHmac('sha256', RECEIPT_SECRET).update(canonical).digest('hex');
+}
+
+function validateReceiptStructure(raw: unknown): SignedMatchReceipt | null {
+  if (!isPlainSafeObject(raw)) return null;
+  if (raw.v !== 2) return null;
+  if (typeof raw.receiptId !== 'string' || !/^rcpt_[a-f0-9]{24}$/.test(raw.receiptId)) return null;
+  if (typeof raw.nonce !== 'string' || !/^[a-f0-9]{32}$/.test(raw.nonce)) return null;
+  if (typeof raw.roomCode !== 'string' || !/^[A-Z0-9]{4}$/.test(raw.roomCode)) return null;
+  if (raw.mode !== 'cities' && raw.mode !== 'countries') return null;
+  if (typeof raw.championName !== 'string' || raw.championName.length < 1 || raw.championName.length > 40) return null;
+  if (typeof raw.citiesPerPlayer !== 'number' || !Number.isInteger(raw.citiesPerPlayer) || raw.citiesPerPlayer < 2 || raw.citiesPerPlayer > 12) return null;
+  if (typeof raw.playerCount !== 'number' || !Number.isInteger(raw.playerCount) || raw.playerCount < 2 || raw.playerCount > 8) return null;
+  if (typeof raw.maxScore !== 'number' || !Number.isInteger(raw.maxScore) || raw.maxScore !== raw.citiesPerPlayer * 500) return null;
+  if (typeof raw.championScore !== 'number' || !Number.isInteger(raw.championScore) || raw.championScore < 0 || raw.championScore > raw.maxScore) return null;
+  if (typeof raw.mvpName !== 'string' || raw.mvpName.length < 1 || raw.mvpName.length > 60) return null;
+  if (typeof raw.mvpScore !== 'number' || !Number.isInteger(raw.mvpScore) || raw.mvpScore < 1 || raw.mvpScore > 500) return null;
+  if (typeof raw.issuedAt !== 'number' || !Number.isInteger(raw.issuedAt) || raw.issuedAt <= 0) return null;
+  if (typeof raw.expiresAt !== 'number' || !Number.isInteger(raw.expiresAt) || raw.expiresAt <= raw.issuedAt) return null;
+  if (raw.expiresAt - raw.issuedAt > 24 * 60 * 60_000) return null;
+  if (typeof raw.sig !== 'string' || !/^[a-f0-9]{64}$/.test(raw.sig)) return null;
+
+  if (!isPlainSafeObject(raw.playerScores)) return null;
+  const scoreKeys = Object.keys(raw.playerScores);
+  if (scoreKeys.length !== raw.playerCount) return null;
+  const playerScores: Record<string, number> = {};
+  for (const k of scoreKeys) {
+    if (!/^p-[a-zA-Z0-9-]{4,32}$/.test(k)) return null;
+    const v = raw.playerScores[k];
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > raw.maxScore) return null;
+    playerScores[k] = v;
+  }
+
+  if (!isPlainSafeObject(raw.seatOwners)) return null;
+  const ownerKeys = Object.keys(raw.seatOwners);
+  if (ownerKeys.length > raw.playerCount) return null;
+  const seatOwners: Record<string, string> = {};
+  for (const k of ownerKeys) {
+    if (!Object.prototype.hasOwnProperty.call(playerScores, k)) return null;
+    const uid = raw.seatOwners[k];
+    if (typeof uid !== 'string' || uid.length < 1 || uid.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(uid)) return null;
+    seatOwners[k] = uid;
+  }
+
+  return {
+    v: 2,
+    receiptId: raw.receiptId,
+    nonce: raw.nonce,
+    roomCode: raw.roomCode,
+    mode: raw.mode,
+    championName: raw.championName,
+    championScore: raw.championScore,
+    maxScore: raw.maxScore,
+    playerCount: raw.playerCount,
+    citiesPerPlayer: raw.citiesPerPlayer,
+    mvpName: raw.mvpName,
+    mvpScore: raw.mvpScore,
+    playerScores,
+    seatOwners,
+    issuedAt: raw.issuedAt,
+    expiresAt: raw.expiresAt,
+    sig: raw.sig,
+  };
+}
+
+function isValidReceiptSignature(receipt: SignedMatchReceipt): boolean {
+  const { sig, ...unsigned } = receipt;
+  const expected = computeReceiptSignature(unsigned);
+  const a = Buffer.from(sig, 'hex');
+  const b = Buffer.from(expected, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function mintMatchReceiptOnce(room: RoomRecord): SignedMatchReceipt | null {
+  const gs = room.gameState;
+  if (!gs || gs.phase !== 'RESULTS') return null;
+  const analytics = computeGameAnalytics(gs.players, gs.citiesPerPlayer, gs.startingBudget);
+  const champ = analytics.standings[0];
+  if (!champ) return null;
+
+  const playerScores: Record<string, number> = {};
+  for (const s of analytics.standings) {
+    playerScores[s.player.id] = s.totalScore;
+  }
+
+  const seatOwners: Record<string, string> = {};
+  for (const m of room.members) {
+    if (m.firebaseUid && Object.prototype.hasOwnProperty.call(playerScores, m.id)) {
+      seatOwners[m.id] = m.firebaseUid;
+    }
+  }
+
+  const issuedAt = Date.now();
+  const unsigned: Omit<SignedMatchReceipt, 'sig'> = {
+    v: 2,
+    receiptId: `rcpt_${crypto.randomBytes(12).toString('hex')}`,
+    nonce: crypto.randomBytes(16).toString('hex'),
+    roomCode: room.code,
+    mode: gs.mode,
+    championName: champ.player.name.slice(0, 40),
+    championScore: champ.totalScore,
+    maxScore: gs.citiesPerPlayer * 500,
+    playerCount: gs.players.length,
+    citiesPerPlayer: gs.citiesPerPlayer,
+    mvpName: (analytics.mvpCity?.city.name ?? 'Unknown').slice(0, 60),
+    mvpScore: Math.max(1, Math.min(500, analytics.mvpCity?.city.total ?? 1)),
+    playerScores,
+    seatOwners,
+    issuedAt,
+    expiresAt: issuedAt + RECEIPT_TTL_MS,
+  };
+  return { ...unsigned, sig: computeReceiptSignature(unsigned) };
+}
 
 interface SocketMeta {
   roomCode: string | null;
@@ -251,6 +420,7 @@ function buildSnapshot(room: RoomRecord): RoomSnapshot {
       isHost: m.id === room.hostId,
       connected: m.connected,
       seatIndex: m.seatIndex,
+      boundUid: Boolean(m.firebaseUid),
     }));
 
   let revealSyncOut: RevealSyncState | null = null;
@@ -293,6 +463,7 @@ function buildSnapshot(room: RoomRecord): RoomSnapshot {
     upcomingTeaserNames: room.upcomingTeaserNames,
     turnDeadlineAt: room.turnDeadlineAt,
     turnDurationMs: TURN_DURATION_MS,
+    matchReceipt: room.gameState?.phase === 'RESULTS' ? room.currentMatchReceipt : null,
     serverTime: Date.now(),
   };
 }
@@ -966,6 +1137,7 @@ function startNewMatchInRoom(room: RoomRecord, shuffleOrder: boolean): void {
   room.status = 'PLAYING';
   room.autoAwardSync = null;
   room.revealSync = null;
+  room.currentMatchReceipt = null;
   refreshTeasers(room);
   broadcastRoom(room, { type: 'reveal' });
   startRevealingPhaseTimer(room);
@@ -1058,8 +1230,12 @@ function detachSocketFromRoom(ws: WebSocket, explicitLeave: boolean): void {
 function createRoomRecord(
   playerName: unknown,
   rawSettings: Partial<RoomSettings> | undefined,
-  socket: WebSocket | null
-): { room: RoomRecord; host: InternalMember } {
+  socket: WebSocket | null,
+  firebaseUid: string | null = null
+): { ok: true; room: RoomRecord; host: InternalMember } | { ok: false; code: string; message: string } {
+  if (rooms.size >= MAX_ACTIVE_ROOMS) {
+    return { ok: false, code: 'SERVER_BUSY', message: 'Server room capacity reached. Please try again shortly.' };
+  }
   const code = generateRoomCode();
   const memberId = `p-${crypto.randomUUID().slice(0, 8)}`;
   const sessionToken = crypto.randomBytes(24).toString('hex');
@@ -1078,6 +1254,7 @@ function createRoomRecord(
     name,
     color: PLAYER_COLORS[0],
     sessionToken,
+    firebaseUid,
     seatIndex: 0,
     connected: true,
     socket,
@@ -1096,6 +1273,7 @@ function createRoomRecord(
     gameState: null,
     autoAwardSync: null,
     revealSync: null,
+    currentMatchReceipt: null,
     soundSeq: 0,
     lastSoundEvent: null,
     upcomingTeaserNames: [],
@@ -1108,13 +1286,14 @@ function createRoomRecord(
   };
 
   rooms.set(code, room);
-  return { room, host };
+  return { ok: true, room, host };
 }
 
 function joinRoomRecord(
   roomCode: unknown,
   playerName: unknown,
-  socket: WebSocket | null
+  socket: WebSocket | null,
+  firebaseUid: string | null = null
 ): { ok: true; room: RoomRecord; member: InternalMember } | { ok: false; code: string; message: string } {
   const code = normalizeRoomCode(roomCode);
   const room = rooms.get(code);
@@ -1125,6 +1304,13 @@ function joinRoomRecord(
   if (room.members.length >= MAX_PLAYERS) {
     return { ok: false, code: 'ROOM_FULL', message: 'This room already has 8 players.' };
   }
+  if (firebaseUid && room.members.some((m) => m.firebaseUid === firebaseUid)) {
+    return {
+      ok: false,
+      code: 'UID_ALREADY_BOUND_IN_ROOM',
+      message: 'This Google account is already seated in this room.',
+    };
+  }
 
   const memberId = `p-${crypto.randomUUID().slice(0, 8)}`;
   const sessionToken = crypto.randomBytes(24).toString('hex');
@@ -1134,6 +1320,7 @@ function joinRoomRecord(
     name: sanitizeName(playerName, `Player ${room.members.length + 1}`),
     color: pickAvailableColor(room.members),
     sessionToken,
+    firebaseUid,
     seatIndex,
     connected: true,
     socket,
@@ -1265,15 +1452,19 @@ function handleMessage(ws: WebSocket, raw: unknown): void {
 
   if (msg.type === 'room:create') {
     detachSocketFromRoom(ws, true);
-    const { room, host } = createRoomRecord(msg.playerName, msg.settings, ws);
-    meta.roomCode = room.code;
-    meta.memberId = host.id;
+    const created = createRoomRecord(msg.playerName, msg.settings, ws, null);
+    if (!created.ok) {
+      emitError(ws, created.code, created.message);
+      return;
+    }
+    meta.roomCode = created.room.code;
+    meta.memberId = created.host.id;
     sendJson(ws, {
       type: 'room:joined',
-      roomCode: room.code,
-      playerId: host.id,
-      sessionToken: host.sessionToken,
-      snapshot: buildSnapshot(room),
+      roomCode: created.room.code,
+      playerId: created.host.id,
+      sessionToken: created.host.sessionToken,
+      snapshot: buildSnapshot(created.room),
     });
     return;
   }
@@ -1440,6 +1631,7 @@ function executeRoomCommand(
       room.gameState = null;
       room.autoAwardSync = null;
       room.revealSync = null;
+      room.currentMatchReceipt = null;
       // Remove players who left permanently during the game
       room.members = room.members.filter((m) => m.connected);
       if (!room.members.some((m) => m.id === room.hostId) && room.members[0]) {
@@ -1672,6 +1864,8 @@ function executeRoomCommand(
         revealedCityIds: allIds,
         activeRevealCityId: null,
       };
+      // Mint v2 HMAC receipt exactly ONCE when transitioning to RESULTS so signatures are immutable.
+      room.currentMatchReceipt = mintMatchReceiptOnce(room);
       broadcastRoom(room, { type: 'victory' });
       return;
     }
@@ -1715,43 +1909,339 @@ async function startServer(): Promise<void> {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '32kb' }));
 
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
   const ipRateBuckets = new Map<string, { windowStart: number; count: number }>();
-  app.use('/api/rooms', (req, res, next) => {
+  const rateLimitMiddleware = (maxPerSec: number): express.RequestHandler => (req, res, next) => {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const key = `${req.baseUrl}:${ip}`;
     const now = Date.now();
-    let bucket = ipRateBuckets.get(ip);
+    let bucket = ipRateBuckets.get(key);
     if (!bucket || now - bucket.windowStart > 1000) {
       bucket = { windowStart: now, count: 0 };
-      ipRateBuckets.set(ip, bucket);
+      ipRateBuckets.set(key, bucket);
     }
     bucket.count += 1;
-    if (bucket.count > 60) {
+    if (bucket.count > maxPerSec) {
       res.status(429).json({ ok: false, code: 'RATE_LIMIT', message: 'Too many requests.' });
       return;
     }
     next();
-  });
+  };
+
+  app.use('/api/rooms', rateLimitMiddleware(60));
+  app.use('/api/receipts', rateLimitMiddleware(20));
+  app.use('/api/matches', rateLimitMiddleware(20));
+  app.use('/api/leaderboard', rateLimitMiddleware(30));
 
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, rooms: rooms.size, uptimeSec: Math.floor(process.uptime()) });
-  });
-
-  app.post('/api/rooms/create', (req, res) => {
-    const body = (req.body ?? {}) as { playerName?: unknown; settings?: Partial<RoomSettings> };
-    const { room, host } = createRoomRecord(body.playerName, body.settings, null);
     res.json({
       ok: true,
-      roomCode: room.code,
-      playerId: host.id,
-      sessionToken: host.sessionToken,
-      snapshot: buildSnapshot(room),
+      rooms: rooms.size,
+      uptimeSec: Math.floor(process.uptime()),
+      persistence: firebaseRuntime.ledger.mode,
     });
   });
 
-  app.post('/api/rooms/join', (req, res) => {
+  // Strict v2 HMAC-SHA256 verification (plus optional ownership & replay status check).
+  app.post('/api/receipts/verify', async (req, res) => {
+    const body = isPlainSafeObject(req.body) ? req.body : {};
+    const receipt = validateReceiptStructure(body.receipt ?? body);
+    if (!receipt) {
+      res.status(400).json({ ok: false, valid: false, message: 'Malformed v2 receipt payload.' });
+      return;
+    }
+
+    const sigValid = isValidReceiptSignature(receipt);
+    const now = Date.now();
+    const notExpired = now <= receipt.expiresAt && receipt.issuedAt <= now + 60_000;
+    let ownershipValid: boolean | undefined;
+    let replayed: boolean | undefined;
+
+    const idTokenHeader = req.headers['x-firebase-id-token'];
+    const idToken = typeof idTokenHeader === 'string' ? idTokenHeader.trim() : getBearerToken(req);
+    const playerId = typeof body.playerId === 'string' ? body.playerId : '';
+    if (idToken && playerId) {
+      const verifiedUser = await firebaseRuntime.verifyFirebaseIdToken(idToken, true);
+      if (verifiedUser) {
+        ownershipValid =
+          Object.prototype.hasOwnProperty.call(receipt.seatOwners, playerId) &&
+          receipt.seatOwners[playerId] === verifiedUser.uid;
+        try {
+          replayed = await firebaseRuntime.ledger.isReplayed(
+            `${receipt.receiptId}:${verifiedUser.uid}`,
+            `${receipt.nonce}:${verifiedUser.uid}`
+          );
+        } catch (err) {
+          console.warn(
+            'Could not check receipt replay status:',
+            err instanceof Error ? err.message : 'unknown error'
+          );
+        }
+      } else {
+        ownershipValid = false;
+      }
+    }
+
+    res.json({
+      ok: true,
+      valid: sigValid && notExpired && ownershipValid !== false,
+      sigValid,
+      notExpired,
+      ...(ownershipValid !== undefined ? { ownershipValid } : {}),
+      ...(replayed !== undefined ? { replayed } : {}),
+    });
+  });
+
+  // Authoritative online match submission: verifies Firebase ID token, HMAC signature,
+  // seat ownership binding, expiration, and replay protection before writing to leaderboard.
+  app.post('/api/matches/submit', async (req, res) => {
+    const idToken = getBearerToken(req);
+    if (!idToken) {
+      res.status(401).json({ ok: false, code: 'AUTH_REQUIRED', message: 'Sign in with Google to submit verified matches.' });
+      return;
+    }
+    const verifiedUser = await firebaseRuntime.verifyFirebaseIdToken(idToken, true);
+    if (!verifiedUser) {
+      res.status(401).json({ ok: false, code: 'INVALID_ID_TOKEN', message: 'Could not verify your Google account token.' });
+      return;
+    }
+
+    const body = isPlainSafeObject(req.body) ? req.body : {};
+    const playerId = typeof body.playerId === 'string' ? body.playerId : '';
+    const receipt = validateReceiptStructure(body.receipt);
+    if (!playerId || !receipt) {
+      res.status(400).json({ ok: false, code: 'MALFORMED_RECEIPT', message: 'Invalid match receipt payload.' });
+      return;
+    }
+
+    if (!isValidReceiptSignature(receipt)) {
+      res.status(400).json({ ok: false, code: 'INVALID_SIGNATURE', message: 'Match receipt signature is invalid.' });
+      return;
+    }
+
+    const now = Date.now();
+    if (now > receipt.expiresAt || receipt.issuedAt > now + 60_000) {
+      res.status(400).json({ ok: false, code: 'RECEIPT_EXPIRED', message: 'Match receipt has expired.' });
+      return;
+    }
+
+    if (
+      !Object.prototype.hasOwnProperty.call(receipt.seatOwners, playerId) ||
+      receipt.seatOwners[playerId] !== verifiedUser.uid
+    ) {
+      res.status(403).json({
+        ok: false,
+        code: 'RECEIPT_OWNERSHIP_MISMATCH',
+        message: 'This receipt seat is not bound to your signed-in Google account.',
+      });
+      return;
+    }
+
+    if (!Object.prototype.hasOwnProperty.call(receipt.playerScores, playerId)) {
+      res.status(400).json({ ok: false, code: 'PLAYER_NOT_IN_RECEIPT', message: 'Seat not found in match receipt.' });
+      return;
+    }
+
+    // Derive all score fields strictly from the server-signed receipt — never trust client scores.
+    const playerScore = receipt.playerScores[playerId];
+    const normalizedPct = Number(((playerScore / receipt.maxScore) * 100).toFixed(1));
+    const won = playerScore === receipt.championScore;
+    const safeDisplayName =
+      typeof body.displayName === 'string' && body.displayName.trim()
+        ? body.displayName.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40)
+        : verifiedUser.displayName;
+    const playedAt = new Date(receipt.issuedAt).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+    });
+
+    try {
+      const result = await firebaseRuntime.ledger.submitVerifiedMatch({
+        entryId: `${receipt.receiptId}_${playerId}`,
+        receiptKey: `${receipt.receiptId}:${verifiedUser.uid}`,
+        nonceKey: `${receipt.nonce}:${verifiedUser.uid}`,
+        receiptId: receipt.receiptId,
+        nonce: receipt.nonce,
+        ownerUid: verifiedUser.uid,
+        displayName: safeDisplayName || 'Player',
+        mode: receipt.mode,
+        championName: receipt.championName,
+        championScore: receipt.championScore,
+        playerScore,
+        maxScore: receipt.maxScore,
+        normalizedPct,
+        playerCount: receipt.playerCount,
+        citiesPerPlayer: receipt.citiesPerPlayer,
+        mvpName: receipt.mvpName,
+        mvpScore: receipt.mvpScore,
+        won,
+        playedAt,
+        createdAtMs: now,
+      });
+
+      res.json({
+        ok: true,
+        serverVerified: true,
+        persistence: firebaseRuntime.ledger.mode,
+        match: result.match,
+        leaderboardEntry: result.leaderboardEntry,
+      });
+    } catch (err) {
+      if (err instanceof ReplayDetectedError) {
+        res.status(409).json({
+          ok: false,
+          code: 'RECEIPT_REPLAYED',
+          message: err.message,
+        });
+        return;
+      }
+      console.error(
+        'Verified match persistence failed:',
+        err instanceof Error ? err.message : 'unknown error'
+      );
+      res.status(503).json({
+        ok: false,
+        code: 'PERSISTENCE_UNAVAILABLE',
+        message: 'Could not persist verified match right now. Please try again shortly.',
+      });
+    }
+  });
+
+  app.get('/api/leaderboard', async (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=15');
+    const mode = req.query.mode === 'cities' || req.query.mode === 'countries' ? req.query.mode : 'all';
+    const rawLimit = Number(req.query.limit ?? 20);
+    const maxItems = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, Math.round(rawLimit))) : 20;
+    try {
+      const items = await firebaseRuntime.ledger.getLeaderboard(mode, maxItems);
+      res.json({ ok: true, persistence: firebaseRuntime.ledger.mode, items });
+    } catch (err) {
+      console.error(
+        'Leaderboard read failed:',
+        err instanceof Error ? err.message : 'unknown error'
+      );
+      res.status(503).json({
+        ok: false,
+        code: 'PERSISTENCE_UNAVAILABLE',
+        message: 'Could not load leaderboard right now.',
+      });
+    }
+  });
+
+  app.get('/api/matches/mine', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const idToken = getBearerToken(req);
+    if (!idToken) {
+      res.status(401).json({ ok: false, code: 'AUTH_REQUIRED', message: 'Sign in required.' });
+      return;
+    }
+    const verifiedUser = await firebaseRuntime.verifyFirebaseIdToken(idToken, true);
+    if (!verifiedUser) {
+      res.status(401).json({ ok: false, code: 'INVALID_ID_TOKEN', message: 'Could not verify token.' });
+      return;
+    }
+    const rawLimit = Number(req.query.limit ?? 20);
+    const maxItems = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, Math.round(rawLimit))) : 20;
+    try {
+      const items = await firebaseRuntime.ledger.getMyVerifiedMatches(verifiedUser.uid, maxItems);
+      res.json({ ok: true, persistence: firebaseRuntime.ledger.mode, items });
+    } catch (err) {
+      console.error(
+        'Verified matches read failed:',
+        err instanceof Error ? err.message : 'unknown error'
+      );
+      res.status(503).json({
+        ok: false,
+        code: 'PERSISTENCE_UNAVAILABLE',
+        message: 'Could not load verified matches right now.',
+      });
+    }
+  });
+
+  // Binds an authenticated Firebase UID to an active room seat strictly prior to RESULTS.
+  app.post('/api/rooms/bind-auth', async (req, res) => {
+    const body = isPlainSafeObject(req.body) ? req.body : {};
+    const memberAuth = authenticateHttpMember(req, body.roomCode, body.playerId);
+    if (!memberAuth.ok) {
+      res.status(memberAuth.status).json({ ok: false, code: memberAuth.code, message: memberAuth.message });
+      return;
+    }
+    const idTokenHeader = req.headers['x-firebase-id-token'];
+    const idToken = typeof idTokenHeader === 'string' ? idTokenHeader.trim() : '';
+    if (!idToken) {
+      res.status(401).json({ ok: false, code: 'AUTH_REQUIRED', message: 'Missing Firebase ID token.' });
+      return;
+    }
+    const verifiedUser = await firebaseRuntime.verifyFirebaseIdToken(idToken, true);
+    if (!verifiedUser) {
+      res.status(401).json({ ok: false, code: 'INVALID_ID_TOKEN', message: 'Could not verify Google account.' });
+      return;
+    }
+
+    const { room, member } = memberAuth;
+    if (room.gameState?.phase === 'RESULTS') {
+      res.status(409).json({
+        ok: false,
+        code: 'MATCH_ALREADY_FINISHED',
+        message: 'Cannot bind account after match results are finalized.',
+      });
+      return;
+    }
+    if (member.firebaseUid && member.firebaseUid !== verifiedUser.uid) {
+      res.status(409).json({
+        ok: false,
+        code: 'SEAT_ALREADY_BOUND',
+        message: 'This seat is already bound to a different Google account.',
+      });
+      return;
+    }
+    if (room.members.some((m) => m.id !== member.id && m.firebaseUid === verifiedUser.uid)) {
+      res.status(409).json({
+        ok: false,
+        code: 'UID_ALREADY_BOUND_IN_ROOM',
+        message: 'This Google account is already bound to another seat in this room.',
+      });
+      return;
+    }
+
+    const changed = member.firebaseUid !== verifiedUser.uid;
+    member.firebaseUid = verifiedUser.uid;
+    if (changed) broadcastRoom(room);
+    res.json({ ok: true, bound: true, snapshot: buildSnapshot(room) });
+  });
+
+  app.post('/api/rooms/create', async (req, res) => {
+    const body = (req.body ?? {}) as { playerName?: unknown; settings?: Partial<RoomSettings> };
+    const idTokenHeader = req.headers['x-firebase-id-token'];
+    const idToken = typeof idTokenHeader === 'string' ? idTokenHeader.trim() : '';
+    const verifiedUser = idToken ? await firebaseRuntime.verifyFirebaseIdToken(idToken, true) : null;
+    const created = createRoomRecord(body.playerName, body.settings, null, verifiedUser?.uid ?? null);
+    if (!created.ok) {
+      res.status(503).json({ ok: false, code: created.code, message: created.message });
+      return;
+    }
+    res.json({
+      ok: true,
+      roomCode: created.room.code,
+      playerId: created.host.id,
+      sessionToken: created.host.sessionToken,
+      snapshot: buildSnapshot(created.room),
+    });
+  });
+
+  app.post('/api/rooms/join', async (req, res) => {
     const body = (req.body ?? {}) as { roomCode?: unknown; playerName?: unknown };
-    const joined = joinRoomRecord(body.roomCode, body.playerName, null);
+    const idTokenHeader = req.headers['x-firebase-id-token'];
+    const idToken = typeof idTokenHeader === 'string' ? idTokenHeader.trim() : '';
+    const verifiedUser = idToken ? await firebaseRuntime.verifyFirebaseIdToken(idToken, true) : null;
+    const joined = joinRoomRecord(body.roomCode, body.playerName, null, verifiedUser?.uid ?? null);
     if (!joined.ok) {
       res.status(joined.code === 'ROOM_NOT_FOUND' ? 404 : 409).json({
         ok: false,

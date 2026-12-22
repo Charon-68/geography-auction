@@ -405,15 +405,17 @@ export function useMultiplayerRoom() {
   );
 
   const createRoom = useCallback(
-    (playerName: string, settings?: Partial<RoomSettings>) => {
+    (playerName: string, settings?: Partial<RoomSettings>, firebaseIdToken?: string | null) => {
       setError(null);
       setBusy(true);
       setConnectionState('connecting');
       void (async () => {
         try {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (firebaseIdToken) headers['X-Firebase-Id-Token'] = firebaseIdToken;
           const res = await fetch('/api/rooms/create', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify({ playerName, settings }),
           });
           const data = (await res.json().catch(() => ({}))) as {
@@ -455,15 +457,17 @@ export function useMultiplayerRoom() {
   );
 
   const joinRoom = useCallback(
-    (roomCode: string, playerName: string) => {
+    (roomCode: string, playerName: string, firebaseIdToken?: string | null) => {
       setError(null);
       setBusy(true);
       setConnectionState('connecting');
       void (async () => {
         try {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (firebaseIdToken) headers['X-Firebase-Id-Token'] = firebaseIdToken;
           const res = await fetch('/api/rooms/join', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify({ roomCode, playerName }),
           });
           const data = (await res.json().catch(() => ({}))) as {
@@ -523,6 +527,37 @@ export function useMultiplayerRoom() {
     }
   }, [clearRoomLocal]);
 
+  const bindFirebaseIdentity = useCallback(
+    async (firebaseIdToken: string): Promise<boolean> => {
+      const session = sessionRef.current;
+      if (!session || !firebaseIdToken) return false;
+      try {
+        const res = await fetch('/api/rooms/bind-auth', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.sessionToken}`,
+            'X-Firebase-Id-Token': firebaseIdToken,
+          },
+          body: JSON.stringify({
+            roomCode: session.roomCode,
+            playerId: session.playerId,
+          }),
+        });
+        if (!res.ok) return false;
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          snapshot?: RoomSnapshot;
+        };
+        if (data.snapshot) applySnapshot(data.snapshot, true);
+        return Boolean(data.ok);
+      } catch {
+        return false;
+      }
+    },
+    [applySnapshot]
+  );
+
   const isHost = Boolean(snapshot && playerId && snapshot.hostId === playerId);
   const myMember = snapshot?.members.find((m) => m.id === playerId) ?? null;
 
@@ -537,6 +572,7 @@ export function useMultiplayerRoom() {
     clearError: () => setError(null),
     createRoom,
     joinRoom,
+    bindFirebaseIdentity,
     leaveRoom,
     kickMember: (targetPlayerId: string) => void sendAction({ type: 'room:kick', targetPlayerId }),
     updateSettings: (settings: Partial<RoomSettings>) =>

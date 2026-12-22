@@ -1,0 +1,38 @@
+# Meridian Security Specification (Zero-Cost Firebase Spark + Authoritative Render Backend)
+
+## 1. Trust Boundary Architecture
+1. **Authoritative Render Backend (`server.ts` + `server/firebaseAdmin.ts`)**:
+   - Owns live multiplayer state, seat assignments, scores, timers, receipt minting, receipt verification, atomic replay protection, and the durable global online leaderboard (`GET /api/leaderboard`, `GET /api/matches/mine`, `POST /api/matches/submit`).
+   - Initializes `firebase-admin` from `FIREBASE_SERVICE_ACCOUNT_JSON` (or `GOOGLE_APPLICATION_CREDENTIALS`) against the standard `(default)` Cloud Firestore database on the user's **free Spark plan** (zero billing required). Falls back cleanly to bounded in-memory mode only when Admin credentials are unset (e.g., local dev).
+   - Verifies Firebase Auth Google ID tokens via `getAuth().verifyIdToken()` when `firebase-admin` is active (with native Node.js `crypto` RS256 verification against Google's rotating x509 public certificates as fallback when running without Admin credentials), enforcing `email_verified === true`, `aud`, `iss`, `exp`, `iat`, `auth_time`, and valid `sub` UID.
+   - Binds authenticated Firebase UIDs to room seats (`seatOwners`) **prior to `RESULTS`** via `Authorization: Bearer <roomSessionToken>` + `X-Firebase-Id-Token: <idToken>` (or optional `X-Firebase-Id-Token` on `create`/`join`). One UID may bind at most one seat per room (`409 UID_ALREADY_BOUND_IN_ROOM`), and a bound seat cannot be reassigned (`409 SEAT_ALREADY_BOUND`).
+   - Mints **one immutable v2 HMAC-SHA256 receipt** per finished match (`room.currentMatchReceipt`) with CSPRNG `receiptId`, 128-bit `nonce`, `seatOwners`, `playerScores`, `issuedAt`, and 15-minute `expiresAt`.
+   - Persists verified match submissions using a single **atomic Firestore transaction** (`db.runTransaction`) that reads `/usedReceipts/{receiptKey}`, `/usedNonces/{nonceKey}`, and `/verifiedMatches/{entryId}` before atomically creating all four documents (`/usedReceipts`, `/usedNonces`, `/verifiedMatches`, `/leaderboard`). Replays fail atomically with `409 RECEIPT_REPLAYED`. Persistence outages return `503 PERSISTENCE_UNAVAILABLE` rather than falsely claiming success.
+   - Caches public leaderboard reads per mode for 60 seconds in server memory (invalidated on every verified write) to minimize Spark daily Firestore reads.
+2. **Firebase Firestore Spark Free Plan (`firestore.rules` + `firestore.indexes.json`)**:
+   - **`/leaderboard/{entryId}`**: **Write-locked (`create, update, delete: if false`)** — clients can never fabricate, inflate, or tamper with global leaderboard entries. Written exclusively by `firebase-admin`.
+   - **`/verifiedMatches/{matchId}`**: **Write-locked (`create, update, delete: if false`)** — clients can never forge verified online match records. Owner-scoped reads only.
+   - **`/usedReceipts/{receiptKey}` & `/usedNonces/{nonceKey}`**: **Completely closed (`read, write: if false`)** — Admin SDK only for permanent replay protection.
+   - **`/matches/{matchId}`**: Strictly owner-scoped **personal local Pass & Play archive only** (`source == 'local'`, `verified == false`, `receiptSig == ''`, `receiptId == ''`, `dayKey == ''`, `won == (playerScore == championScore)`).
+   - **`/users/{userId}`**: Strictly owner-only (`list: if false`), zero PII, **zero-initialized on create**, bounded `+1` increment updates, **non-deletable** (`delete: if false`) to prevent stat-reset abuse.
+   - **`/dailyEntries/{entryId}`**: Strictly keyed `{dayKey}_{uid}`, locked to current UTC date (2-hour midnight rollover grace), `verified == false`, immutable (`update, delete: if false`).
+
+## 2. Adversarial Scenarios Blocked
+1. Direct client write to `/leaderboard/*` with fake `100.0%` score -> `PERMISSION_DENIED`.
+2. Direct client write to `/verifiedMatches/*` -> `PERMISSION_DENIED`.
+3. Direct client read or write to `/usedReceipts/*` or `/usedNonces/*` -> `PERMISSION_DENIED`.
+4. Direct client write to `/matches/*` with `source: 'online'`, `verified: true`, or fake 64-hex `receiptSig` -> `PERMISSION_DENIED`.
+5. Pre-seeded `/users/{uid}` create with `bestScore: 6000` or `streakBest: 36500` -> `PERMISSION_DENIED`.
+6. Profile delete-and-recreate reset attack -> `PERMISSION_DENIED`.
+7. Daily challenge backdating or future-date claiming -> `PERMISSION_DENIED`.
+8. Submitting another player's match receipt / claiming Seat A's winning score as Seat B -> `403 RECEIPT_OWNERSHIP_MISMATCH`.
+9. Submitting the same online match receipt or nonce twice (including concurrent double-submit) -> `409 RECEIPT_REPLAYED` via atomic Firestore transaction.
+10. Submitting an expired receipt (`now > expiresAt`) -> `400 RECEIPT_EXPIRED`.
+11. Binding one Firebase UID to multiple seats in the same room -> `409 UID_ALREADY_BOUND_IN_ROOM`.
+12. Submitting forged/modified scores or forged HMAC signatures to `/api/matches/submit` or `/api/receipts/verify` -> `400 INVALID_SIGNATURE` / `valid: false`.
+13. Displaying a green "Verified" badge in UI based solely on a non-empty `receiptSig` string -> Fixed (`serverVerified === true` required from authoritative Render backend).
+
+## 3. Zero-Cost Infrastructure Constraints
+- **Standard Firebase Spark plan**: 1 GiB storage, 50k reads/day, 20k writes/day, 20k deletes/day, 10 GiB/month egress — zero billing method, hard stop at free limits.
+- **No paid services**: Zero Cloud Functions, zero Blaze-only TTL/PITR features, zero persistent Render disks (`LEDGER_FILE_PATH` removed).
+- **Secrets hygiene**: `.gitignore` blocks `*serviceAccount*.json`, `*service-account*.json`, `firebase-sa*.json`, and `*-firebase-adminsdk-*.json`.

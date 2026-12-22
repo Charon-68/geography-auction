@@ -1,0 +1,382 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private player profile and aggregate personal local-match statistics (strictly owner-only, zero PII exposed publicly, initialized at zero).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Publicly shown player handle (never email).",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "gamesPlayed": {
+          "type": "integer",
+          "description": "Total completed personal local matches recorded."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total personal local matches won by this user."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Highest single-match personal local score achieved."
+        },
+        "totalScore": {
+          "type": "integer",
+          "description": "Cumulative score across recorded personal local matches."
+        },
+        "streakCurrent": {
+          "type": "integer",
+          "description": "Current daily challenge streak in days."
+        },
+        "streakBest": {
+          "type": "integer",
+          "description": "Longest daily challenge streak in days."
+        },
+        "lastPlayedDay": {
+          "type": "string",
+          "description": "UTC YYYY-MM-DD key of the most recent daily entry.",
+          "maxLength": 10,
+          "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "gamesPlayed",
+        "wins",
+        "bestScore",
+        "totalScore",
+        "streakCurrent",
+        "streakBest",
+        "lastPlayedDay",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Compact immutable personal archive of local Pass & Play matches only. Clients are strictly forbidden from storing online/verified flags or receipt signatures here.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the recording player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["cities", "countries"],
+          "description": "Deck mode played."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["local"],
+          "description": "Match origin — client writes restricted strictly to local Pass & Play."
+        },
+        "verified": {
+          "type": "boolean",
+          "description": "Always false for client-submitted personal archive entries."
+        },
+        "championName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Winning player or team name."
+        },
+        "championScore": {
+          "type": "integer",
+          "description": "Winning total score."
+        },
+        "playerScore": {
+          "type": "integer",
+          "description": "Recorded player's final score."
+        },
+        "maxScore": {
+          "type": "integer",
+          "description": "Maximum possible match score (citiesPerPlayer * 500)."
+        },
+        "playerCount": {
+          "type": "integer",
+          "description": "Number of participants (2 to 8)."
+        },
+        "citiesPerPlayer": {
+          "type": "integer",
+          "description": "Lots per player (2 to 12)."
+        },
+        "mvpName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Highest-scoring lot name."
+        },
+        "mvpScore": {
+          "type": "integer",
+          "description": "Score of the MVP lot (1 to 500)."
+        },
+        "won": {
+          "type": "boolean",
+          "description": "Must match playerScore == championScore."
+        },
+        "dayKey": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$",
+          "description": "Empty string for local archive."
+        },
+        "receiptSig": {
+          "type": "string",
+          "maxLength": 0,
+          "description": "Always empty string — client may never submit signatures."
+        },
+        "receiptId": {
+          "type": "string",
+          "maxLength": 0,
+          "description": "Always empty string — client may never claim receipt IDs."
+        },
+        "playedAt": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Short human-readable date label."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when saved."
+        }
+      },
+      "required": [
+        "ownerId",
+        "mode",
+        "source",
+        "verified",
+        "championName",
+        "championScore",
+        "playerScore",
+        "maxScore",
+        "playerCount",
+        "citiesPerPlayer",
+        "mvpName",
+        "mvpScore",
+        "won",
+        "dayKey",
+        "receiptSig",
+        "receiptId",
+        "playedAt",
+        "createdAt"
+      ]
+    },
+    "VerifiedMatchRecord": {
+      "title": "VerifiedMatchRecord",
+      "description": "Server-authoritative verified online match records written atomically by firebase-admin. Clients cannot create, update, or delete.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mode": { "type": "string", "enum": ["cities", "countries"] },
+        "championName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "championScore": { "type": "integer" },
+        "playerScore": { "type": "integer" },
+        "maxScore": { "type": "integer" },
+        "normalizedPct": { "type": "number" },
+        "playerCount": { "type": "integer" },
+        "citiesPerPlayer": { "type": "integer" },
+        "mvpName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "mvpScore": { "type": "integer" },
+        "won": { "type": "boolean" },
+        "receiptId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "serverVerified": { "type": "boolean" },
+        "playedAt": { "type": "string", "maxLength": 32 },
+        "createdAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "mode",
+        "championName",
+        "championScore",
+        "playerScore",
+        "maxScore",
+        "normalizedPct",
+        "playerCount",
+        "citiesPerPlayer",
+        "mvpName",
+        "mvpScore",
+        "won",
+        "receiptId",
+        "serverVerified",
+        "playedAt",
+        "createdAtMs",
+        "createdAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public-safe server-authoritative leaderboard entries written atomically by firebase-admin. Strictly read-only from clients (create/update/delete denied).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "mode": { "type": "string", "enum": ["cities", "countries"] },
+        "source": { "type": "string", "enum": ["online"] },
+        "score": { "type": "integer" },
+        "maxScore": { "type": "integer" },
+        "normalizedPct": { "type": "number" },
+        "playerCount": { "type": "integer" },
+        "mvpName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "mvpScore": { "type": "integer" },
+        "receiptId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "serverVerified": { "type": "boolean" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "mode",
+        "source",
+        "score",
+        "maxScore",
+        "normalizedPct",
+        "playerCount",
+        "mvpName",
+        "mvpScore",
+        "receiptId",
+        "serverVerified",
+        "visibility",
+        "createdAtMs",
+        "createdAt"
+      ]
+    },
+    "UsedReceipt": {
+      "title": "UsedReceipt",
+      "description": "Server-only replay-protection lock keyed by {receiptId}_{ownerUid}. All client reads and writes denied.",
+      "type": "object",
+      "properties": {
+        "receiptId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["receiptId", "ownerId", "createdAt"]
+    },
+    "UsedNonce": {
+      "title": "UsedNonce",
+      "description": "Server-only replay-protection lock keyed by {nonce}_{ownerUid}. All client reads and writes denied.",
+      "type": "object",
+      "properties": {
+        "nonce": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nonce", "ownerId", "createdAt"]
+    },
+    "DailyAttempt": {
+      "title": "DailyAttempt",
+      "description": "Immutable one-per-user-per-day deterministic daily challenge result keyed by {dayKey}_{uid}, constrained to current UTC date and explicitly marked unverified.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "dayKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["cities", "countries"]
+        },
+        "score": {
+          "type": "integer"
+        },
+        "rank": {
+          "type": "integer"
+        },
+        "verified": {
+          "type": "boolean",
+          "description": "Always false for client-submitted Spark-tier attempts."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "dayKey",
+        "mode",
+        "score",
+        "rank",
+        "verified",
+        "visibility",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and personal local stats (zero-initialized, non-deletable)."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Owner-scoped immutable personal archive for local Pass & Play matches only (verified=false, empty receipt fields)."
+    },
+    "/verifiedMatches/{matchId}": {
+      "schema": { "$ref": "#/entities/VerifiedMatchRecord" },
+      "description": "Server-authoritative verified online matches (client write completely denied)."
+    },
+    "/leaderboard/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public server-authoritative leaderboard (client create/update/delete completely denied)."
+    },
+    "/dailyEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/DailyAttempt" },
+      "description": "One-per-user-per-day unverified daily attempts keyed as {dayKey}_{uid}, locked to current UTC date."
+    },
+    "/usedReceipts/{receiptKey}": {
+      "schema": { "$ref": "#/entities/UsedReceipt" },
+      "description": "Server-only replay-protection documents written atomically by firebase-admin (all client access denied)."
+    },
+    "/usedNonces/{nonceKey}": {
+      "schema": { "$ref": "#/entities/UsedNonce" },
+      "description": "Server-only nonce replay-protection documents written atomically by firebase-admin (all client access denied)."
+    }
+  }
+}
