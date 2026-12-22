@@ -168,7 +168,7 @@ export function MappleView({ onPhase, homeSignal, onOpenCloud, onClearError, ren
         actions={
           <>
             {!isDaily && (
-              <AtlasButton variant="forest" disabled={isStarting} onClick={() => void start(run.board)}>Play again</AtlasButton>
+              <AtlasButton variant="forest" disabled={isStarting} onClick={() => void start(run.board)} aria-keyshortcuts="N">Play again</AtlasButton>
             )}
             {practiseButton(quiz, run.answers)}
             <AtlasButton variant="paper" onClick={goHome}>All games</AtlasButton>
@@ -268,7 +268,7 @@ function StartPanel({ board, title, dailyRun, isStarting, onStart }: StartPanelP
           You got {scoreQuiz(quizForBoard(dailyRun.board, '')!, dailyRun.answers)} of {DAILY_QUESTIONS}. New questions in {hoursUntilNextDaily()}.
         </p>
       )}
-      <AtlasButton variant="forest" size="lg" className="mt-5 w-full text-base" disabled={isStarting} onClick={() => onStart(board)}>
+      <AtlasButton variant="forest" size="lg" className="mt-5 w-full text-base" disabled={isStarting} aria-keyshortcuts="Enter" onClick={() => onStart(board)}>
         <span>{isStarting ? 'Starting…' : dailyRun ? (dailyRun.timeMs === null ? 'Continue the daily' : 'See your result') : isDaily ? 'Play the daily' : 'Start'}</span>
         <ArrowRight className="h-4 w-4" />
       </AtlasButton>

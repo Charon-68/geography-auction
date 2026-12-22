@@ -1,5 +1,6 @@
 import { Flag, Keyboard, LayoutGrid, MapPin, MousePointerClick } from 'lucide-react';
 import { MODE_LABELS, QUIZ_MODES, QUIZ_REGIONS, REGION_LABELS, regionCodes, type QuizMode, type QuizPick, type QuizRegion } from '../../engine/mapple';
+import { moveChoice } from '../../utils/shortcuts';
 import { audio } from '../../utils/sound';
 import { AtlasSegmented } from '../AtlasControls';
 import { BODY } from '../DailyView';
@@ -23,7 +24,7 @@ interface QuizPickerProps {
 export function QuizPicker({ value, onChange, narrow = false }: QuizPickerProps) {
   return (
     <div>
-      <div role="radiogroup" aria-label="Game" className={`grid grid-cols-1 gap-2.5 ${narrow ? '' : 'sm:grid-cols-2'}`}>
+      <div role="radiogroup" aria-label="Game" onKeyDown={moveChoice} className={`grid grid-cols-1 gap-2.5 ${narrow ? '' : 'sm:grid-cols-2'}`}>
         {QUIZ_MODES.filter((mode) => onChange || mode === value.mode).map((mode) => {
           const { icon: Icon, hint } = MODES[mode];
           const active = mode === value.mode;
@@ -33,6 +34,7 @@ export function QuizPicker({ value, onChange, narrow = false }: QuizPickerProps)
               type="button"
               role="radio"
               aria-checked={active}
+              tabIndex={active ? 0 : -1}
               disabled={!onChange}
               onClick={() => {
                 if (active) return;

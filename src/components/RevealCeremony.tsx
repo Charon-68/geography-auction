@@ -420,28 +420,6 @@ export function RevealCeremony({
     }
   };
 
-  // Keyboard flow: Space / Enter smoothly reveals next pick or opens final standings
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!canControlReveal) return;
-      if (e.key === ' ' || e.key === 'Enter') {
-        e.preventDefault();
-        if (allRevealed && !activeRevealId) {
-          onFinishToResults();
-        } else if (nextToReveal) {
-          if (onlineMode) {
-            onSyncStep?.();
-          } else {
-            revealItem(nextToReveal, autoPlayRef.current);
-          }
-        }
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allRevealed, activeRevealId, nextToReveal?.cityId, revealSequence, canControlReveal, onlineMode]);
-
   const maxLiveScore = Math.max(...fixedPlayerData.map((r) => r.revealedScore), 1);
   // Single source of truth: flag tile, world map, portfolio highlight, and button always match displayItem
   const displayItem = activeRevealItem ?? nextToReveal ?? lastRevealedItem;
@@ -535,6 +513,7 @@ export function RevealCeremony({
                 variant="paper"
                 size="md"
                 onClick={onlineMode ? () => onSyncToggleAuto?.() : toggleAutoPlay}
+                aria-keyshortcuts="A"
               >
                 {autoPlay ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                 <span>{autoPlay ? 'Pause' : 'Auto'}</span>
@@ -548,6 +527,7 @@ export function RevealCeremony({
                 <AtlasButton
                   variant={primaryVariant}
                   size="md"
+                  aria-keyshortcuts="Space Enter"
                   onClick={() => {
                     if (onlineMode) {
                       onSyncStep?.();
@@ -574,7 +554,7 @@ export function RevealCeremony({
               </AtlasButton>
             </>
           ) : (
-            <AtlasButton variant={primaryVariant} size="lg" onClick={onFinishToResults}>
+            <AtlasButton variant={primaryVariant} size="lg" onClick={onFinishToResults} aria-keyshortcuts="Space Enter">
               <span>View Full Standings</span>
               <ArrowRight className="h-4 w-4" />
             </AtlasButton>

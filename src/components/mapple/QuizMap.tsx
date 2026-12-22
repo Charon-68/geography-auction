@@ -8,6 +8,7 @@ import type { GeometryCollection, Topology } from 'topojson-specification';
 import worldData from 'world-atlas/countries-50m.json';
 import { resolveFeatureIso2 } from '../../data/isoNumeric';
 import { countryName, REGION_LABELS, regionCodes, type QuizRegion } from '../../engine/mapple';
+import { openDialog, shortcutOf } from '../../utils/shortcuts';
 
 export type Mark = 'right' | 'missed' | 'target';
 
@@ -21,6 +22,8 @@ const MAX_ZOOM = 24;
 /** Countries that cover less than this many square pixels get a dot. */
 const DOT_BELOW_PX = 28;
 const TAP_REACH_PX = 16;
+/** The keyboard pointer stays this far inside the map. */
+const EDGE_PX = 24;
 /** How many other countries stay in view when the map moves to one. */
 const NEIGHBOURS = 5;
 
@@ -263,6 +266,7 @@ export function QuizMap({ region, marks, callouts = [], focus, onPick, className
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as Element).closest('button')) return;
+    setPointer(null);
     if (pointers.current.size === 0) moved.current = false;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -299,6 +303,36 @@ export function QuizMap({ region, marks, callouts = [], focus, onPick, className
       setNamed(nameOf(code));
     }
   };
+
+  /** Where the arrow keys have put the pointer, for finding countries without a mouse. */
+  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!onPick || !size) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (openDialog()) return;
+      const key = shortcutOf(e, document.activeElement);
+      const from = pointer ?? { x: size.w / 2, y: size.h / 2 };
+      const step = e.repeat ? 16 : 8;
+      const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+      const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+      if (dx || dy) {
+        const to = { x: Math.max(EDGE_PX, Math.min(size.w - EDGE_PX, from.x + dx)), y: Math.max(EDGE_PX, Math.min(size.h - EDGE_PX, from.y + dy)) };
+        // At the edge the map moves instead.
+        const { k, x, y } = viewRef.current;
+        moveTo({ k, x: x - (from.x + dx - to.x), y: y - (from.y + dy - to.y) }, false);
+        setPointer(to);
+      } else if ((key === 'Enter' || key === 'Space') && pointer) {
+        const rect = boxRef.current!.getBoundingClientRect();
+        const code = codeAt(rect.left + pointer.x, rect.top + pointer.y);
+        if (code) onPick(code);
+      } else {
+        return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const labels = [...callouts, ...(named && !callouts.some((c) => c.code === named) ? [{ code: named, mark: marks[named] }] : [])];
   const target = Object.keys(marks).find((code) => marks[code] === 'target');
@@ -385,14 +419,20 @@ export function QuizMap({ region, marks, callouts = [], focus, onPick, className
         );
       })}
 
+      {pointer && onPick && (
+        <div aria-hidden="true" className="pointer-events-none absolute z-10 h-9 w-9 -translate-x-1/2 -translate-y-1/2 rounded-full border-[2.5px] border-[#1F2922] bg-white/15 shadow-[0_0_0_2px_#FAF4E6] dark:border-[#E5B85B] dark:shadow-[0_0_0_2px_#0E141B]" style={{ left: pointer.x, top: pointer.y }}>
+          <span className="absolute top-1/2 left-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#B84A35] dark:bg-[#E5B85B]" />
+        </div>
+      )}
+
       <div className="absolute right-2 bottom-2 z-10 flex flex-col rounded-lg border-[1.5px] border-[#1F2922] bg-[#FAF4E6]/95 p-0.5 dark:border-[#39485A] dark:bg-[#161F29]/95">
-        <button type="button" aria-label="Zoom in" disabled={view.k >= MAX_ZOOM} onClick={() => size && zoomAt(1.8, size.w / 2, size.h / 2, true)} className={zoomButton}>
+        <button type="button" aria-label="Zoom in" aria-keyshortcuts="+" disabled={view.k >= MAX_ZOOM} onClick={() => size && zoomAt(1.8, pointer?.x ?? size.w / 2, pointer?.y ?? size.h / 2, true)} className={zoomButton}>
           <Plus className="h-4 w-4" strokeWidth={2.4} />
         </button>
-        <button type="button" aria-label="Zoom out" disabled={view.k <= 1} onClick={() => size && zoomAt(1 / 1.8, size.w / 2, size.h / 2, true)} className={zoomButton}>
+        <button type="button" aria-label="Zoom out" aria-keyshortcuts="-" disabled={view.k <= 1} onClick={() => size && zoomAt(1 / 1.8, pointer?.x ?? size.w / 2, pointer?.y ?? size.h / 2, true)} className={zoomButton}>
           <Minus className="h-4 w-4" strokeWidth={2.4} />
         </button>
-        <button type="button" aria-label="Show the whole map" disabled={view.k <= 1} onClick={() => moveTo(HOME, true)} className={zoomButton}>
+        <button type="button" aria-label="Show the whole map" aria-keyshortcuts="0" disabled={view.k <= 1} onClick={() => moveTo(HOME, true)} className={zoomButton}>
           <RotateCcw className="h-4 w-4" strokeWidth={2.2} />
         </button>
       </div>
