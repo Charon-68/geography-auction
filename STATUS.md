@@ -9,9 +9,9 @@ Updated 2026-12-22.
 - Gameplay plan phase 1: private bid limits ("Bid for me up to", "Pass this lot"), stamps, QR invite, share result, cash per open slot, steadier fair value, one-line score insight
 
 ## Before production is fully live
-- [ ] Fix the `VITE_FIREBASE_*` variables on Render, then clear the build cache and deploy. The build after the 2026-12-22 merge still has none, so Google sign-in is off.
-- [ ] Add `meridian-auction.onrender.com` to Firebase Authentication → Settings → Authorized domains
-- [ ] Deploy `firestore.rules` and `firestore.indexes.json`. `/api/leaderboard` returned 503 on 2026-12-22, most likely from missing indexes.
+- [x] `VITE_FIREBASE_*` variables are in the live build; Google sign-in is offered (checked 2026-12-22)
+- [x] Google provider enabled and `meridian-auction.onrender.com` authorized
+- [x] `firestore.rules` and `firestore.indexes.json` deployed to `meridian-production-12b4a` on 2026-12-22. New indexes take minutes to build; `/api/leaderboard` returns 503 until they are ready.
 - [ ] Set Render → Settings → Auto-Deploy to "After CI Checks Pass" (`render.yaml` only applies if the service is managed by a Blueprint)
 - [ ] On production: Google sign-in, a two-account match, leaderboard after a restart, match history
 

@@ -38,9 +38,9 @@ Measured on this repo's data and engine with throwaway simulations. Bidders were
 ---
 
 ## Phase 0: production works (owner, about 10 minutes)
-- [ ] Render → Environment: the six `VITE_FIREBASE_*` names must match `.env.example` exactly. The live bundle is byte-for-byte the one built without them, so sign-in is off. Then Manual Deploy → Clear build cache & deploy.
-- [ ] Firebase → Authentication → Settings → Authorized domains: add `meridian-auction.onrender.com`.
-- [ ] Run `firebase login`, then give Claude the project ID and approval to deploy rules and indexes. `/api/leaderboard` returns 503 until then (likely cause: missing indexes).
+- [x] Render → Environment: the six `VITE_FIREBASE_*` names must match `.env.example` exactly. The live bundle is byte-for-byte the one built without them, so sign-in is off. Then Manual Deploy → Clear build cache & deploy.
+- [x] Firebase → Authentication → Settings → Authorized domains: add `meridian-auction.onrender.com`.
+- [x] Run `firebase login`, then give Claude the project ID and approval to deploy rules and indexes. `/api/leaderboard` returns 503 until then (likely cause: missing indexes).
 - [ ] Done when: two Google accounts finish a match and it appears on the leaderboard after a restart.
 
 ## Phase 1: faster, livelier matches
