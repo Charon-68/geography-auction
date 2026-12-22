@@ -20,7 +20,10 @@ interface BidLimitProps {
   sealed?: boolean;
 }
 
-/** "Bid for me up to $X", usable while waiting. The server does the bidding. */
+/**
+ * "Bid for me up to $X"; the server does the bidding. On a normal lot it stays folded away, so Bid and Pass are the
+ * only choices in view. On a sealed lot it is the player's only move.
+ */
 export function BidLimit({ limit, minBid, balance, onSetLimit, sealed = false }: BidLimitProps) {
   const [draft, setDraft] = useState('');
 
@@ -28,16 +31,16 @@ export function BidLimit({ limit, minBid, balance, onSetLimit, sealed = false }:
     return (
       <div onKeyDown={keepActivationKeys} className="mt-4 flex items-center justify-between gap-3 pt-4 atlas-rule-t">
         <p role="status" className="text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-          {limit === 0 ? 'Passing this lot' : sealed ? `Your envelope: $${limit}` : `Bidding for you up to $${limit}`}
+          {!sealed ? `Auto-bidding up to $${limit}` : limit === 0 ? 'Passing this lot' : `Your envelope: $${limit}`}
         </p>
         <AtlasButton variant="ghost" size="sm" onClick={() => onSetLimit(null)}>
-          {sealed ? 'Change' : 'Cancel'}
+          {sealed ? 'Change' : 'Stop'}
         </AtlasButton>
       </div>
     );
   }
 
-  return (
+  const form = (
     <form
       onKeyDown={keepActivationKeys}
       onSubmit={(e) => {
@@ -45,7 +48,7 @@ export function BidLimit({ limit, minBid, balance, onSetLimit, sealed = false }:
         onSetLimit(Number(draft));
         setDraft('');
       }}
-      className="mt-4 pt-4 atlas-rule-t"
+      className={sealed ? 'mt-4 pt-4 atlas-rule-t' : 'pt-3'}
     >
       <label htmlFor="bid-limit" className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
         {sealed ? 'Your secret maximum' : 'Bid for me up to'}
@@ -69,11 +72,20 @@ export function BidLimit({ limit, minBid, balance, onSetLimit, sealed = false }:
         <AtlasButton type="submit" variant="paper" size="sm">
           {sealed ? 'Seal it' : 'Set limit'}
         </AtlasButton>
-        <AtlasButton variant="ghost" size="sm" onClick={() => onSetLimit(0)}>
-          Pass this lot
-        </AtlasButton>
+        {sealed && (
+          <AtlasButton variant="ghost" size="sm" onClick={() => onSetLimit(0)}>
+            Pass
+          </AtlasButton>
+        )}
       </div>
     </form>
+  );
+  if (sealed) return form;
+  return (
+    <details onKeyDown={keepActivationKeys} className="mt-3 pt-3 atlas-rule-t">
+      <summary className="cursor-pointer text-xs font-semibold text-[#434B3E] dark:text-[#B8B09E]">Auto-bid for me</summary>
+      {form}
+    </details>
   );
 }
 

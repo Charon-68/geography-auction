@@ -332,17 +332,18 @@
     border-color 140ms ease;
 }
 
-.atlas-btn:hover:not(:disabled) {
+.atlas-btn:hover:not(:disabled, [aria-disabled='true']) {
   transform: translate(-1px, -1px);
   box-shadow: 3px 4px 0 var(--atlas-btn-shadow);
 }
 
-.atlas-btn:active:not(:disabled) {
+.atlas-btn:active:not(:disabled, [aria-disabled='true']) {
   transform: translate(2px, 3px);
   box-shadow: 0 0 0 var(--atlas-btn-shadow);
 }
 
-.atlas-btn:disabled {
+.atlas-btn:disabled,
+.atlas-btn[aria-disabled='true'] {
   opacity: 0.45;
   box-shadow: none;
   cursor: not-allowed;

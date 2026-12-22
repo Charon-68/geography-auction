@@ -101,8 +101,8 @@ export function AuctionStage({
   onStamp,
   onRevealAutoPickSlot,
 }: AuctionStageProps) {
-  const isMyTurn = !onlineMode || (Boolean(myPlayerId) && state.activePlayerId === myPlayerId);
-  const canSkipBanner = !onlineMode || isHost;
+  const isMyTurn =
+    !onlineMode || (state.phase === 'BIDDING' && Boolean(myPlayerId) && state.activePlayerId === myPlayerId);
   const canControlAutoAward =
     !onlineMode ||
     isHost ||
@@ -128,6 +128,9 @@ export function AuctionStage({
   const activePlayer: Player | undefined = state.players.find((p) => p.id === state.activePlayerId);
   const highestBidder: Player | undefined = state.players.find((p) => p.id === state.highestBidderId);
   const openingPlayer: Player | undefined = state.players.find((p) => p.id === state.openingPlayerId);
+  const me = onlineMode ? state.players.find((p) => p.id === myPlayerId) : undefined;
+  // Online the desk always shows this player's own money and buttons, whoever is bidding.
+  const deskPlayer = me ?? activePlayer;
 
   const clearAutoTimers = () => {
     autoRunTokenRef.current += 1;
@@ -464,7 +467,7 @@ export function AuctionStage({
         target?.isContentEditable;
 
       if (state.phase === 'SOLD_BANNER' || state.phase === 'UNSOLD_BANNER') {
-        if (canSkipBanner && (e.key === 'Enter' || e.key === ' ')) {
+        if (!onlineMode && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
           onNextLot();
         }
@@ -544,22 +547,21 @@ export function AuctionStage({
     onConfirmAutoAward,
     onlineMode,
     isMyTurn,
-    canSkipBanner,
     canControlAutoAward,
   ]);
 
   const parsedBid = Number(bidInput);
-  const canAffordMin = activePlayer ? activePlayer.balance >= minRequired : false;
+  const canAffordMin = deskPlayer ? deskPlayer.balance >= minRequired : false;
   const bidValidation =
-    activePlayer && bidInput.trim() !== ''
-      ? validateBidAmount(activePlayer, parsedBid, state.currentBid)
+    deskPlayer && bidInput.trim() !== ''
+      ? validateBidAmount(deskPlayer, parsedBid, state.currentBid)
       : { valid: false, reason: 'Enter a bid amount' };
 
-  const remainingSlotsAfterThis = activePlayer
-    ? Math.max(0, state.citiesPerPlayer - activePlayer.cities.length - 1)
+  const remainingSlotsAfterThis = deskPlayer
+    ? Math.max(0, state.citiesPerPlayer - deskPlayer.cities.length - 1)
     : 0;
   const balanceAfterProposed =
-    activePlayer && Number.isFinite(parsedBid) ? activePlayer.balance - parsedBid : 0;
+    deskPlayer && Number.isFinite(parsedBid) ? deskPlayer.balance - parsedBid : 0;
   const isRiskyAllIn =
     bidValidation.valid &&
     remainingSlotsAfterThis > 0 &&
@@ -577,8 +579,8 @@ export function AuctionStage({
 
   const handleSubmitBid = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activePlayer) return;
-    const check = validateBidAmount(activePlayer, parsedBid, state.currentBid);
+    if (!deskPlayer || !isMyTurn) return;
+    const check = validateBidAmount(deskPlayer, parsedBid, state.currentBid);
     if (!check.valid) {
       setInputError(check.reason ?? 'Invalid bid');
       return;
@@ -590,8 +592,23 @@ export function AuctionStage({
 
   const allCompleted = state.players.every((p) => p.cities.length >= state.citiesPerPlayer);
   const passedSet = new Set(state.passedPlayerIds);
-  const me = onlineMode ? state.players.find((p) => p.id === myPlayerId) : undefined;
-  const activeCashPerSlot = activePlayer ? cashPerSlot(activePlayer, state.citiesPerPlayer) : null;
+  const deskCashPerSlot = deskPlayer ? cashPerSlot(deskPlayer, state.citiesPerPlayer) : null;
+  const lastEntry = state.bidHistory.at(-1);
+  const lastEntryText = lastEntry && `${lastEntry.playerName}: ${lastEntry.type === 'bid' ? `$${lastEntry.amount}` : 'pass'}`;
+  // Why the buttons are inactive: a greyed-out control needs its reason on screen.
+  const waitReason = !me
+    ? ''
+    : me.cities.length >= state.citiesPerPlayer
+      ? 'Your collection is complete.'
+      : state.highestBidderId === me.id
+        ? `You lead with $${state.currentBid}.`
+        : me.balance < minRequired
+          ? state.currentBid > 0 ? `You cannot top $${state.currentBid}.` : 'You are out of cash.'
+          : passedSet.has(me.id)
+            ? 'You passed this lot.'
+            : activePlayer === me
+              ? 'You open this lot.'
+              : `Waiting for ${activePlayer?.name ?? 'the next lot'}.`;
 
   const focalLot =
     state.phase === 'SOLD_BANNER' && state.lastSold
@@ -664,7 +681,7 @@ export function AuctionStage({
 
   // Dynamic bidder-tinted background style using semantic plate token for both light and dark modes
   const bidderPanelStyle =
-    state.phase === 'BIDDING' && activePlayer
+    state.phase === 'BIDDING' && activePlayer && isMyTurn
       ? {
           backgroundColor: `color-mix(in srgb, ${activePlayer.color} ${
             isBiddingWar ? 20 : 15
@@ -968,12 +985,12 @@ export function AuctionStage({
             className="lg:col-span-5 atlas-plate rounded-xl p-5 sm:p-7 flex flex-col justify-between transition-colors duration-300"
             style={bidderPanelStyle}
           >
-            {state.phase === 'REVEALING' ? (
+            {state.phase === 'REVEALING' && (!onlineMode || state.isSealedLot) ? (
               <div className="flex h-full min-h-[280px] flex-col items-center justify-center text-center">
                 <p className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
                   {state.isSealedLot ? 'Sealed lot' : openingPlayer?.name}
                 </p>
-                {(!onlineMode || isHost || (!state.isSealedLot && openingPlayer?.id === myPlayerId)) && (
+                {!onlineMode && (
                   <AtlasButton variant="paper" size="sm" onClick={onRevealComplete} className="mt-5">
                     Open Bidding
                   </AtlasButton>
@@ -1024,7 +1041,7 @@ export function AuctionStage({
                   <span className="text-xs font-medium text-[#434B3E] dark:text-[#B8B09E]">
                     {allCompleted ? 'Opening reveal…' : 'Next lot coming up…'}
                   </span>
-                  {canSkipBanner && (
+                  {!onlineMode && (
                     <AtlasButton
                       variant="paper"
                       size="sm"
@@ -1061,7 +1078,7 @@ export function AuctionStage({
                 </p>
                 <div className="mt-5">{lotMap}</div>
               </div>
-            ) : activePlayer ? (
+            ) : activePlayer && deskPlayer ? (
               <>
               <form onSubmit={handleSubmitBid} className="flex flex-1 flex-col justify-between">
                 <div>
@@ -1074,7 +1091,7 @@ export function AuctionStage({
                             className="text-xs font-bold"
                             style={{ color: isBiddingWar ? '#D96953' : activePlayer.color }}
                           >
-                            On the clock
+                            {isMyTurn ? 'On the clock' : 'Now bidding'}
                           </span>
                           {isBiddingWar && (
                             <>
@@ -1098,17 +1115,18 @@ export function AuctionStage({
                             aria-hidden="true"
                           />
                           <h3 className="font-display-soft text-2xl sm:text-3xl font-bold text-[#1F2922] dark:text-[#EAE3D2] truncate">
-                            {activePlayer.name}
+                            {onlineMode && isMyTurn ? 'Your turn' : activePlayer.name}
                           </h3>
                         </motion.div>
                       </div>
                       <div className="text-right shrink-0">
+                        {me && <div className="text-xs font-semibold text-[#434B3E] dark:text-[#B8B09E]">Your cash</div>}
                         <div className="font-mono-tabular text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-                          <RollingCurrency value={activePlayer.balance} />
+                          <RollingCurrency value={deskPlayer.balance} />
                         </div>
                         <div className="text-[11px] font-mono-tabular font-semibold text-[#434B3E] dark:text-[#B8B09E]">
-                          {activePlayer.cities.length}/{state.citiesPerPlayer}
-                          {activeCashPerSlot !== null && <div>${activeCashPerSlot}/slot</div>}
+                          {deskPlayer.cities.length}/{state.citiesPerPlayer}
+                          {deskCashPerSlot !== null && <div>${deskCashPerSlot}/slot</div>}
                         </div>
                       </div>
                     </div>
@@ -1120,7 +1138,7 @@ export function AuctionStage({
                   <div className="mt-5">
                     <div className="grid grid-cols-4 gap-2">
                       {quickAmounts.map((amt) => {
-                        const disabled = !isMyTurn || amt > activePlayer.balance;
+                        const disabled = !isMyTurn || amt > deskPlayer.balance;
                         const selected = parsedBid === amt;
                         return (
                           <button
@@ -1128,8 +1146,8 @@ export function AuctionStage({
                             type="button"
                             disabled={disabled}
                             onClick={() => {
-                              if (!isMyTurn || amt > activePlayer.balance) return;
-                              const check = validateBidAmount(activePlayer, amt, state.currentBid);
+                              if (!isMyTurn || amt > deskPlayer.balance) return;
+                              const check = validateBidAmount(deskPlayer, amt, state.currentBid);
                               if (!check.valid) {
                                 setInputError(check.reason ?? 'Invalid bid');
                                 return;
@@ -1177,12 +1195,12 @@ export function AuctionStage({
                           type="button"
                           onClick={() => {
                             audio.playClick();
-                            setBidInput(String(activePlayer.balance));
+                            setBidInput(String(deskPlayer.balance));
                             setInputError(null);
                           }}
                           className="font-mono-tabular text-[11px] font-bold text-[#1F2922] dark:text-[#E5B85B] underline underline-offset-2 hover:text-[#B84A35] dark:hover:text-[#F0CF7F] transition-colors"
                         >
-                          All-in ${activePlayer.balance}
+                          All-in ${deskPlayer.balance}
                         </button>
                       )}
                     </div>
@@ -1195,7 +1213,7 @@ export function AuctionStage({
                         id="custom-bid"
                         type="number"
                         min={minRequired}
-                        max={activePlayer.balance}
+                        max={deskPlayer.balance}
                         step={10}
                         disabled={!canAffordMin || !isMyTurn}
                         value={bidInput}
@@ -1225,15 +1243,17 @@ export function AuctionStage({
                   </div>
                 </div>
 
-                {/* Action Controls (gated strictly to active player in Online mode; Undo disabled online) */}
-                {isMyTurn ? (
+                {/* Always in place. Online they stay inactive, with the reason below, until it is this player's turn. */}
                   <div className="mt-5 space-y-2.5">
                     <div className="grid grid-cols-12 gap-2.5">
                       <AtlasButton
                         type="submit"
                         variant={primaryVariant}
                         size="lg"
-                        disabled={!canAffordMin || !bidValidation.valid}
+                        silent={!isMyTurn}
+                        disabled={isMyTurn && (!canAffordMin || !bidValidation.valid)}
+                        aria-disabled={!isMyTurn}
+                        aria-describedby="desk-status"
                         className="col-span-8 w-full text-base"
                       >
                         <BrassGavelIcon size={17} />
@@ -1247,7 +1267,10 @@ export function AuctionStage({
                         type="button"
                         variant="terracotta"
                         size="lg"
-                        onClick={onPass}
+                        silent={!isMyTurn}
+                        onClick={isMyTurn ? onPass : undefined}
+                        aria-disabled={!isMyTurn}
+                        aria-describedby="desk-status"
                         className="col-span-4 w-full px-3"
                       >
                         Pass
@@ -1255,14 +1278,13 @@ export function AuctionStage({
                     </div>
 
                     <div className="flex items-center justify-between pt-1 text-xs text-[#434B3E] dark:text-[#B8B09E]">
+                      {onlineMode && (
+                        <span id="desk-status" role="status" className="shrink-0 pr-3 text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
+                          {isMyTurn ? 'Bid or pass.' : waitReason}
+                        </span>
+                      )}
                       <span className="truncate pr-2 font-mono-tabular text-[11px] text-[#66614F] dark:text-[#8A96A3]">
-                        {state.bidHistory.length > 0
-                          ? `${state.bidHistory[state.bidHistory.length - 1].playerName}: ${
-                              state.bidHistory[state.bidHistory.length - 1].type === 'bid'
-                                ? `$${state.bidHistory[state.bidHistory.length - 1].amount}`
-                                : 'pass'
-                            }`
-                          : 'B Bid · P Pass · 1–4 Instant Bid'}
+                        {lastEntryText ?? 'B Bid · P Pass · 1–4 Instant Bid'}
                       </span>
                       {!onlineMode && (
                         <button
@@ -1280,26 +1302,6 @@ export function AuctionStage({
                       )}
                     </div>
                   </div>
-                ) : (
-                  <div className="mt-5 rounded-xl border border-[#1F2922]/15 dark:border-white/10 bg-[#FCF8EE]/80 dark:bg-[#121A22]/85 px-4 py-3.5 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-[#1F2922] dark:text-[#EAE3D2] truncate">
-                        Waiting for {activePlayer.name}…
-                      </div>
-                      {state.bidHistory.length > 0 && (
-                        <div className="mt-0.5 font-mono-tabular text-[11px] text-[#66614F] dark:text-[#8A96A3] truncate">
-                          Last: {state.bidHistory[state.bidHistory.length - 1].playerName}{' '}
-                          {state.bidHistory[state.bidHistory.length - 1].type === 'bid'
-                            ? `$${state.bidHistory[state.bidHistory.length - 1].amount}`
-                            : 'pass'}
-                        </div>
-                      )}
-                    </div>
-                    <span className="font-mono-tabular text-sm font-bold text-[#434B3E] dark:text-[#E5B85B] shrink-0">
-                      {timerSeconds}s
-                    </span>
-                  </div>
-                )}
               </form>
               {limitDesk}
               </>
