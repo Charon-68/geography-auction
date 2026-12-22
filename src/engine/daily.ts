@@ -48,17 +48,21 @@ const GRACE_MS = 10 * 60_000;
 export type BotPersona = 'shark' | 'bargain' | 'wildcard';
 
 /** `nerve` scales what a bot pays; `blur` is how far it can misjudge a score. Tuned by simulation (tests/daily.test.ts). */
-const BOTS: Record<BotPersona, { name: string; nerve: number; blur: number }> = {
-  shark: { name: 'Shark', nerve: 1.25, blur: 280 },
-  bargain: { name: 'Bargain Hunter', nerve: 1, blur: 240 },
-  wildcard: { name: 'Wildcard', nerve: 1.1, blur: 320 },
+const BOTS: Record<BotPersona, { name: string; style: string; nerve: number; blur: number }> = {
+  shark: { name: 'Max', style: 'Bids high', nerve: 1.25, blur: 280 },
+  bargain: { name: 'Mia', style: 'Waits for bargains', nerve: 1, blur: 240 },
+  wildcard: { name: 'Sam', style: 'Hard to read', nerve: 1.1, blur: 320 },
 };
 const PERSONAS = Object.keys(BOTS) as BotPersona[];
+/** The three bots in seat order, after the player. */
+export const DAILY_RIVALS = PERSONAS.map((p) => ({ name: BOTS[p].name, style: BOTS[p].style }));
 
 export interface DailyLot {
   city: City;
   winnerId: string;
   price: number;
+  /** What everyone still playing offered, in seat order. Empty once the last player fills up for free. */
+  bids: { playerId: string; limit: number }[];
 }
 
 export interface DailyState {
@@ -129,26 +133,34 @@ export function playDaily(seed: string, mode: GameMode, limits: number[]): Daily
   for (const [i, city] of deck.entries()) {
     const open = players.filter((p) => p.cities.length < DAILY_PICKS);
     let sale: { winnerId: string; price: number };
+    let bids: DailyLot['bids'] = [];
     if (open.length === 1) {
       sale = { winnerId: open[0].id, price: 0 }; // as in every mode, the last player fills up for free
     } else {
       if (open[0] === me && used >= limits.length) return { players, lots, current: city };
-      sale = resolveSealedLot(
-        open.map((p) => {
-          const persona = PERSONAS[players.indexOf(p) - 1];
-          const want = persona
-            ? botLimit(persona, city, p.balance, DAILY_PICKS - p.cities.length, createSeededRng(`${seed}:${i}:${persona}`))
-            : limits[used++];
-          return { playerId: p.id, limit: Math.min(want, maxLimit(p)) };
-        })
-      )!; // two players are open, so at least one is a bot, and bots always offer $10
+      bids = open.map((p) => {
+        const persona = PERSONAS[players.indexOf(p) - 1];
+        const want = persona
+          ? botLimit(persona, city, p.balance, DAILY_PICKS - p.cities.length, createSeededRng(`${seed}:${i}:${persona}`))
+          : limits[used++];
+        return { playerId: p.id, limit: Math.min(want, maxLimit(p)) };
+      });
+      sale = resolveSealedLot(bids)!; // two players are open, so at least one is a bot, and bots always offer $10
     }
     const winner = players.find((p) => p.id === sale.winnerId)!;
     winner.balance -= sale.price;
     winner.cities.push({ city, price: sale.price, lotNumber: i + 1, isFreeAutoAward: sale.price === 0, bidCount: 1 });
-    lots.push({ city, ...sale });
+    lots.push({ city, ...sale, bids });
   }
   return { players, lots, current: null };
+}
+
+/** The table as it stood once lot `n` (from 1) was sold; the replay may already have run past it. */
+export function playersAfterLot(state: DailyState, n: number): Player[] {
+  return state.players.map((p) => {
+    const cities = p.cities.filter((c) => c.lotNumber <= n);
+    return { ...p, cities, balance: DAILY_BUDGET - cities.reduce((sum, c) => sum + c.price, 0) };
+  });
 }
 
 /** Final places, best first. Equal scores share a rank. */

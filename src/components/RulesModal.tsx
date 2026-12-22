@@ -45,7 +45,7 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
                 size="sm"
                 onClick={onClose}
                 aria-label="Close rules"
-                className="h-9 w-9 px-0 shrink-0"
+                className="h-9 w-9 px-0! shrink-0"
               >
                 <X className="h-4 w-4" />
               </AtlasButton>

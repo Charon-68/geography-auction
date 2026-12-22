@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  createSeededRng, dailyMode, dailySeed, dailyStandings, getUtcDayKey, isLimitList, isOpenDay, maxLimit, playDaily, resolveSealedLot,
-  DAILY_PICKS, type DailyState,
+  createSeededRng, dailyMode, dailySeed, dailyStandings, getUtcDayKey, isLimitList, isOpenDay, maxLimit, playDaily, playersAfterLot, resolveSealedLot,
+  DAILY_PICKS, DAILY_RIVALS, type DailyState,
 } from '../src/engine/daily';
 import { formatPoints } from '../src/engine/auction';
 import { buildDailyShareText } from '../src/utils/share';
@@ -44,6 +44,19 @@ test('the same day and limits always replay to the same match', () => {
   assert.deepEqual(playDaily(seed, mode, limits), state);
   assert.notDeepEqual(playDaily(dailySeed(day(5)), mode, []).current, playDaily(seed, mode, []).current);
   assert.notEqual(dailyMode(day(3)), dailyMode(day(4)));
+});
+
+test('every sale records what each player offered, and the table can be shown as it stood then', () => {
+  const { state } = playThrough(day(2), averageBidder(day(2)));
+  for (const [i, lot] of state.lots.entries()) {
+    if (lot.price === 0) assert.deepEqual(lot.bids, []);
+    else assert.deepEqual(resolveSealedLot(lot.bids), { winnerId: lot.winnerId, price: lot.price });
+    const table = playersAfterLot(state, i + 1);
+    assert.equal(table.reduce((n, p) => n + p.cities.length, 0), i + 1);
+    assert.equal(table.reduce((n, p) => n + p.balance, 0), 4000 - state.lots.slice(0, i + 1).reduce((n, l) => n + l.price, 0));
+  }
+  assert.deepEqual(playersAfterLot(state, state.lots.length), state.players);
+  assert.deepEqual(state.players.slice(1).map((p) => p.name), DAILY_RIVALS.map((r) => r.name));
 });
 
 test('every match fills all portfolios and nobody overspends, whatever the player does', () => {

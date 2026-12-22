@@ -15,6 +15,7 @@ import {
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
 import { DailyPanel, type DailyPlay } from './DailyView';
+import { HowToPlay } from './HowToPlay';
 import { OnlineEntryCard } from './OnlineLobby';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { audio } from '../utils/sound';
@@ -199,6 +200,8 @@ export function SetupView({
                   className="[&>button]:px-2 sm:[&>button]:px-3.5"
                 />
               </div>
+
+              {!isDaily && <HowToPlay guide="auction" className="mb-5 self-start" />}
 
               {isDaily ? (
                 <DailyPanel onPlay={onPlayDaily} />
