@@ -25,7 +25,7 @@ Updated 2026-12-22.
 - Changing city or country scores, or the bots, changes the Daily being played that day. Results already saved stay as they are.
 - The live Daily streak is remembered per browser: on a new device it appears after that day's match is saved.
 - Rooms live in one server's memory: a deploy or restart ends live games. Render Free sleeps when idle, so the first visit can take up to a minute.
-- The client bundle is 2 MB (611 kB gzipped).
+- The first download is 1.6 MB (490 kB gzipped). The results screen and its charts (137 kB gzipped) follow in the background.
 - GitHub may not offer branch protection for a private repository on a free plan, so "no direct pushes to `main`" is a convention.
 
 - Pass & Play matches saved to an account do not say which commission was played: `firestore.rules` would have to allow the field first.
@@ -39,4 +39,4 @@ See [the gameplay plan](docs/plans/2026-12-22-gameplay-plan.md). In order:
 
 Next: play real matches with and without the phase 4 options before adding anything else.
 
-Maintenance: load charts only on the results screen; Express 5 and lucide-react 1.x.
+Maintenance done on 2026-12-22: charts split from the first download, Express 5, lucide-react 1.x.

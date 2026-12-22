@@ -90,6 +90,13 @@ test('serves the app but not the server bundle', async () => {
     const body = await (await fetch(BASE + path)).text();
     assert.ok(!body.includes('createHmac'), `${path} exposes the server bundle`);
   }
+  const deep = await fetch(`${BASE}/any/deep/link`);
+  assert.equal(deep.status, 200);
+  assert.match(await deep.text(), /<div id="root">/);
+  for (const path of ['/api/rooms/join', '/api/daily/submit']) {
+    const res = await fetch(BASE + path, { method: 'POST' });
+    assert.ok(res.status >= 400 && res.status < 500, `${path} without a body: ${res.status}`);
+  }
 });
 
 /** Two signed-in players bid through a whole match. */

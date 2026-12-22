@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { TopBar } from './components/TopBar';
 import { SetupView } from './components/SetupView';
@@ -6,7 +6,6 @@ import { DailyView, type DailyPlay } from './components/DailyView';
 import { OnlineLobbyView } from './components/OnlineLobby';
 import { AuctionStage } from './components/AuctionStage';
 import { RevealCeremony } from './components/RevealCeremony';
-import { ResultsView } from './components/ResultsView';
 import { RulesModal } from './components/RulesModal';
 import { CloudModal } from './components/CloudModal';
 import { LogoSplash } from './components/MeridianLogo';
@@ -41,6 +40,10 @@ import {
   type CloudSyncStatus,
 } from './services/cloudSync';
 
+// The charts are a quarter of the bundle, and only the results need them.
+const loadResults = () => import('./components/ResultsView');
+const ResultsView = lazy(() => loadResults().then((m) => ({ default: m.ResultsView })));
+
 const INITIAL_NAMES = ['Aarav', 'Maya', 'Julian', 'Sora'];
 
 function readRoomCodeFromUrl(): string {
@@ -56,6 +59,10 @@ function readRoomCodeFromUrl(): string {
 export default function App() {
   const initialUrlRoom = useMemo(() => readRoomCodeFromUrl(), []);
   const [showSplash, setShowSplash] = useState(true);
+  // Fetched after the first screen, not at the end of a match: a deploy in between deletes the old file.
+  useEffect(() => {
+    void loadResults().catch(() => {}); // tried again when the results open
+  }, []);
   const [playFormat, setPlayFormat] = useState<PlayFormat>(
     initialUrlRoom ? 'online' : 'local'
   );
@@ -968,19 +975,27 @@ export default function App() {
               )}
 
               {displayState.phase === 'RESULTS' && (
-                <ResultsView
-                  state={displayState}
-                  onlineMode={inOnlineGame}
-                  isHost={mp.isHost}
-                  matchReceipt={inOnlineGame ? mp.snapshot?.matchReceipt ?? null : null}
-                  cloudSyncStatus={lastSyncStatus}
-                  onOpenCloud={() => setCloudOpen(true)}
-                  onPlayAgain={inOnlineGame ? mp.playAgain : handlePlayAgainSamePlayers}
-                  onRematchShuffled={
-                    inOnlineGame ? mp.rematchShuffled : handleRematchShuffled
+                <Suspense
+                  fallback={
+                    <p role="status" className="py-24 text-center text-sm text-[#434B3E] dark:text-[#B8B09E]">
+                      Loading results…
+                    </p>
                   }
-                  onEditSetup={inOnlineGame ? mp.backToLobby : handleConfirmRestart}
-                />
+                >
+                  <ResultsView
+                    state={displayState}
+                    onlineMode={inOnlineGame}
+                    isHost={mp.isHost}
+                    matchReceipt={inOnlineGame ? mp.snapshot?.matchReceipt ?? null : null}
+                    cloudSyncStatus={lastSyncStatus}
+                    onOpenCloud={() => setCloudOpen(true)}
+                    onPlayAgain={inOnlineGame ? mp.playAgain : handlePlayAgainSamePlayers}
+                    onRematchShuffled={
+                      inOnlineGame ? mp.rematchShuffled : handleRematchShuffled
+                    }
+                    onEditSetup={inOnlineGame ? mp.backToLobby : handleConfirmRestart}
+                  />
+                </Suspense>
               )}
             </>
           )}
