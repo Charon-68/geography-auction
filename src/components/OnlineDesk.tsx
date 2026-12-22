@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { Player } from '../types/game';
+import type { FieldNote } from '../engine/hidden';
+import { FACTORS, type Player } from '../types/game';
 import { STAMPS, type StampEvent, type StampKind } from '../types/multiplayer';
 import { AtlasButton } from './AtlasControls';
 
@@ -14,20 +15,22 @@ interface BidLimitProps {
   minBid: number;
   balance: number;
   onSetLimit: (limit: number | null) => void;
+  /** On a sealed lot the limit is the player's only move. */
+  sealed?: boolean;
 }
 
 /** "Bid for me up to $X", usable while waiting. The server does the bidding. */
-export function BidLimit({ limit, minBid, balance, onSetLimit }: BidLimitProps) {
+export function BidLimit({ limit, minBid, balance, onSetLimit, sealed = false }: BidLimitProps) {
   const [draft, setDraft] = useState('');
 
   if (limit !== null) {
     return (
       <div onKeyDown={keepActivationKeys} className="mt-4 flex items-center justify-between gap-3 pt-4 atlas-rule-t">
         <p role="status" className="text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-          {limit === 0 ? 'Passing this lot' : `Bidding for you up to $${limit}`}
+          {limit === 0 ? 'Passing this lot' : sealed ? `Your envelope: $${limit}` : `Bidding for you up to $${limit}`}
         </p>
         <AtlasButton variant="ghost" size="sm" onClick={() => onSetLimit(null)}>
-          Cancel
+          {sealed ? 'Change' : 'Cancel'}
         </AtlasButton>
       </div>
     );
@@ -44,7 +47,7 @@ export function BidLimit({ limit, minBid, balance, onSetLimit }: BidLimitProps) 
       className="mt-4 pt-4 atlas-rule-t"
     >
       <label htmlFor="bid-limit" className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-        Bid for me up to
+        {sealed ? 'Your secret maximum' : 'Bid for me up to'}
       </label>
       <div className="mt-1.5 flex items-center gap-2">
         <div className="flex h-9 min-w-0 flex-1 items-center rounded-lg border-[1.5px] border-[#1F2922]/55 dark:border-[#39485A] bg-[#FCF8EE] dark:bg-[#1C2733] focus-within:ring-2 focus-within:ring-[#1F2922]/30 dark:focus-within:ring-[#D9A744]/40">
@@ -63,13 +66,27 @@ export function BidLimit({ limit, minBid, balance, onSetLimit }: BidLimitProps) 
           />
         </div>
         <AtlasButton type="submit" variant="paper" size="sm">
-          Set limit
+          {sealed ? 'Seal it' : 'Set limit'}
         </AtlasButton>
         <AtlasButton variant="ghost" size="sm" onClick={() => onSetLimit(0)}>
           Pass this lot
         </AtlasButton>
       </div>
     </form>
+  );
+}
+
+/** One private factor score for the lot on the table. */
+export function FieldNoteCard({ note }: { note: FieldNote }) {
+  const factor = FACTORS.find((f) => f.key === note.factor)!;
+  return (
+    <p className="atlas-plate-soft flex flex-wrap items-baseline justify-between gap-x-4 rounded-lg px-4 py-2.5 text-sm text-[#434B3E] dark:text-[#B8B09E]">
+      <span>
+        <strong className="text-[#1F2922] dark:text-[#EAE3D2]">Your field note.</strong> {factor.label}:{' '}
+        <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">{note.score}/50</strong>
+      </span>
+      <span className="text-xs text-[#66614F] dark:text-[#8A96A3]">Only you see this</span>
+    </p>
   );
 }
 

@@ -24,6 +24,10 @@ import { copyText } from '../utils/share';
 const BUDGET_PRESETS = [500, 1000, 1500, 2000];
 const MIN_PICKS = 2;
 const MAX_PICKS = 12;
+const HIDDEN_OPTIONS = [
+  { key: 'sealedLots', label: 'Sealed lots', hint: 'One lot in six is settled by secret maximums.' },
+  { key: 'fieldNotes', label: 'Field notes', hint: 'Each player privately sees one factor of every lot.' },
+] as const;
 
 interface OnlineEntryCardProps {
   mode: GameMode;
@@ -35,7 +39,7 @@ interface OnlineEntryCardProps {
   busy: boolean;
   error: string | null;
   onClearError: () => void;
-  onCreateRoom: (playerName: string, settings: RoomSettings) => void;
+  onCreateRoom: (playerName: string, settings: Partial<RoomSettings>) => void;
   onJoinRoom: (roomCode: string, playerName: string) => void;
 }
 
@@ -426,6 +430,36 @@ export function OnlineLobbyView({
                 onChange={isHost ? (commission) => onUpdateSettings({ commission }) : undefined}
                 accent={isCountries ? 'ocean' : 'forest'}
               />
+
+              <fieldset>
+                <legend className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-2">Hidden information</legend>
+                <div className="space-y-3">
+                  {HIDDEN_OPTIONS.map(({ key, label, hint }) => {
+                    const locked = key === 'fieldNotes' && settings.commission !== 'classic';
+                    return (
+                      <label
+                        key={key}
+                        className={`flex items-start gap-3 text-sm ${isHost && !locked ? 'cursor-pointer' : ''} ${locked ? 'opacity-60' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={settings[key]}
+                          disabled={!isHost || locked}
+                          onChange={(e) => {
+                            audio.playToggle(e.target.checked);
+                            onUpdateSettings({ [key]: e.target.checked });
+                          }}
+                          className={`mt-0.5 h-5 w-5 shrink-0 ${isCountries ? 'accent-[#1E4D6B]' : 'accent-[#2E5A3E]'} dark:accent-[#D9A744]`}
+                        />
+                        <span className="text-[#434B3E] dark:text-[#B8B09E]">
+                          <strong className="block text-[#1F2922] dark:text-[#EAE3D2]">{label}</strong>
+                          {locked ? 'Classic commission only.' : hint}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
 
               <div>
                 <div className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-2">Buy-in each</div>

@@ -142,10 +142,10 @@ The client sends its limits, not a score. The server replays them.
 - [x] Share text: date, one coloured square per pick, score, place. No lot names.
 - [x] Streaks count Daily only (today Pass & Play advances them). Show a live streak; never announce a broken one, because research links highlighting a break to lower motivation.
 
-## Phase 4: hidden information (decide after real play)
-Start only if people who played phases 1 to 3 want more depth.
-- **Sealed-envelope lots:** about one lot in six, everyone sets a limit at once in 10 seconds. Reuses `resolveSealedLot` and `myLimit`.
-- **Field Notes:** each player privately sees one factor per lot, from Beauty, Safety, Culture, Tourism, Influence and Climate only. Economy, Infrastructure, Quality of life and Technology give too much away. Uses the per-viewer snapshot from 1.1.
+## Phase 4: hidden information
+The plan was to wait for playtests; the owner asked for it on 2026-12-22. Both are online options, off by default.
+- [x] **Sealed-envelope lots:** one lot at a random place in every six, everyone sets a limit at once in 10 seconds. Reuses `resolveSealedLot` and `myLimit`.
+- [x] **Field Notes:** each player privately sees one factor per lot, from Beauty, Safety, Culture, Tourism, Influence and Climate only. Economy, Infrastructure, Quality of life and Technology give too much away. Uses the per-viewer snapshot from 1.1. Classic only: where Beauty, Tourism or Safety counts in a commission, it explains 82 to 91% of the score, as much as Economy does in Classic.
 
 ## Review focus
 - Reconnecting mid-lot with an active limit: the limit is still shown and can be cancelled (1.1).

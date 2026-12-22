@@ -39,7 +39,7 @@ interface SetupViewProps {
   onlineBusy: boolean;
   onlineError: string | null;
   onClearOnlineError: () => void;
-  onCreateOnlineRoom: (playerName: string, settings: RoomSettings) => void;
+  onCreateOnlineRoom: (playerName: string, settings: Partial<RoomSettings>) => void;
   onJoinOnlineRoom: (roomCode: string, playerName: string) => void;
   onStart: (
     names: string[],

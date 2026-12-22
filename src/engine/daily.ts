@@ -97,7 +97,7 @@ export function maxLimit(player: Player): number {
   return player.balance - MIN_BID * (DAILY_PICKS - player.cities.length - 1);
 }
 
-/** Highest limit wins at $10 over the next one, never above its own. Ties go to the earlier seat. */
+/** Highest limit wins at $10 over the next one, never above its own. Ties go to the earlier entry. */
 export function resolveSealedLot(limits: { playerId: string; limit: number }[]): { winnerId: string; price: number } | null {
   const [first, second] = limits.filter((l) => l.limit >= MIN_BID).sort((a, b) => b.limit - a.limit);
   if (!first) return null;

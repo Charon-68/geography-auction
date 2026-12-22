@@ -9,12 +9,13 @@ Updated 2026-12-22.
 - Gameplay plan phase 1: private bid limits ("Bid for me up to", "Pass this lot"), stamps, QR invite, share result, cash per open slot, steadier fair value, one-line score insight
 - Gameplay plan phase 2: commissions (Heritage, Escape, Refuge; Classic is the default), and a reveal that saves each player's best lot for last. Commission matches are saved but not ranked.
 - Gameplay plan phase 3: Daily Meridian (same lots for everyone each UTC day, against three bots) with its own leaderboard and streak, and practice with random lots. Streaks count Daily only; Pass & Play no longer advances them.
+- Gameplay plan phase 4: two online options the host can switch on, both off by default. Sealed lots (one in every six, settled by secret maximums) and field notes (one private factor per lot, Classic only). Built before any playtests, so whether they are fun is still open.
 
 ## Before production is fully live
 - [x] `VITE_FIREBASE_*` variables are in the live build; Google sign-in is offered (checked 2026-12-22)
 - [x] Google provider enabled and `meridian-auction.onrender.com` authorized
 - [x] `firestore.rules` and `firestore.indexes.json` deployed to `meridian-production-12b4a` on 2026-12-22. Indexes are built; `/api/leaderboard` answers 200.
-- [ ] Deploy the phase 3 `firestore.rules` and `firestore.indexes.json`. Until the index is built the Daily leaderboard says it could not load; playing and saving still work.
+- [x] Phase 3 `firestore.rules` and `firestore.indexes.json` deployed on 2026-12-22. The index is built; `/api/daily/leaderboard` answers 200.
 - [ ] Set Render → Settings → Auto-Deploy to "After CI Checks Pass" (`render.yaml` only applies if the service is managed by a Blueprint)
 - [ ] On production: Google sign-in, a two-account match, leaderboard after a restart, match history
 
@@ -34,6 +35,8 @@ See [the gameplay plan](docs/plans/2026-12-22-gameplay-plan.md). In order:
 1. Done: faster, livelier matches
 2. Done: commissions, optional three-factor scoring
 3. Done: Daily Meridian and practice against bots
-4. Hidden information, only after real playtests
+4. Done: hidden information, off by default
+
+Next: play real matches with and without the phase 4 options before adding anything else.
 
 Maintenance: load charts only on the results screen; Express 5 and lucide-react 1.x.

@@ -1,3 +1,4 @@
+import type { FieldNote } from '../engine/hidden';
 import type { AuctionGameState, City, CommissionId, GameMode } from './game';
 
 export type RoomStatus = 'LOBBY' | 'PLAYING';
@@ -7,6 +8,10 @@ export interface RoomSettings {
   commission: CommissionId;
   startingBudget: number;
   citiesPerPlayer: number;
+  /** One lot in six is settled by secret maximums. */
+  sealedLots: boolean;
+  /** Each player privately sees one factor per lot. Classic only: elsewhere one factor gives the score away. */
+  fieldNotes: boolean;
 }
 
 export interface RoomMember {
@@ -150,6 +155,8 @@ export interface RoomSnapshot {
   stamp?: StampEvent | null;
   /** The receiving player's own bid limit for this lot. Never includes anyone else's. */
   myLimit?: number | null;
+  /** The receiving player's own note on this lot. Never includes anyone else's. */
+  myNote?: FieldNote | null;
   serverTime: number;
 }
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cashPerSlot, computeGameAnalytics, createNewGameState, revealOrder, scoreInsight } from '../src/engine/auction';
 import { applyCommission } from '../src/engine/commissions';
+import { dealFieldNotes } from '../src/engine/hidden';
 import { CITIES } from '../src/data/cities';
 import { COUNTRIES } from '../src/data/countries';
 import type { AcquiredCity, City, Player } from '../src/types/game';
@@ -117,4 +118,16 @@ test('the reveal alternates players and saves each best lot for last', () => {
   assert.equal(a.cities[0].city.id, 'a1', 'the portfolio order must not be changed');
   // A short portfolio is skipped, not repeated.
   assert.deepEqual(revealOrder([a, player('C', 0, [lot('c1', 300, 1)])], 3), ['a3', 'c1', 'a2', 'a1']);
+});
+
+test('field notes show one weak factor each, all different at a table of six', () => {
+  const lot = CITIES[0];
+  const seen = new Set<string>();
+  for (let i = 0; i < 200; i++) {
+    const notes = [...dealFieldNotes(lot, ['a', 'b', 'c', 'd', 'e', 'f']).values()];
+    assert.equal(new Set(notes.map((n) => n.factor)).size, 6);
+    notes.forEach((n) => seen.add(n.factor));
+  }
+  assert.deepEqual([...seen].sort(), ['beauty', 'climate', 'culture', 'influence', 'safety', 'tourism']);
+  assert.equal(dealFieldNotes(lot, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']).size, 8);
 });

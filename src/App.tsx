@@ -932,6 +932,7 @@ export default function App() {
                   serverTime={inOnlineGame ? mp.snapshot?.serverTime : undefined}
                   myLimit={mp.snapshot?.myLimit}
                   onSetLimit={mp.setLimit}
+                  myNote={mp.snapshot?.myNote}
                   stamp={mp.snapshot?.stamp}
                   onStamp={mp.sendStamp}
                   onPlaceBid={inOnlineGame ? mp.placeBid : handlePlaceBid}
