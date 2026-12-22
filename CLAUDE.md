@@ -1,6 +1,6 @@
 # Meridian
 
-Geography auction game: React 19 + Vite client, one Express server (`server.ts`) that owns online rooms, Firebase Auth + Firestore for accounts and records. Live at https://meridian-auction.onrender.com (Render free plan). Current state: `STATUS.md`. Feature plan: `docs/plans/2026-12-22-gameplay-plan.md`. Threat model: `security_spec.md`. Deep background: `HANDOVER.md` (a snapshot from 2026-12-22; this file and `STATUS.md` win where they differ).
+Geography auction game: React 19 + Vite client, one Express server (`server.ts`) that owns online rooms, Firebase Auth + Firestore for accounts and records. Live at https://meridian-auction.onrender.com (Render free plan). Current state: `STATUS.md`. Feature plans: `docs/plans/`. Threat model: `security_spec.md`. Deep background: `HANDOVER.md` (a snapshot from 2026-12-22; this file and `STATUS.md` win where they differ).
 
 ## Hard rules
 - **Free only.** Firebase Spark and Render Free. Never enable billing, or add Cloud Functions, TTL policies, paid disks or paid APIs.
@@ -25,7 +25,9 @@ Use npm (`package-lock.json` is the only lockfile). Node 22.9 or newer.
 - A sealed lot is `BIDDING` with `isSealedLot` set and an empty `activePlayerId`; players answer with `auction:setLimit`. Ties go to the first limit in, so `bidLimits` insertion order matters.
 - At RESULTS the server signs one receipt. `/api/matches/submit` checks the ID token, signature, expiry and seat owner, then writes four documents in one transaction (`server/firebaseAdmin.ts`), so a replay returns 409. Only Classic auctions write the leaderboard one, never Hot Potato.
 - Daily Meridian (`src/engine/daily.ts`) is a pure replay of a seed plus the player's limits. The browser plays it alone; `/api/daily/submit` takes the limits, replays them and stores the score, so never trust a score from the client.
-- Clients never read or write `/leaderboard` or `/dailyEntries` directly. Pass & Play matches go to `/matches` and `/users` under `firestore.rules`.
+- Mapple (`src/engine/mapple.ts`, `src/components/mapple/`, `server/mapple.ts`) is a separate quiz. A quiz is rebuilt from its board name plus a seed, and answers are country codes. `/api/mapple/start` signs a ticket and `/api/mapple/finish` replays the answers, so never trust a score from the client. Scores sit in `mappleBoards/{board}/scores/{uid}`, sorted by the single field `sort`, so no index or rules deploy is needed. Changing the question order in `buildDailyQuiz` changes the daily being played that day.
+- A Mapple race is a room with `settings.quiz` set: it has `race` instead of `gameState` on the snapshot. Racers' answers go only to their owner (`myAnswers`).
+- Clients never read or write `/leaderboard`, `/dailyEntries` or `/mappleBoards` directly. Pass & Play matches go to `/matches` and `/users` under `firestore.rules`.
 - A new Firestore query with a filter plus a sort needs an entry in `firestore.indexes.json`. The emulator does not enforce indexes, so tests will not catch a missing one.
 - `VITE_*` values are baked in at build time: changing one on Render needs a rebuild, not a restart.
 - The build writes the client to `dist/client` (public) and the server to `dist/server.mjs` (not public). Keep them apart.

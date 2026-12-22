@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Minus, Plus, Shuffle } from 'lucide-react';
+import { ArrowRight, MapPin, Minus, Plus, Shuffle } from 'lucide-react';
 import { CITY_STATS } from '../data/cities';
 import { COUNTRY_STATS } from '../data/countries';
 import { COMMISSIONS } from '../engine/commissions';
@@ -52,6 +52,7 @@ interface SetupViewProps {
     picksPerPlayer: number
   ) => void;
   onPlayDaily: (play: DailyPlay) => void;
+  onOpenMapple: () => void;
 }
 
 export function SetupView({
@@ -74,6 +75,7 @@ export function SetupView({
   onJoinOnlineRoom,
   onStart,
   onPlayDaily,
+  onOpenMapple,
 }: SetupViewProps) {
   const [playerCount, setPlayerCount] = useState<number>(
     initialNames.length >= 2 && initialNames.length <= 8 ? initialNames.length : 4
@@ -133,6 +135,27 @@ export function SetupView({
   return (
     <div className="min-h-[calc(100vh-4rem)]">
       <section className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-10 lg:py-12">
+        <motion.button
+          type="button"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+          onClick={() => {
+            audio.playClick();
+            onOpenMapple();
+          }}
+          className="atlas-plate group mb-8 flex w-full items-center gap-4 rounded-xl px-4 py-3.5 text-left sm:px-5"
+        >
+          <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1F2922] bg-[#E2B857] text-[#161F29] dark:border-[#39485A] dark:bg-[#D9A744]">
+            <MapPin className="h-5 w-5" strokeWidth={2.2} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-display-soft text-xl leading-tight font-bold text-[#1F2922] dark:text-[#EAE3D2]">Mapple</span>
+            <span className="block text-sm text-[#434B3E] dark:text-[#B8B09E]">The country quiz: name them all, find them on the map, know their flags.</span>
+          </span>
+          <ArrowRight className="h-5 w-5 shrink-0 text-[#1F2922] transition-transform group-hover:translate-x-1 dark:text-[#EAE3D2]" />
+        </motion.button>
+
         <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12 lg:gap-10">
           {/* Left: Title, Mode Toggle & World Atlas */}
           <motion.div
@@ -216,12 +239,8 @@ export function SetupView({
                 <DailyPanel onPlay={onPlayDaily} />
               ) : playFormat === 'online' ? (
                 <OnlineEntryCard
-                  mode={mode}
-                  commission={commission}
-                  hotPotato={hotPotato}
+                  settings={{ mode, commission, hotPotato, startingBudget: effectiveBudget, citiesPerPlayer: picksPerPlayer }}
                   defaultName={names[0] || ''}
-                  initialBudget={effectiveBudget}
-                  initialPicksPerPlayer={picksPerPlayer}
                   initialRoomCode={initialRoomCode}
                   busy={onlineBusy}
                   error={onlineError}

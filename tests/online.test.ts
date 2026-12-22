@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { PROJECT_ID, signInTestUser } from './emulator';
 import { revealOrder } from '../src/engine/auction';
 import { dailyMode, dailySeed, dailyStandings, getUtcDayKey, playDaily } from '../src/engine/daily';
+import { dailyBoard, quizForBoard, raceQuiz, type QuizPick } from '../src/engine/mapple';
 import { CITIES } from '../src/data/cities';
 import { FACTORS } from '../src/types/game';
 import type { RoomSettings, RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
@@ -508,4 +509,102 @@ test('Hot Potato online: auto-push pushes up to its limit, then takes the place'
   assert.equal(guestCash, 100);
   assert.ok([70, 80].includes(hostCash), `host paid ${100 - hostCash}`); // depends on who starts
   assert.deepEqual([(await view(host)).myLimit, (await view(guest)).myLimit], [null, null]);
+});
+
+test('Mapple scores a run itself and ranks only the best one per player', async () => {
+  const [hana, ivan] = [await signInTestUser('hana'), await signInTestUser('ivan')];
+  const board = 'pick_oceania';
+  /** Plays with the first `right` answers correct, after waiting `waitMs`. */
+  const run = async (right: number, waitMs: number, on = board) => {
+    const { ticket, seed } = (await call('/api/mapple/start', { board: on })).data;
+    const answers = quizForBoard(on, seed)!.questions!.map((q, i) => (i < right ? q.code : ''));
+    await new Promise((r) => setTimeout(r, waitMs));
+    return { ticket, answers, timeMs: waitMs };
+  };
+  const finish = (body: object, idToken?: string) => call('/api/mapple/finish', body, idToken ? bearer(idToken) : {});
+
+  for (const bad of [undefined, 'pick_mars', 'daily_2020-01-01', '../x', ['pick_world']]) {
+    assert.equal((await call('/api/mapple/start', { board: bad })).data.code, 'BOARD_CLOSED', String(bad));
+  }
+  assert.equal((await call('/api/mapple/leaderboard?board=pick_mars')).status, 400);
+
+  const two = await run(2, 900);
+  const [body, sig] = two.ticket.split('.');
+  const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, 'base64url').toString()), startedAt: 1 })).toString('base64url');
+  const refused: [string, object][] = [
+    ['a changed ticket', { ...two, ticket: `${forged}.${sig}` }],
+    ['no ticket', { ...two, ticket: undefined }],
+    ['a score instead of answers', { ...two, answers: 14 }],
+    ['too many answers', { ...two, answers: Array(15).fill('FJ') }],
+    ['no time', { ...two, timeMs: null }],
+    ['a ticket passed off as a result', { signed: two.ticket }],
+    ['answers faster than anyone can read', await run(14, 0)],
+  ];
+  for (const [what, sent] of refused) assert.equal((await finish(sent, hana.idToken)).data.code, 'INVALID_RESULT', what);
+  assert.equal((await finish(two, 'nonsense')).status, 401);
+
+  const first = await finish({ ...two, displayName: 'Hana', score: 14 }, hana.idToken);
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  assert.deepEqual([first.data.entry.displayName, first.data.entry.score, first.data.entry.total], ['Hana', 2, 14]);
+  assert.ok(first.data.entry.timeMs >= 900);
+
+  const worse = await finish({ ...(await run(1, 500)), displayName: 'Hana' }, hana.idToken);
+  assert.equal(worse.data.entry.score, 2, 'a worse run changes nothing');
+
+  // A guest gets a signed result and can save it after signing in.
+  const guest = await finish(await run(3, 1300));
+  assert.deepEqual([guest.status, guest.data.entry], [200, undefined]);
+  assert.equal((await finish({ signed: `${guest.data.signed}x` }, ivan.idToken)).data.code, 'INVALID_RESULT');
+  assert.equal((await finish({ signed: guest.data.signed, displayName: 'Ivan' }, ivan.idToken)).data.entry.score, 3);
+
+  const items = (await call(`/api/mapple/leaderboard?board=${board}`)).data.items;
+  assert.deepEqual(items.map((i: { displayName: string; score: number }) => [i.displayName, i.score]), [['Ivan', 3], ['Hana', 2]]);
+  assert.deepEqual(Object.keys(items[0]).sort(), ['displayName', 'score', 'timeMs', 'total']);
+
+  const today = dailyBoard();
+  assert.equal((await finish(await run(1, 500, today), hana.idToken)).data.entry.score, 1);
+  assert.equal((await finish(await run(2, 900, today), hana.idToken)).data.entry.score, 1, 'the first daily run stands');
+});
+
+test('a Mapple race counts down, keeps answers private and final, and ends when everyone is done', async () => {
+  const quiz: QuizPick = { mode: 'find', region: 'africa' };
+  const { roomCode, host, guest, send, view } = await startRoom({ quiz });
+  const answer = (seat: Seat, answers: string[], done = false) => send(seat, { type: 'race:answer', answers, done });
+  const mine = async (seat: Seat) => (await view(seat)).race!.racers.find((r) => r.id === seat.playerId);
+
+  let snap = await view(host);
+  assert.deepEqual([snap.status, snap.gameState, snap.settings.quiz], ['PLAYING', null, quiz]);
+  assert.equal((await call('/api/rooms/join', { roomCode, playerName: 'Late' })).data.code, 'GAME_IN_PROGRESS');
+  const codes = raceQuiz(quiz, snap.race!.seed).questions!.map((q) => q.code);
+  assert.equal(codes.length, 20);
+
+  await answer(host, codes.slice(0, 1));
+  assert.deepEqual((await view(host)).myAnswers, [], 'nothing counts before the start');
+  await new Promise((r) => setTimeout(r, snap.race!.startsAt - snap.serverTime + 50));
+
+  await answer(host, codes.slice(0, 3));
+  await answer(host, [codes[0], 'XX', codes[2], codes[3]]);
+  await answer(host, codes.slice(0, 2));
+  await answer(host, Array(21).fill(''));
+  assert.deepEqual((await view(host)).myAnswers, codes.slice(0, 3), 'an answer once given stands');
+  snap = await view(guest);
+  assert.deepEqual([snap.myAnswers, snap.race!.racers[0].id, snap.race!.racers[0].score], [[], host.playerId, 3]);
+
+  await send(host, { type: 'room:playAgain' });
+  assert.equal((await view(host)).race!.seed, snap.race!.seed, 'a running race cannot be restarted');
+  await answer(host, codes.slice(0, 3), true);
+  await answer(host, codes);
+  assert.deepEqual([(await mine(host))!.score, (await view(host)).race!.over], [3, false], 'done means done');
+
+  await answer(guest, codes); // the last question ends it without "done"
+  snap = await view(host);
+  assert.deepEqual([snap.race!.over, snap.race!.racers.map((r) => [r.id, r.score])], [true, [[guest.playerId, 20], [host.playerId, 3]]]);
+
+  await send(host, { type: 'room:playAgain' });
+  const again = await view(host);
+  assert.notEqual(again.race!.seed, snap.race!.seed);
+  assert.deepEqual([again.race!.over, again.myAnswers], [false, []]);
+  await send(host, { type: 'room:backToLobby' });
+  snap = await view(host);
+  assert.deepEqual([snap.status, snap.race, snap.settings.quiz], ['LOBBY', null, quiz]);
 });

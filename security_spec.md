@@ -16,6 +16,7 @@
    - **`/matches/{matchId}`**: Strictly owner-scoped **personal local Pass & Play archive only** (`source == 'local'`, `verified == false`, `receiptSig == ''`, `receiptId == ''`, `dayKey == ''`, `won == (playerScore == championScore)`).
    - **`/users/{userId}`**: Strictly owner-only (`list: if false`), zero PII, **zero-initialized on create**, bounded `+1` increment updates, **non-deletable** (`delete: if false`) to prevent stat-reset abuse.
    - **`/dailyEntries/{entryId}`**: **Completely closed (`read, write: if false`)**. `POST /api/daily/submit` takes the player's limits, replays the day to compute the score, and writes `{dayKey}_{uid}` with `create()`, so the first result stands. The streak is yesterday's stored entry plus one. `GET /api/daily/leaderboard` serves only open days, without UIDs, cached for 60 seconds.
+   - **`/mappleBoards/{board}/scores/{uid}`**: **Completely closed (no rule, so the default deny applies)**. `POST /api/mapple/start` returns an HMAC-signed ticket with the board, seed and start time. `POST /api/mapple/finish` rebuilds the quiz from the ticket, replays the answers and takes the time from the server clock. Each player keeps one score per board: the best, or the first on a daily board. `GET /api/mapple/leaderboard` serves only real boards, without UIDs, cached for an hour and cleared by each new score.
 
 ## 2. Adversarial Scenarios Blocked
 1. Direct client write to `/leaderboard/*` with fake `100.0%` score -> `PERMISSION_DENIED`.
@@ -31,6 +32,7 @@
 11. Binding one Firebase UID to multiple seats in the same room -> `409 UID_ALREADY_BOUND_IN_ROOM`.
 12. Submitting forged/modified scores or forged HMAC signatures to `/api/matches/submit` or `/api/receipts/verify` -> `400 INVALID_SIGNATURE` / `valid: false`.
 13. Displaying a green "Verified" badge in UI based solely on a non-empty `receiptSig` string -> Fixed (`serverVerified === true` required from authoritative Render backend).
+14. Mapple score forging: a changed ticket or signed result, more answers than questions, answers faster than 0.4 s each, or a result more than 20 s after the time limit -> `400 INVALID_RESULT`. A made-up board or a closed day -> `400 BOARD_CLOSED`.
 
 ## 3. Zero-Cost Infrastructure Constraints
 - **Standard Firebase Spark plan**: 1 GiB storage, 50k reads/day, 20k writes/day, 20k deletes/day, 10 GiB/month egress — zero billing method, hard stop at free limits.

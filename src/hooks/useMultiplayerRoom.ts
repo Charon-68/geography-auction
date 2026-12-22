@@ -582,6 +582,7 @@ export function useMultiplayerRoom() {
     backToLobby: () => void sendAction({ type: 'room:backToLobby' }),
     playAgain: () => void sendAction({ type: 'room:playAgain' }),
     rematchShuffled: () => void sendAction({ type: 'room:rematchShuffled' }),
+    sendRaceAnswers: (answers: string[], done: boolean) => void sendAction({ type: 'race:answer', answers, done }),
     placeBid: (amount: number) => void sendAction({ type: 'auction:bid', amount }),
     pass: () => void sendAction({ type: 'auction:pass' }),
     setLimit: (limit: number | null) => void sendAction({ type: 'auction:setLimit', limit }),

@@ -6,6 +6,7 @@ import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firesto
 import { isCommissionId } from '../src/engine/commissions';
 import type { CommissionId, GameMode } from '../src/types/game';
 import { getUtcDayKey } from '../src/engine/daily';
+import { sortValue, type QuizScore } from '../src/engine/mapple';
 import type { DailyEntry, ServerLeaderboardEntry, ServerVerifiedMatch } from '../src/types/multiplayer';
 
 export interface VerifiedFirebaseUser {
@@ -67,12 +68,17 @@ export interface DurableMatchLedger {
   /** Stores a player's first result of the day. A later one changes nothing and returns the first. */
   submitDaily(input: DailyWriteInput): Promise<{ entry: DailyEntry; alreadyPlayed: boolean }>;
   getDailyLeaderboard(dayKey: string): Promise<DailyEntry[]>;
+  /** Keeps a player's best Mapple score on a board, or their first on a daily board. Returns the one that counts. */
+  saveQuizScore(board: string, uid: string, score: QuizScore): Promise<QuizScore>;
+  getQuizBoard(board: string): Promise<QuizScore[]>;
 }
 
 const MAX_VERIFIED_MATCHES_MEM = 1000;
 const MAX_LEADERBOARD_ENTRIES_MEM = 500;
 const MAX_USED_KEYS_MEM = 5000;
 const LEADERBOARD_CACHE_TTL_MS = 60_000;
+/** Mapple has 35 boards. Only this server writes them, and a new score clears its board from the cache. */
+const QUIZ_CACHE_TTL_MS = 60 * 60_000;
 const DAILY_BOARD_SIZE = 20;
 const FIRESTORE_ALREADY_EXISTS = 6; // gRPC status
 const GOOGLE_CERTS_URL =
@@ -285,6 +291,20 @@ function toDailyEntry(d: Record<string, unknown>): DailyEntry {
   };
 }
 
+/** Daily boards count the first try, the others the best one. */
+function keepsOldScore(board: string, old: QuizScore, next: QuizScore): boolean {
+  return board.startsWith('daily_') || sortValue(old) >= sortValue(next);
+}
+
+function toQuizScore(d: Record<string, unknown>): QuizScore {
+  return {
+    displayName: sanitizeDisplayName(d.displayName),
+    score: Number(d.score ?? 0),
+    total: Number(d.total ?? 0),
+    timeMs: Number(d.timeMs ?? 0),
+  };
+}
+
 /**
  * Durable Firestore ledger backed by firebase-admin atomic transactions.
  * Keeps daily Spark read/write usage minimal via a 60s per-mode server cache.
@@ -293,6 +313,7 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
   public readonly mode = 'firestore' as const;
   private readonly lbCache = new Map<string, { expiresAt: number; items: ServerLeaderboardEntry[] }>();
   private readonly dailyCache = new Map<string, { expiresAt: number; items: DailyEntry[] }>();
+  private readonly quizCache = new Map<string, { expiresAt: number; items: QuizScore[] }>();
 
   constructor(private readonly db: Firestore) {}
 
@@ -529,6 +550,27 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
     this.dailyCache.set(dayKey, { expiresAt: Date.now() + LEADERBOARD_CACHE_TTL_MS, items });
     return items;
   }
+
+  async saveQuizScore(board: string, uid: string, score: QuizScore): Promise<QuizScore> {
+    const ref = this.db.collection('mappleBoards').doc(board).collection('scores').doc(uid);
+    const kept = await this.db.runTransaction(async (tx) => {
+      const old = await tx.get(ref);
+      if (old.exists && keepsOldScore(board, toQuizScore(old.data()!), score)) return toQuizScore(old.data()!);
+      tx.set(ref, { ...score, sort: sortValue(score), createdAtMs: Date.now() });
+      return score;
+    });
+    if (kept === score) this.quizCache.delete(board);
+    return kept;
+  }
+
+  async getQuizBoard(board: string): Promise<QuizScore[]> {
+    const cached = this.quizCache.get(board);
+    if (cached && Date.now() < cached.expiresAt) return cached.items;
+    const snap = await this.db.collection('mappleBoards').doc(board).collection('scores').orderBy('sort', 'desc').limit(DAILY_BOARD_SIZE).get();
+    const items = snap.docs.map((docSnap) => toQuizScore(docSnap.data()));
+    this.quizCache.set(board, { expiresAt: Date.now() + QUIZ_CACHE_TTL_MS, items });
+    return items;
+  }
 }
 
 /**
@@ -542,6 +584,7 @@ export class MemoryMatchLedger implements DurableMatchLedger {
   private readonly verifiedMatches: Array<ServerVerifiedMatch & { ownerUid: string }> = [];
   private readonly leaderboard: Array<ServerLeaderboardEntry & { ownerUid: string }> = [];
   private readonly daily = new Map<string, DailyEntry>();
+  private readonly quizBoards = new Map<string, Map<string, QuizScore>>();
 
   private prune(s: Set<string>): void {
     while (s.size > MAX_USED_KEYS_MEM) {
@@ -651,6 +694,21 @@ export class MemoryMatchLedger implements DurableMatchLedger {
       .filter(([id]) => id.startsWith(`${dayKey}_`))
       .map(([, entry]) => entry)
       .sort((a, b) => b.score - a.score)
+      .slice(0, DAILY_BOARD_SIZE);
+  }
+
+  async saveQuizScore(board: string, uid: string, score: QuizScore): Promise<QuizScore> {
+    const scores = this.quizBoards.get(board) ?? new Map<string, QuizScore>();
+    this.quizBoards.set(board, scores);
+    const old = scores.get(uid);
+    if (old && keepsOldScore(board, old, score)) return old;
+    scores.set(uid, score);
+    return score;
+  }
+
+  async getQuizBoard(board: string): Promise<QuizScore[]> {
+    return [...(this.quizBoards.get(board)?.values() ?? [])]
+      .sort((a, b) => sortValue(b) - sortValue(a))
       .slice(0, DAILY_BOARD_SIZE);
   }
 }

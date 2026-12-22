@@ -201,6 +201,11 @@ export function isComplete(quiz: Quiz, answers: string[]): boolean {
   return quiz.questions ? answers.length >= quiz.questions.length : missedCodes(quiz, answers).length === 0;
 }
 
+/** Most right first, then the least time. No quiz comes close to 10 million ms. */
+export function sortValue({ score, timeMs }: Pick<QuizScore, 'score' | 'timeMs'>): number {
+  return score * 10_000_000 - timeMs;
+}
+
 /** 61400 -> "1:01". */
 export function formatClock(ms: number): string {
   const seconds = Math.floor(Math.max(0, ms) / 1000);

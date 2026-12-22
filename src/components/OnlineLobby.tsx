@@ -13,13 +13,15 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { CommissionId, GameMode } from '../types/game';
+import { formatClock, quizTotal, raceQuiz } from '../engine/mapple';
+import type { GameMode } from '../types/game';
 import type { RoomSettings, RoomSnapshot } from '../types/multiplayer';
 import type { ConnectionState } from '../hooks/useMultiplayerRoom';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
 import { GamePicker } from './GamePicker';
 import { HowToPlay } from './HowToPlay';
+import { QuizPicker } from './mapple/QuizPicker';
 import { audio } from '../utils/sound';
 import { copyText } from '../utils/share';
 
@@ -32,12 +34,9 @@ const HIDDEN_OPTIONS = [
 ] as const;
 
 interface OnlineEntryCardProps {
-  mode: GameMode;
-  commission: CommissionId;
-  hotPotato: boolean;
+  /** What a new room starts with. */
+  settings: Partial<RoomSettings>;
   defaultName: string;
-  initialBudget: number;
-  initialPicksPerPlayer: number;
   initialRoomCode?: string;
   busy: boolean;
   error: string | null;
@@ -47,12 +46,8 @@ interface OnlineEntryCardProps {
 }
 
 export function OnlineEntryCard({
-  mode,
-  commission,
-  hotPotato,
+  settings,
   defaultName,
-  initialBudget,
-  initialPicksPerPlayer,
   initialRoomCode = '',
   busy,
   error,
@@ -64,7 +59,7 @@ export function OnlineEntryCard({
   const [playerName, setPlayerName] = useState(defaultName);
   const [roomCode, setRoomCode] = useState(initialRoomCode.toUpperCase().slice(0, 4));
   const [slowRequest, setSlowRequest] = useState(false);
-  const isCountries = mode === 'countries';
+  const isCountries = settings.mode === 'countries';
 
   useEffect(() => {
     if (initialRoomCode) {
@@ -86,13 +81,7 @@ export function OnlineEntryCard({
     e.preventDefault();
     onClearError();
     const safeName = playerName.trim() || 'Host';
-    onCreateRoom(safeName, {
-      mode,
-      commission,
-      hotPotato,
-      startingBudget: initialBudget,
-      citiesPerPlayer: initialPicksPerPlayer,
-    });
+    onCreateRoom(safeName, settings);
   };
 
   const handleJoin = (e: React.FormEvent) => {
@@ -229,6 +218,7 @@ export function OnlineLobbyView({
   const isCountries = settings.mode === 'countries';
   const unitLabel = isCountries ? 'countries' : 'cities';
   const totalLots = members.length * settings.citiesPerPlayer;
+  const race = settings.quiz && raceQuiz(settings.quiz, '');
   const canStart = isHost && members.length >= 2;
 
   const handleCopy = async (text: string, which: 'code' | 'link') => {
@@ -301,7 +291,7 @@ export function OnlineLobbyView({
                 <span>Players ({members.length}/8)</span>
               </div>
               <span className="font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">
-                {totalLots} {unitLabel}
+                {race ? `${quizTotal(race)} ${race.questions ? 'questions' : 'countries'}` : `${totalLots} ${unitLabel}`}
               </span>
             </div>
 
@@ -392,7 +382,7 @@ export function OnlineLobbyView({
                 onClick={onStartGame}
                 className="min-w-[190px]"
               >
-                <span>{members.length < 2 ? 'Need 2+ Players' : settings.hotPotato ? 'Start Game' : 'Start Auction'}</span>
+                <span>{members.length < 2 ? 'Need 2+ Players' : race ? 'Start Race' : settings.hotPotato ? 'Start Game' : 'Start Auction'}</span>
                 <ArrowRight className="h-4 w-4" />
               </AtlasButton>
             ) : (
@@ -413,6 +403,12 @@ export function OnlineLobbyView({
               </span>
             </div>
 
+            {settings.quiz ? (
+              <div className="mt-6 space-y-6">
+                <HowToPlay guide="mapple" />
+                <QuizPicker value={settings.quiz} onChange={isHost ? (quiz) => onUpdateSettings({ quiz }) : undefined} narrow />
+              </div>
+            ) : (
             <div className="mt-6 space-y-6">
               <HowToPlay guide={settings.hotPotato ? 'hotPotato' : 'auction'} />
               <GamePicker
@@ -552,6 +548,7 @@ export function OnlineLobbyView({
                 )}
               </div>
             </div>
+            )}
           </div>
 
           {error && (
@@ -561,9 +558,9 @@ export function OnlineLobbyView({
           )}
 
           <div className="mt-8 pt-4 atlas-rule-t flex items-center justify-between font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">
-            <span>Max score</span>
+            <span>{race ? 'Time limit' : 'Max score'}</span>
             <span className="font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-              {(settings.citiesPerPlayer * 100).toLocaleString()}
+              {race ? formatClock(race.limitMs!) : (settings.citiesPerPlayer * 100).toLocaleString()}
             </span>
           </div>
         </aside>

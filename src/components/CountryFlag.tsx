@@ -7,6 +7,8 @@ interface CountryFlagProps {
   isoCode?: string;
   className?: string;
   preserveAspectRatio?: string;
+  /** What a screen reader says. The default names the country, which a quiz must not. */
+  label?: string;
 }
 
 const FLAG_MAP = FlagIcons as unknown as Record<string, ComponentType<SVGProps<SVGSVGElement>>>;
@@ -20,6 +22,7 @@ export function CountryFlag({
   isoCode,
   className = 'w-6 h-4 rounded-[2px]',
   preserveAspectRatio = 'xMidYMid slice',
+  label = `${country} flag`,
 }: CountryFlagProps) {
   const code = (isoCode || getCountryIsoCode(country) || '').toUpperCase();
   const FlagComponent = code ? FLAG_MAP[code] : undefined;
@@ -32,7 +35,7 @@ export function CountryFlag({
     <FlagComponent
       className={className}
       preserveAspectRatio={preserveAspectRatio}
-      aria-label={`${country} flag`}
+      aria-label={label}
     />
   );
 }
