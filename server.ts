@@ -9,6 +9,7 @@ import {
   computeGameAnalytics,
   createNewGameState,
   drawNextCity,
+  formatPoints,
   getEligiblePlayers,
   getMinRequiredBid,
   getNextEligiblePlayerId,
@@ -1197,7 +1198,7 @@ function triggerRevealNextItem(room: RoomRecord, spokenMode: boolean): void {
   });
 
   if (spokenMode) {
-    const phrase = `${nextItem.cityName}, ${nextItem.total} points.`;
+    const phrase = `${nextItem.cityName}, ${formatPoints(nextItem.total)} points.`;
     scheduleRoomTimer(room, isFast ? 110 : 180, () => {
       if (!room.revealSync || room.revealSync.activeRevealId !== nextItem.cityId) return;
       broadcastRoom(room, {

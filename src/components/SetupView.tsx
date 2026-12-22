@@ -15,6 +15,7 @@ import {
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
 import { DailyPanel, type DailyPlay } from './DailyView';
+import { HowToPlay } from './HowToPlay';
 import { OnlineEntryCard } from './OnlineLobby';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { audio } from '../utils/sound';
@@ -199,6 +200,8 @@ export function SetupView({
                   className="[&>button]:px-2 sm:[&>button]:px-3.5"
                 />
               </div>
+
+              {!isDaily && <HowToPlay guide="auction" className="mb-5 self-start" />}
 
               {isDaily ? (
                 <DailyPanel onPlay={onPlayDaily} />
@@ -427,7 +430,7 @@ export function SetupView({
           </div>
           <div>
             <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-              {(shownPicks * 500).toLocaleString()}
+              {(shownPicks * 100).toLocaleString()}
             </div>
             <div className="mt-1 text-xs text-[#66614F] dark:text-[#8A96A3]">Max score</div>
           </div>
@@ -438,7 +441,7 @@ export function SetupView({
       <section id="scoring-factors" className="mx-auto max-w-[1440px] px-4 pt-4 pb-16 sm:px-6 lg:px-10">
         <div className="flex items-baseline justify-between gap-4 pb-5 atlas-rule-b">
           <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">Scoring Factors</h2>
-          <span className="font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">{shownCommission === 'classic' ? '50 each' : '3 count'} · 500 max</span>
+          <span className="font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">{shownCommission === 'classic' ? '10 each' : '3 count'} · 100 max</span>
         </div>
 
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-x-8 gap-y-4">

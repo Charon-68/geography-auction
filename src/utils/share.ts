@@ -1,3 +1,4 @@
+import { formatPoints } from '../engine/auction';
 import { commissionTag } from '../engine/commissions';
 import { dailyStandings, type DailyState } from '../engine/daily';
 import type { AuctionGameState, GameAnalytics } from '../types/game';
@@ -11,7 +12,7 @@ export function buildReceiptText(
   const bargain = analytics.bestBargain;
   return [
     `Meridian · ${mode === 'countries' ? 'Countries' : 'Cities'}${commissionTag(commission)}`,
-    `Champion: ${champion.player.name}, ${champion.totalScore.toLocaleString('en-US')} / ${champion.maxPossible.toLocaleString('en-US')}`,
+    `Champion: ${champion.player.name}, ${formatPoints(champion.totalScore)} / ${formatPoints(champion.maxPossible)}`,
     ...(bargain ? [`Best bargain: ${bargain.city.name} for $${bargain.price} (worth $${bargain.fairValue})`] : []),
     url,
   ].join('\n');
@@ -25,7 +26,7 @@ export function buildDailyShareText(state: DailyState, dayKey: string, url: stri
   const mine = dailyStandings(state).find((s) => s.player.id === me.id)!;
   return [
     `Meridian Daily · ${dayKey}`,
-    `${me.cities.map((c) => TIER_SQUARE[c.city.tier]).join('')} ${mine.totalScore.toLocaleString('en-US')} / ${mine.maxPossible.toLocaleString('en-US')} · place ${mine.rank} of ${state.players.length}`,
+    `${me.cities.map((c) => TIER_SQUARE[c.city.tier]).join('')} ${formatPoints(mine.totalScore)} / ${formatPoints(mine.maxPossible)} · place ${mine.rank} of ${state.players.length}`,
     url,
   ].join('\n');
 }

@@ -5,6 +5,7 @@ import type { Topology, GeometryCollection } from 'topojson-specification';
 import type { GeoPermissibleObjects } from 'd3-geo';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import worldData from 'world-atlas/countries-110m.json';
+import { formatPoints } from '../engine/auction';
 import { resolveFeatureIso2 } from '../data/isoNumeric';
 import { getCountryIsoCode } from '../data/countryCodes';
 import type { Player } from '../types/game';
@@ -725,7 +726,7 @@ export function WorldAtlasMap({
                     {owner.items
                       .map((it) =>
                         showScores && it.total !== undefined
-                          ? `${it.name} (${it.total})`
+                          ? `${it.name} (${formatPoints(it.total)})`
                           : `${it.name} ${it.isFree ? 'Free' : `$${it.price}`}`
                       )
                       .join(', ')}

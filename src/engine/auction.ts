@@ -195,12 +195,24 @@ export function cashPerSlot(player: Player, targetCities: number): number | null
   return open > 0 ? Math.floor(player.balance / open) : null;
 }
 
+/**
+ * Scores are stored out of 500 a lot and 50 a factor, and shown out of 100 and 10. Saved matches, signed receipts
+ * and Firestore rules all use the stored scale, so convert only where a score is displayed.
+ */
+export function toPoints(score: number): number {
+  return Math.round(score * 2) / 10;
+}
+
+export function formatPoints(score: number): string {
+  return toPoints(score).toLocaleString('en-US');
+}
+
 /** One line on what helped and hurt a revealed score. */
 export function scoreInsight({ scores }: City, commission: CommissionId = 'classic'): string {
   const { factors } = COMMISSIONS[commission];
   const best = factors.reduce((a, b) => (scores[b.index] > scores[a.index] ? b : a));
   const worst = factors.reduce((a, b) => (scores[b.index] < scores[a.index] ? b : a));
-  return `Carried by ${best.shortLabel} ${scores[best.index]}, held back by ${worst.shortLabel} ${scores[worst.index]}.`;
+  return `Carried by ${best.shortLabel} ${toPoints(scores[best.index])}, held back by ${worst.shortLabel} ${toPoints(scores[worst.index])}.`;
 }
 
 /** Lot ids in the order they are unsealed: players take turns, each saving their best lot for last. */

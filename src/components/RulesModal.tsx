@@ -45,7 +45,7 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
                 size="sm"
                 onClick={onClose}
                 aria-label="Close rules"
-                className="h-9 w-9 px-0 shrink-0"
+                className="h-9 w-9 px-0! shrink-0"
               >
                 <X className="h-4 w-4" />
               </AtlasButton>
@@ -83,13 +83,13 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
 
               <section className="pt-5 atlas-rule-t">
                 <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-3">
-                  10 Equal Factors (50 pts each · 500 max / lot)
+                  10 Equal Factors (10 pts each · 100 max / lot)
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1.5">
                   {FACTORS.map((f, i) => (
                     <div key={f.key} className="flex items-center justify-between py-1.5 atlas-rule-b text-xs sm:text-sm">
                       <span>{i + 1}. {f.label}</span>
-                      <span className="font-mono-tabular text-xs font-semibold text-[#1E4D6B] dark:text-[#7BB4D6]">/ 50</span>
+                      <span className="font-mono-tabular text-xs font-semibold text-[#1E4D6B] dark:text-[#7BB4D6]">/ 10</span>
                     </div>
                   ))}
                 </div>
@@ -101,7 +101,7 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
                 </h3>
                 <p>
                   Choose who the table is bidding for. In Classic all ten factors count. Any other client counts three,
-                  scaled to the same 500 per lot. Only Classic matches enter the online leaderboard.
+                  scaled to the same 100 per lot. Only Classic matches enter the online leaderboard.
                 </p>
                 <ul className="mt-2.5 space-y-1">
                   {COMMISSION_IDS.filter((id) => id !== 'classic').map((id) => (

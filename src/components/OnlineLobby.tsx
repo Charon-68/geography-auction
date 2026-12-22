@@ -548,7 +548,7 @@ export function OnlineLobbyView({
           <div className="mt-8 pt-4 atlas-rule-t flex items-center justify-between font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">
             <span>Max score</span>
             <span className="font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-              {(settings.citiesPerPlayer * 500).toLocaleString()}
+              {(settings.citiesPerPlayer * 100).toLocaleString()}
             </span>
           </div>
         </aside>

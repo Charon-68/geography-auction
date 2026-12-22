@@ -4,7 +4,7 @@ Geography auction game: React 19 + Vite client, one Express server (`server.ts`)
 
 ## Hard rules
 - **Free only.** Firebase Spark and Render Free. Never enable billing, or add Cloud Functions, TTL policies, paid disks or paid APIs.
-- **Merging to `main` deploys to production.** The owner gave standing permission on 2026-12-22 to push and merge without asking. Still use a branch and pull request for code, merge only when CI passes, and check `/api/health` shows `rooms: 0` first, because a deploy ends live games. Never force-push.
+- **Merging to `main` deploys to production.** The owner gave standing permission on 2026-12-22 to push and merge without asking. Still use a branch and pull request for code, and merge only when CI passes. A deploy ends live games; the owner said open rooms do not block a merge. Never force-push.
 - Never commit, print or ask in chat for credentials. The service account JSON lives only in Render.
 - Keep the existing UI, atlas design (tokens in `src/index.css`) and game rules unless asked to change them.
 - Do not touch the old AI Studio Firebase project (`curious-plateau-f4cnq`, in `firebase-applet-config.json`).
@@ -18,6 +18,7 @@ Use npm (`package-lock.json` is the only lockfile). Node 22.9 or newer.
 
 ## How it fits together
 - `src/engine/auction.ts` holds the rules, shared by Pass & Play (in `App.tsx`) and the server. A commission (`src/engine/commissions.ts`) rescores the pool before the deck is dealt, so everything after reads `city.total`.
+- Scores are stored out of 500 a lot (50 a factor) in saved matches, receipts and Firestore rules, and shown out of 100. Convert only for display, with `formatPoints` / `toPoints`.
 - Online: the client posts commands to `/api/rooms/action` and gets snapshots over SSE, with polling as fallback (`src/hooks/useMultiplayerRoom.ts`). `/ws` exists but the client does not use it.
 - Everything in a room snapshot reaches every player, except what `privateView` adds per viewer (`myLimit`, `myNote`). Hide unrevealed data in `buildSnapshot` / `buildSanitizedGameState`.
 - A sealed lot is `BIDDING` with `isSealedLot` set and an empty `activePlayerId`; players answer with `auction:setLimit`. Ties go to the first limit in, so `bidLimits` insertion order matters.

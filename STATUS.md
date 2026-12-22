@@ -6,10 +6,11 @@ Updated 2026-12-22.
 - Pass & Play, online rooms, server-side turn clock, sealed scores
 - Verified match submission, leaderboard and match history, persistence across a restart, replay rejection (against Firebase emulators)
 - Firestore rules
-- Gameplay plan phase 1: private bid limits ("Bid for me up to", "Pass this lot"), stamps, QR invite, share result, cash per open slot, steadier fair value, one-line score insight
+- Gameplay plan phase 1: private bid limits (now "Auto-bid for me"), stamps, QR invite, share result, cash per open slot, steadier fair value, one-line score insight
 - Gameplay plan phase 2: commissions (Heritage, Escape, Refuge; Classic is the default), and a reveal that saves each player's best lot for last. Commission matches are saved but not ranked.
 - Gameplay plan phase 3: Daily Meridian (same lots for everyone each UTC day, against three bots) with its own leaderboard and streak, and practice with random lots. Streaks count Daily only; Pass & Play no longer advances them.
 - Gameplay plan phase 4: two online options the host can switch on, both off by default. Sealed lots (one in every six, settled by secret maximums) and field notes (one private factor per lot, Classic only). Built before any playtests, so whether they are fun is still open.
+- Scores shown out of 100 a place (stored out of 500 as before). Online, Bid and Pass stay in place and switch on for your turn, with the reason shown while you wait; Skip is Pass & Play only. Daily shows each sale and what everyone offered, then the reveal. "How to play" (bulb) on the start screen and in Daily.
 
 ## Before production is fully live
 - [x] `VITE_FIREBASE_*` variables are in the live build; Google sign-in is offered (checked 2026-12-22)

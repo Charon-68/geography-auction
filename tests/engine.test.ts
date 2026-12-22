@@ -1,7 +1,7 @@
 // Pure rules and formatting; no server or emulator needed.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cashPerSlot, computeGameAnalytics, createNewGameState, revealOrder, scoreInsight } from '../src/engine/auction';
+import { cashPerSlot, computeGameAnalytics, createNewGameState, formatPoints, revealOrder, scoreInsight } from '../src/engine/auction';
 import { applyCommission } from '../src/engine/commissions';
 import { dealFieldNotes } from '../src/engine/hidden';
 import { CITIES } from '../src/data/cities';
@@ -52,15 +52,21 @@ test('fair values of paid lots add up to the money spent; free lots take no shar
   assert.ok(fairValues([player('A', 500, [lot('f', 300, 0, true)])]).f > 0);
 });
 
+test('points are the stored score over five, so lots visibly add up to their total', () => {
+  assert.deepEqual([500, 337, 338, 3000].map(formatPoints), ['100', '67.4', '67.6', '600']);
+  assert.equal(formatPoints(337 + 338), '135');
+  assert.equal(formatPoints(6000), '1,200');
+});
+
 test('scoreInsight names the highest and lowest factors, earlier one on a tie', () => {
   const c = { ...city('c', 300), scores: [30, 48, 30, 30, 19, 48, 30, 19, 30, 30] as City['scores'] };
-  assert.equal(scoreInsight(c), 'Carried by Infrastructure 48, held back by Safety 19.');
+  assert.equal(scoreInsight(c), 'Carried by Infrastructure 9.6, held back by Safety 3.8.');
 });
 
 test('the share receipt has the result and leaves out a bargain nobody made', () => {
   const url = 'https://example.test';
   const text = buildReceiptText(computeGameAnalytics(match(180), 3, 500), { mode: 'countries', commission: 'heritage' }, url);
-  for (const part of ['Countries · Heritage', 'Champion: B', '1,010 / 1,500', 'Best bargain', url]) {
+  for (const part of ['Countries · Heritage', 'Champion: B', '202 / 300', 'Best bargain', url]) {
     assert.ok(text.includes(part), `${part}\n${text}`);
   }
   const free = [player('A', 500, [lot('f', 300, 0, true)])];
@@ -108,7 +114,7 @@ test('a new game deals lots scored for its commission, Classic by default', () =
 
 test('scoreInsight ignores factors the client does not count', () => {
   const c = { ...city('c', 300), scores: [50, 1, 30, 30, 30, 44, 30, 20, 30, 30] as City['scores'] };
-  assert.equal(scoreInsight(c, 'heritage'), 'Carried by Culture 44, held back by Tourism 20.');
+  assert.equal(scoreInsight(c, 'heritage'), 'Carried by Culture 8.8, held back by Tourism 4.');
 });
 
 test('the reveal alternates players and saves each best lot for last', () => {
