@@ -4,7 +4,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { PROJECT_ID, signInTestUser } from './emulator';
-import type { RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
+import { revealOrder } from '../src/engine/auction';
+import type { RoomSettings, RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
 
 const PORT = 3987;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -66,7 +67,7 @@ function sign(receipt: SignedMatchReceipt): SignedMatchReceipt {
   const { sig: _sig, ...r } = receipt;
   const sorted = (rec: object) => Object.fromEntries(Object.entries(rec).sort(([a], [b]) => (a < b ? -1 : 1)));
   const canonical = JSON.stringify({
-    v: 2, receiptId: r.receiptId, nonce: r.nonce, roomCode: r.roomCode, mode: r.mode,
+    v: 3, receiptId: r.receiptId, nonce: r.nonce, roomCode: r.roomCode, mode: r.mode, commission: r.commission,
     championName: r.championName, championScore: r.championScore, maxScore: r.maxScore,
     playerCount: r.playerCount, citiesPerPlayer: r.citiesPerPlayer, mvpName: r.mvpName, mvpScore: r.mvpScore,
     playerScores: sorted(r.playerScores), seatOwners: sorted(r.seatOwners), issuedAt: r.issuedAt, expiresAt: r.expiresAt,
@@ -88,13 +89,13 @@ test('serves the app but not the server bundle', async () => {
   }
 });
 
-test('two signed-in players finish a match; results persist and cannot be replayed', async () => {
-  const alice = await signInTestUser('alice');
-  const bob = await signInTestUser('bob');
+/** Two signed-in players bid through a whole match. */
+async function playSignedMatch(names: [string, string], commission: RoomSettings['commission']) {
+  const [alice, bob] = [await signInTestUser(names[0]), await signInTestUser(names[1])];
 
   const created = await call(
     '/api/rooms/create',
-    { playerName: 'Alice', settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100 } },
+    { playerName: 'Alice', settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100, commission } },
     { 'X-Firebase-Id-Token': alice.idToken }
   );
   assert.equal(created.status, 200);
@@ -110,7 +111,10 @@ test('two signed-in players finish a match; results persist and cannot be replay
     return res.data.snapshot;
   };
 
+  const kept = await act(host, { type: 'room:updateSettings', settings: { commission: 'constructor' } });
+  assert.equal(kept.settings.commission, commission, 'an unknown commission keeps the current one');
   let snap = await act(host, { type: 'room:start' });
+  let firstUp: string | null | undefined;
   let sawBidding = false;
   for (let step = 0; snap.gameState?.phase !== 'RESULTS'; step++) {
     assert.ok(step < 100, 'match did not finish');
@@ -125,16 +129,26 @@ test('two signed-in players finish a match; results persist and cannot be replay
       const active = seats.find((s) => s.playerId === gs.activePlayerId)!;
       snap = await act(active, gs.currentBid === 0 ? { type: 'auction:bid', amount: 10 } : { type: 'auction:pass' });
     } else if (gs.phase === 'AUTO_AWARD') snap = await act(host, { type: 'auction:confirmAutoAward' });
-    else if (gs.phase === 'REVEAL_CEREMONY') snap = await act(host, { type: 'reveal:finish' });
+    else if (gs.phase === 'REVEAL_CEREMONY') {
+      firstUp = snap.revealSync!.nextRevealId;
+      assert.ok(gs.players.every((p) => p.cities.every((c) => c.city.total === 0)), 'scores must stay sealed');
+      snap = await act(host, { type: 'reveal:finish' });
+    }
     else snap = await act(host, { type: 'auction:nextLot' });
   }
   assert.ok(sawBidding);
+  assert.equal(firstUp, revealOrder(snap.gameState!.players, 2)[0], 'the server names the next lot to unseal');
 
   const receipt = snap.matchReceipt!;
   assert.deepEqual(receipt.seatOwners, { [host.playerId]: alice.uid, [guest.playerId]: bob.uid });
 
   const submit = (idToken: string, playerId: string, r: SignedMatchReceipt = receipt) =>
     call('/api/matches/submit', { playerId, receipt: r }, bearer(idToken));
+  return { alice, bob, host, guest, snap, receipt, submit };
+}
+
+test('two signed-in players finish a match; results persist and cannot be replayed', async () => {
+  const { alice, bob, host, guest, receipt, submit } = await playSignedMatch(['alice', 'bob'], 'classic');
 
   assert.equal((await call('/api/matches/submit', { playerId: host.playerId, receipt })).status, 401);
   assert.equal((await submit(alice.idToken, guest.playerId)).data.code, 'RECEIPT_OWNERSHIP_MISMATCH');
@@ -165,6 +179,31 @@ test('two signed-in players finish a match; results persist and cannot be replay
   const mine = await call('/api/matches/mine', undefined, bearer(alice.idToken));
   assert.deepEqual(mine.data.items.map((m: { receiptId: string }) => m.receiptId), [receipt.receiptId]);
   assert.equal(mine.data.items[0].playerScore, receipt.playerScores[host.playerId]);
+});
+
+test('a commission match is recorded once but stays off the leaderboard', async () => {
+  const { alice, host, snap, receipt, submit } = await playSignedMatch(['carol', 'dave'], 'heritage');
+  assert.equal(snap.gameState!.commission, 'heritage');
+  for (const { city } of snap.gameState!.players.flatMap((p) => p.cities)) {
+    const { 2: beauty, 5: culture, 7: tourism } = city.scores;
+    assert.equal(city.total, Math.round(((beauty + culture + tourism) * 10) / 3), city.name);
+  }
+
+  const asClassic = await submit(alice.idToken, host.playerId, { ...receipt, commission: 'classic' });
+  assert.equal(asClassic.data.code, 'INVALID_SIGNATURE');
+  const saved = await submit(alice.idToken, host.playerId);
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.leaderboardEntry, null);
+  assert.equal((await submit(alice.idToken, host.playerId)).data.code, 'RECEIPT_REPLAYED');
+
+  const mine = await call('/api/matches/mine', undefined, bearer(alice.idToken));
+  assert.deepEqual(
+    mine.data.items.map((m: { receiptId: string; commission: string }) => [m.receiptId, m.commission]),
+    [[receipt.receiptId, 'heritage']]
+  );
+  const board = await call('/api/leaderboard?limit=50');
+  assert.equal(board.status, 200);
+  assert.ok(!board.data.items.some((i: { receiptId: string }) => i.receiptId === receipt.receiptId));
 });
 
 type Seat = { playerId: string; sessionToken: string };

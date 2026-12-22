@@ -14,7 +14,9 @@ import {
   getNextEligiblePlayerId,
   getOpeningPlayerId,
   validateBidAmount,
+  revealOrder,
 } from './src/engine/auction';
+import { isCommissionId } from './src/engine/commissions';
 import {
   CITIES_PER_PLAYER,
   MIN_BID,
@@ -133,11 +135,12 @@ function sortRecord<T extends string | number>(rec: Record<string, T>): Record<s
 
 function computeReceiptSignature(payload: Omit<SignedMatchReceipt, 'sig'>): string {
   const canonical = JSON.stringify({
-    v: 2,
+    v: 3,
     receiptId: payload.receiptId,
     nonce: payload.nonce,
     roomCode: payload.roomCode,
     mode: payload.mode,
+    commission: payload.commission,
     championName: payload.championName,
     championScore: payload.championScore,
     maxScore: payload.maxScore,
@@ -155,11 +158,12 @@ function computeReceiptSignature(payload: Omit<SignedMatchReceipt, 'sig'>): stri
 
 function validateReceiptStructure(raw: unknown): SignedMatchReceipt | null {
   if (!isPlainSafeObject(raw)) return null;
-  if (raw.v !== 2) return null;
+  if (raw.v !== 3) return null;
   if (typeof raw.receiptId !== 'string' || !/^rcpt_[a-f0-9]{24}$/.test(raw.receiptId)) return null;
   if (typeof raw.nonce !== 'string' || !/^[a-f0-9]{32}$/.test(raw.nonce)) return null;
   if (typeof raw.roomCode !== 'string' || !/^[A-Z0-9]{4}$/.test(raw.roomCode)) return null;
   if (raw.mode !== 'cities' && raw.mode !== 'countries') return null;
+  if (!isCommissionId(raw.commission)) return null;
   if (typeof raw.championName !== 'string' || raw.championName.length < 1 || raw.championName.length > 40) return null;
   if (typeof raw.citiesPerPlayer !== 'number' || !Number.isInteger(raw.citiesPerPlayer) || raw.citiesPerPlayer < 2 || raw.citiesPerPlayer > 12) return null;
   if (typeof raw.playerCount !== 'number' || !Number.isInteger(raw.playerCount) || raw.playerCount < 2 || raw.playerCount > 8) return null;
@@ -195,11 +199,12 @@ function validateReceiptStructure(raw: unknown): SignedMatchReceipt | null {
   }
 
   return {
-    v: 2,
+    v: 3,
     receiptId: raw.receiptId,
     nonce: raw.nonce,
     roomCode: raw.roomCode,
     mode: raw.mode,
+    commission: raw.commission,
     championName: raw.championName,
     championScore: raw.championScore,
     maxScore: raw.maxScore,
@@ -244,11 +249,12 @@ function mintMatchReceiptOnce(room: RoomRecord): SignedMatchReceipt | null {
 
   const issuedAt = Date.now();
   const unsigned: Omit<SignedMatchReceipt, 'sig'> = {
-    v: 2,
+    v: 3,
     receiptId: `rcpt_${crypto.randomBytes(12).toString('hex')}`,
     nonce: crypto.randomBytes(16).toString('hex'),
     roomCode: room.code,
     mode: gs.mode,
+    commission: gs.commission,
     championName: champ.player.name.slice(0, 40),
     championScore: champ.totalScore,
     maxScore: gs.citiesPerPlayer * 500,
@@ -304,7 +310,8 @@ function sanitizeSettings(
       : current.startingBudget;
   const minBudget = Math.max(50, citiesPerPlayer * MIN_BID);
   const startingBudget = Math.max(minBudget, Math.min(50_000, rawBudget));
-  return { mode, startingBudget, citiesPerPlayer };
+  const commission = isCommissionId(patch.commission) ? patch.commission : current.commission;
+  return { mode, commission, startingBudget, citiesPerPlayer };
 }
 
 function generateRoomCode(): string {
@@ -450,6 +457,11 @@ function buildSnapshot(room: RoomRecord, viewerId: string): RoomSnapshot {
     }
     revealSyncOut = {
       ...room.revealSync,
+      nextRevealId: room.gameState
+        ? revealOrder(room.gameState.players, room.gameState.citiesPerPlayer).find(
+            (id) => !room.revealSync!.revealedCityIds.includes(id)
+          ) ?? null
+        : null,
       revealedCityIds: [...room.revealSync.revealedCityIds],
       revealedFairValues,
       revealedValueGaps,
@@ -511,28 +523,10 @@ function getRevealSequence(gs: AuctionGameState) {
   const valuationById = new Map<string, (typeof analytics.allValuations)[number]>();
   analytics.allValuations.forEach((v) => valuationById.set(v.city.id, v));
 
-  const seq: {
-    cityId: string;
-    cityName: string;
-    total: number;
-    valueGap: number;
-  }[] = [];
-
-  for (let slot = 0; slot < gs.citiesPerPlayer; slot++) {
-    for (const player of gs.players) {
-      const ac = player.cities[slot];
-      if (ac) {
-        const val = valuationById.get(ac.city.id);
-        seq.push({
-          cityId: ac.city.id,
-          cityName: ac.city.name,
-          total: ac.city.total,
-          valueGap: val?.valueGap ?? 0,
-        });
-      }
-    }
-  }
-  return seq;
+  return revealOrder(gs.players, gs.citiesPerPlayer).map((cityId) => {
+    const { city, valueGap } = valuationById.get(cityId)!;
+    return { cityId, cityName: city.name, total: city.total, valueGap };
+  });
 }
 
 function refreshTeasers(room: RoomRecord): void {
@@ -1201,7 +1195,8 @@ function startNewMatchInRoom(room: RoomRecord, shuffleOrder: boolean): void {
     true,
     true,
     room.settings.startingBudget,
-    room.settings.citiesPerPlayer
+    room.settings.citiesPerPlayer,
+    room.settings.commission
   );
 
   // Align game player IDs & colors strictly to authoritative room member IDs
@@ -1330,6 +1325,7 @@ function createRoomRecord(
   const settings = sanitizeSettings(
     {
       mode: 'cities',
+      commission: 'classic',
       startingBudget: STARTING_BUDGET,
       citiesPerPlayer: CITIES_PER_PLAYER,
     },
@@ -1943,7 +1939,7 @@ function executeRoomCommand(
         revealedCityIds: allIds,
         activeRevealCityId: null,
       };
-      // Mint v2 HMAC receipt exactly ONCE when transitioning to RESULTS so signatures are immutable.
+      // Mint the HMAC receipt exactly ONCE when transitioning to RESULTS so signatures are immutable.
       room.currentMatchReceipt = mintMatchReceiptOnce(room);
       broadcastRoom(room, { type: 'victory' });
       return;
@@ -2033,7 +2029,7 @@ async function startServer(): Promise<void> {
     const body = isPlainSafeObject(req.body) ? req.body : {};
     const receipt = validateReceiptStructure(body.receipt ?? body);
     if (!receipt) {
-      res.status(400).json({ ok: false, valid: false, message: 'Malformed v2 receipt payload.' });
+      res.status(400).json({ ok: false, valid: false, message: 'Malformed receipt payload.' });
       return;
     }
 
@@ -2096,7 +2092,11 @@ async function startServer(): Promise<void> {
     const playerId = typeof body.playerId === 'string' ? body.playerId : '';
     const receipt = validateReceiptStructure(body.receipt);
     if (!playerId || !receipt) {
-      res.status(400).json({ ok: false, code: 'MALFORMED_RECEIPT', message: 'Invalid match receipt payload.' });
+      res.status(400).json({
+        ok: false,
+        code: 'MALFORMED_RECEIPT',
+        message: 'This receipt is invalid or from an older version of the game.',
+      });
       return;
     }
 
@@ -2151,6 +2151,7 @@ async function startServer(): Promise<void> {
         ownerUid: verifiedUser.uid,
         displayName: safeDisplayName || 'Player',
         mode: receipt.mode,
+        commission: receipt.commission,
         championName: receipt.championName,
         championScore: receipt.championScore,
         playerScore,

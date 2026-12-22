@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import { getApp, getApps, initializeApp, cert, applicationDefault, type ServiceAccount } from 'firebase-admin/app';
 import { getAuth, type Auth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore';
-import type { GameMode } from '../src/types/game';
+import { isCommissionId } from '../src/engine/commissions';
+import type { CommissionId, GameMode } from '../src/types/game';
 import type { ServerLeaderboardEntry, ServerVerifiedMatch } from '../src/types/multiplayer';
 
 export interface VerifiedFirebaseUser {
@@ -21,6 +22,7 @@ export interface MatchSubmissionWriteInput {
   ownerUid: string;
   displayName: string;
   mode: GameMode;
+  commission: CommissionId;
   championName: string;
   championScore: number;
   playerScore: number;
@@ -46,7 +48,7 @@ export interface DurableMatchLedger {
   readonly mode: 'firestore' | 'memory';
   submitVerifiedMatch(input: MatchSubmissionWriteInput): Promise<{
     match: ServerVerifiedMatch;
-    leaderboardEntry: ServerLeaderboardEntry;
+    leaderboardEntry: ServerLeaderboardEntry | null;
   }>;
   isReplayed(receiptKey: string, nonceKey: string): Promise<boolean>;
   getLeaderboard(mode: 'all' | GameMode, maxItems: number): Promise<ServerLeaderboardEntry[]>;
@@ -276,7 +278,7 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
 
   async submitVerifiedMatch(input: MatchSubmissionWriteInput): Promise<{
     match: ServerVerifiedMatch;
-    leaderboardEntry: ServerLeaderboardEntry;
+    leaderboardEntry: ServerLeaderboardEntry | null;
   }> {
     const rId = makeDocIdSafe(input.receiptKey);
     const nId = makeDocIdSafe(input.nonceKey);
@@ -288,6 +290,7 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
     const match: ServerVerifiedMatch = {
       id: input.entryId,
       mode: input.mode,
+      commission: input.commission,
       championName: input.championName,
       championScore: input.championScore,
       playerScore: input.playerScore,
@@ -304,7 +307,8 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
       createdAtMs: input.createdAtMs,
     };
 
-    const leaderboardEntry: ServerLeaderboardEntry = {
+    // Commission scores run higher than Classic ones, so only Classic is ranked.
+    const leaderboardEntry: ServerLeaderboardEntry | null = input.commission !== 'classic' ? null : {
       id: input.entryId,
       displayName: input.displayName,
       mode: input.mode,
@@ -343,6 +347,7 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
       tx.create(matchRef, {
         ownerId: input.ownerUid,
         mode: input.mode,
+        commission: input.commission,
         championName: input.championName,
         championScore: input.championScore,
         playerScore: input.playerScore,
@@ -359,7 +364,7 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
         createdAtMs: input.createdAtMs,
         createdAt: FieldValue.serverTimestamp(),
       });
-      tx.create(lbRef, {
+      if (leaderboardEntry) tx.create(lbRef, {
         ownerId: input.ownerUid,
         displayName: input.displayName,
         mode: input.mode,
@@ -437,6 +442,7 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
       return {
         id: docSnap.id,
         mode: d.mode === 'countries' ? 'countries' : 'cities',
+        commission: isCommissionId(d.commission) ? d.commission : 'classic',
         championName: String(d.championName ?? 'Champion').slice(0, 40),
         championScore: Number(d.championScore ?? 0),
         playerScore: Number(d.playerScore ?? 0),
@@ -481,7 +487,7 @@ export class MemoryMatchLedger implements DurableMatchLedger {
 
   async submitVerifiedMatch(input: MatchSubmissionWriteInput): Promise<{
     match: ServerVerifiedMatch;
-    leaderboardEntry: ServerLeaderboardEntry;
+    leaderboardEntry: ServerLeaderboardEntry | null;
   }> {
     if (this.usedReceiptKeys.has(input.receiptKey) || this.usedNonceKeys.has(input.nonceKey)) {
       throw new ReplayDetectedError();
@@ -495,6 +501,7 @@ export class MemoryMatchLedger implements DurableMatchLedger {
     const match: ServerVerifiedMatch = {
       id: input.entryId,
       mode: input.mode,
+      commission: input.commission,
       championName: input.championName,
       championScore: input.championScore,
       playerScore: input.playerScore,
@@ -511,7 +518,8 @@ export class MemoryMatchLedger implements DurableMatchLedger {
       createdAtMs: input.createdAtMs,
     };
 
-    const leaderboardEntry: ServerLeaderboardEntry = {
+    // Commission scores run higher than Classic ones, so only Classic is ranked.
+    const leaderboardEntry: ServerLeaderboardEntry | null = input.commission !== 'classic' ? null : {
       id: input.entryId,
       displayName: input.displayName,
       mode: input.mode,
@@ -531,7 +539,7 @@ export class MemoryMatchLedger implements DurableMatchLedger {
       this.verifiedMatches.length = MAX_VERIFIED_MATCHES_MEM;
     }
 
-    this.leaderboard.push({ ...leaderboardEntry, ownerUid: input.ownerUid });
+    if (leaderboardEntry) this.leaderboard.push({ ...leaderboardEntry, ownerUid: input.ownerUid });
     this.leaderboard.sort((a, b) =>
       b.normalizedPct !== a.normalizedPct
         ? b.normalizedPct - a.normalizedPct

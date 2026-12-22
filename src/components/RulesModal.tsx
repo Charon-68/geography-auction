@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { FACTORS } from '../types/game';
+import { COMMISSION_IDS, COMMISSIONS } from '../engine/commissions';
 import { CITY_STATS } from '../data/cities';
 import { COUNTRY_STATS } from '../data/countries';
 import { AtlasButton } from './AtlasControls';
@@ -92,6 +93,24 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
                     </div>
                   ))}
                 </div>
+              </section>
+
+              <section className="pt-5 atlas-rule-t">
+                <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-2.5">
+                  Commissions
+                </h3>
+                <p>
+                  Choose who the table is bidding for. In Classic all ten factors count. Any other client counts three,
+                  scaled to the same 500 per lot. Only Classic matches enter the online leaderboard.
+                </p>
+                <ul className="mt-2.5 space-y-1">
+                  {COMMISSION_IDS.filter((id) => id !== 'classic').map((id) => (
+                    <li key={id}>
+                      <strong className="text-[#1F2922] dark:text-[#EAE3D2]">{COMMISSIONS[id].label}:</strong>{' '}
+                      {COMMISSIONS[id].factors.map((f) => f.shortLabel).join(', ')}
+                    </li>
+                  ))}
+                </ul>
               </section>
 
               <section className="pt-5 atlas-rule-t">

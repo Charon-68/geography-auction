@@ -21,6 +21,7 @@ import {
   type CloudSyncStatus,
 } from '../services/cloudSync';
 import type { ServerLeaderboardEntry, ServerVerifiedMatch } from '../types/multiplayer';
+import { commissionTag } from '../engine/commissions';
 import { loadMatchHistory } from '../utils/history';
 import { FIREBASE_USAGE_URL, isFirebaseConfigured } from '../lib/firebase';
 import type { GameMode } from '../types/game';
@@ -417,7 +418,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
                               )}
                             </div>
                             <div className="text-[#66614F] dark:text-[#8A96A3] capitalize">
-                              {m.playedAt} · {m.mode} · Online Verified · {m.playerCount}p
+                              {m.playedAt} · {m.mode}{commissionTag(m.commission)} · Online Verified · {m.playerCount}p
                             </div>
                           </div>
                           <div className="text-right font-mono-tabular shrink-0">
@@ -482,7 +483,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
                             {rec.championName}
                           </div>
                           <div className="text-[#66614F] dark:text-[#8A96A3] capitalize">
-                            {rec.playedAt} · {rec.mode} · Local · {rec.playerCount}p
+                            {rec.playedAt} · {rec.mode}{commissionTag(rec.commission)} · Local · {rec.playerCount}p
                           </div>
                         </div>
                         <div className="text-right font-mono-tabular shrink-0">

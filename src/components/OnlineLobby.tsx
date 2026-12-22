@@ -13,10 +13,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { GameMode } from '../types/game';
+import type { CommissionId, GameMode } from '../types/game';
 import type { RoomSettings, RoomSnapshot } from '../types/multiplayer';
 import type { ConnectionState } from '../hooks/useMultiplayerRoom';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
+import { CommissionPicker } from './Commission';
 import { audio } from '../utils/sound';
 import { copyText } from '../utils/share';
 
@@ -26,6 +27,7 @@ const MAX_PICKS = 12;
 
 interface OnlineEntryCardProps {
   mode: GameMode;
+  commission: CommissionId;
   defaultName: string;
   initialBudget: number;
   initialPicksPerPlayer: number;
@@ -39,6 +41,7 @@ interface OnlineEntryCardProps {
 
 export function OnlineEntryCard({
   mode,
+  commission,
   defaultName,
   initialBudget,
   initialPicksPerPlayer,
@@ -77,6 +80,7 @@ export function OnlineEntryCard({
     const safeName = playerName.trim() || 'Host';
     onCreateRoom(safeName, {
       mode,
+      commission,
       startingBudget: initialBudget,
       citiesPerPlayer: initialPicksPerPlayer,
     });
@@ -416,6 +420,12 @@ export function OnlineLobbyView({
                   ]}
                 />
               </div>
+
+              <CommissionPicker
+                value={settings.commission}
+                onChange={isHost ? (commission) => onUpdateSettings({ commission }) : undefined}
+                accent={isCountries ? 'ocean' : 'forest'}
+              />
 
               <div>
                 <div className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-2">Buy-in each</div>

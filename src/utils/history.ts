@@ -1,9 +1,10 @@
-import type { GameMode } from '../types/game';
+import type { CommissionId, GameMode } from '../types/game';
 
 export interface SavedMatchRecord {
   id: string;
   playedAt: string;
   mode: GameMode;
+  commission?: CommissionId;
   championName: string;
   championScore: number;
   playerCount: number;
