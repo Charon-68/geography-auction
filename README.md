@@ -10,16 +10,19 @@
 
 <br />
 
+### [Play Live on Render → https://meridian-auction.onrender.com/](https://meridian-auction.onrender.com/)
+
+[![Play Live](https://img.shields.io/badge/Play_Live-Render-46E3B7?style=for-the-badge&logo=render&logoColor=0E141B)](https://meridian-auction.onrender.com/)
 [![React 19](https://img.shields.io/badge/React-19-1E4D6B?style=for-the-badge&logo=react&logoColor=EAE3D2)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-2E5A3E?style=for-the-badge&logo=typescript&logoColor=EAE3D2)](https://www.typescriptlang.org/)
 [![Vite 8](https://img.shields.io/badge/Vite-8-C6922C?style=for-the-badge&logo=vite&logoColor=1F2922)](https://vite.dev/)
 [![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-B84A35?style=for-the-badge&logo=tailwindcss&logoColor=EAE3D2)](https://tailwindcss.com/)
 [![Express](https://img.shields.io/badge/Express-Server-0E141B?style=for-the-badge&logo=express&logoColor=D9A744)](https://expressjs.com/)
-[![Deploy to Render](https://img.shields.io/badge/Deploy-Render-46E3B7?style=for-the-badge&logo=render&logoColor=0E141B)](https://render.com/deploy?repo=https://github.com/Charon-68/geography-auction)
+[![Deploy to Render](https://img.shields.io/badge/Deploy-Render-2E3B4A?style=for-the-badge&logo=render&logoColor=46E3B7)](https://render.com/deploy?repo=https://github.com/Charon-68/geography-auction)
 
 <br />
 
-[**Play Now / Deploy**](https://render.com/deploy?repo=https://github.com/Charon-68/geography-auction) · [**Game Modes**](#-two-decks-two-ways-to-play) · [**Features**](#-whats-inside) · [**Controls**](#-keyboard-shortcuts) · [**Architecture**](#-architecture)
+[**Play Live (Render)**](https://meridian-auction.onrender.com/) · [**Deploy**](https://render.com/deploy?repo=https://github.com/Charon-68/geography-auction) · [**Game Modes**](#-two-decks-two-ways-to-play) · [**Features**](#-whats-inside) · [**Controls**](#-keyboard-shortcuts) · [**Architecture**](#-architecture)
 
 </div>
 
