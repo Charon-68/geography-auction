@@ -14,7 +14,7 @@ const LABEL = 'text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]';
 const ACCENT = 'accent-[#2E5A3E] dark:accent-[#D9A744]';
 
 export function SoundModal({ open, onClose, sound, onChange }: SoundModalProps) {
-  const slider = (key: 'music' | 'effects', label: string) => (
+  const slider = (key: 'musicVolume' | 'effects', label: string) => (
     <label className={`block ${LABEL}`}>
       <span className="flex justify-between gap-4">
         {label}
@@ -60,7 +60,7 @@ export function SoundModal({ open, onClose, sound, onChange }: SoundModalProps) 
       </div>
       {toggle('soundEnabled', 'All sound')}
       <div className="my-2 space-y-2 py-3 atlas-rule-t atlas-rule-b">
-        {slider('music', 'Music')}
+        {slider('musicVolume', 'Music')}
         {slider('effects', 'Effects')}
       </div>
       {toggle('voiceEnabled', 'Auctioneer voice')}

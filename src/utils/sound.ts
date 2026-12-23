@@ -5,12 +5,12 @@ export interface SoundSettings {
   soundEnabled: boolean;
   voiceEnabled: boolean;
   /** 0 to 1, as the slider shows it. */
-  music: number;
+  musicVolume: number;
   effects: number;
   haptics: boolean;
 }
 
-export const DEFAULT_SOUND: SoundSettings = { soundEnabled: true, voiceEnabled: true, music: 0.5, effects: 0.8, haptics: true };
+export const DEFAULT_SOUND: SoundSettings = { soundEnabled: true, voiceEnabled: true, musicVolume: 0.1, effects: 0.8, haptics: true };
 
 /** iPhones and iPads give web pages no way to vibrate. */
 export const canVibrate = () => 'vibrate' in navigator && window.matchMedia('(pointer: coarse)').matches;
@@ -58,16 +58,16 @@ class AuctionAudio {
 
   private updateVolumes(): void {
     if (!this.ctx) return;
-    const { soundEnabled, music, effects } = this.settings;
+    const { soundEnabled, musicVolume, effects } = this.settings;
     const set = (node: GainNode | null, value: number) => node?.gain.setTargetAtTime(value, this.ctx!.currentTime, 0.03);
     set(this.master, soundEnabled ? 1 : 0);
     set(this.effects, loudness(effects) * 1.55);
-    set(this.musicOut, loudness(music) * 4);
+    set(this.musicOut, loudness(musicVolume) * 4);
   }
 
   private updateMusic(): void {
     if (!this.music) return;
-    if (this.settings.soundEnabled && this.settings.music > 0 && !document.hidden && this.ctx?.state === 'running') this.music.play(this.scene);
+    if (this.settings.soundEnabled && this.settings.musicVolume > 0 && !document.hidden && this.ctx?.state === 'running') this.music.play(this.scene);
     else this.music.stop();
   }
 
@@ -220,7 +220,7 @@ class AuctionAudio {
       const utter = new SpeechSynthesisUtterance(phrase);
       utter.rate = rate;
       utter.pitch = pitch;
-      utter.volume = 0.88;
+      utter.volume = 0.65;
       if (onEnd) {
         const startedAt = performance.now();
         utter.onend = () => window.setTimeout(finish, Math.max(340, minMs - (performance.now() - startedAt)));

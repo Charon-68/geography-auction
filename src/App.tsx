@@ -166,8 +166,8 @@ export default function App() {
 
   useEffect(() => {
     audio.apply(sound);
-    const { soundEnabled, voiceEnabled, music, effects, haptics } = sound;
-    storeSettings({ soundEnabled, voiceEnabled, music, effects, haptics });
+    const { soundEnabled, voiceEnabled, musicVolume, effects, haptics } = sound;
+    storeSettings({ soundEnabled, voiceEnabled, musicVolume, effects, haptics });
   }, [sound]);
 
   // Silently bind the signed-in account to active room seat prior to RESULTS
