@@ -158,6 +158,8 @@ for (const theme of ['light', 'dark'] as const) {
     await search.waitFor();
     await page.waitForTimeout(1500);
     await check('Learn');
+    const zoom = await page.evaluate(() => Number(/scale\(([\d.]+)/.exec(document.querySelector<SVGGElement>('svg[role=img] g')!.style.transform)![1]));
+    assert.ok(zoom > 1.5, `an upright phone starts close enough to read the map, not at ${zoom}`);
     await search.click();
     await check('Learn: the country list');
     await search.fill('Chad');

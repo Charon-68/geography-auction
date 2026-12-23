@@ -1433,7 +1433,7 @@ export function AuctionStage({
                           <CountryFlag
                             country={ac.city.country}
                             isoCode={ac.city.isoCode}
-                            className="h-2.5 w-3.5 rounded-[1px] border border-[#1F2922]/20 dark:border-white/20 shrink-0"
+                            className="h-2.5 w-3.5 shrink-0"
                           />
                           <span className="truncate font-medium text-[#1F2922] dark:text-[#EAE3D2]">
                             {ac.city.name}

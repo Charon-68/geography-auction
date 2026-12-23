@@ -114,7 +114,7 @@ export function QuizResult({ quiz, title, answers, timeMs, headline, isBest = fa
                   {quiz.questions.map((q, i) =>
                     isRight(q, answers[i]) ? null : (
                       <li key={q.code} className="flex items-center gap-3 py-2 atlas-rule-t">
-                        <CountryFlag country={countryName(q.code)} isoCode={q.code} label="" className="h-6 w-9 shrink-0 rounded-[2px] border border-[#1F2922]/20 dark:border-white/15" />
+                        <CountryFlag country={countryName(q.code)} isoCode={q.code} label="" className="h-6 w-9 shrink-0" />
                         <span className="min-w-0 text-sm">
                           <strong className="block truncate text-[#1F2922] dark:text-[#EAE3D2]">{countryName(q.code)}</strong>
                           {answers[i] && <span className={`block truncate text-xs ${MUTED}`}>You picked {countryName(answers[i])}</span>}

@@ -248,8 +248,7 @@ function BigFlag({ code, label, className = '' }: { code: string; label?: string
       country={countryName(code)}
       isoCode={code}
       label={label}
-      preserveAspectRatio="xMidYMid meet"
-      className={`block shrink-0 rounded-[3px] shadow-[0_0_0_1.5px_rgba(31,41,34,0.6)] dark:shadow-[0_0_0_1.5px_#39485A] ${className}`}
+      className={`block shrink-0 ${className}`}
     />
   );
 }
@@ -317,7 +316,7 @@ function CountryChips({ title, codes, onVisit }: { title: string; codes: readonl
             }}
             className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border-[1.5px] border-[#CBBBA0] bg-[#FCF8EE] px-2.5 text-sm font-semibold whitespace-nowrap text-[#1F2922] transition-colors hover:border-[#1F2922] dark:border-[#324152] dark:bg-[#1C2733] dark:text-[#EAE3D2] dark:hover:border-[#8A96A3]"
           >
-            <CountryFlag country={countryName(code)} isoCode={code} label="" className="h-4 w-6 rounded-[2px]" />
+            <CountryFlag country={countryName(code)} isoCode={code} label="" className="h-4 w-6" />
             {countryName(code)}
           </button>
         ))}

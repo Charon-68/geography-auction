@@ -94,7 +94,7 @@ export function LearnSearch({ region, record, onPick }: LearnSearchProps) {
               onMouseMove={() => i !== active && setActive(i)}
               className={`flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2] ${i === active ? 'bg-[#E8DCC2] dark:bg-[#222F3D]' : ''}`}
             >
-              <CountryFlag country={countryName(code)} isoCode={code} label="" className="h-4 w-6 shrink-0 rounded-[2px]" />
+              <CountryFlag country={countryName(code)} isoCode={code} label="" className="h-4 w-6 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{countryName(code)}</span>
               {known.length > 0 && <span className={`text-xs font-medium ${BODY}`}>{known.join(' and ')} known</span>}
             </li>

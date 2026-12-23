@@ -87,8 +87,8 @@ export function LocationPostcard({
             <CountryFlag
               country={country}
               isoCode={isoCode}
-              className="h-full w-full object-cover scale-105 opacity-72"
-              preserveAspectRatio="xMidYMid slice"
+              className="h-full w-full scale-105 opacity-72"
+              isBackdrop
             />
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[#1F2922]/36 dark:bg-[#0E141B]/42" />
           </div>
@@ -115,7 +115,7 @@ export function LocationPostcard({
             <CountryFlag
               country={country}
               isoCode={isoCode}
-              className="block h-5 w-7 rounded-[1px]"
+              className="block h-5 w-7"
             />
           </div>
         )}

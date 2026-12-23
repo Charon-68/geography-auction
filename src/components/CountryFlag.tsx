@@ -1,28 +1,28 @@
-import { useSyncExternalStore, type ComponentType, type SVGProps } from 'react';
+import { useSyncExternalStore } from 'react';
 import { getCountryIsoCode } from '../data/countryCodes';
 
 interface CountryFlagProps {
   country: string;
   isoCode?: string;
+  /** The box to fit the flag into. Flags have different shapes, so give the box no border of its own. */
   className?: string;
-  preserveAspectRatio?: string;
+  /** Fills the whole box and crops the flag, for a background. */
+  isBackdrop?: boolean;
   /** What a screen reader says. The default names the country, which a quiz must not. */
   label?: string;
 }
 
-type FlagMap = Record<string, ComponentType<SVGProps<SVGSVGElement>>>;
-
-let flags: FlagMap | null = null;
+let flags: Record<string, string> | null = null;
 let loading = false;
 const listeners = new Set<() => void>();
 
-/** The drawings of all flags weigh as much as the rest of the game, so they follow the first screen, which has none. */
+/** The flags weigh as much as the rest of the game, so they follow the first screen, which has none. */
 export function loadFlags(): void {
   if (flags || loading) return;
   loading = true;
-  import('country-flag-icons/react/3x2').then(
-    (icons) => {
-      flags = icons as unknown as FlagMap;
+  import('../data/flagImages').then(
+    (module) => {
+      flags = module.FLAG_IMAGES;
       listeners.forEach((notify) => notify());
     },
     () => {
@@ -37,31 +37,15 @@ function subscribe(notify: () => void): () => void {
   return () => listeners.delete(notify);
 }
 
-/**
- * Renders a crisp inline SVG flag straight from bundled country-flag-icons
- * with zero external network dependency.
- */
-export function CountryFlag({
-  country,
-  isoCode,
-  className = 'w-6 h-4 rounded-[2px]',
-  preserveAspectRatio = 'xMidYMid slice',
-  label = `${country} flag`,
-}: CountryFlagProps) {
+/** A country's real flag in its real shape: Switzerland is square, Qatar is long, Nepal is two triangles. */
+export function CountryFlag({ country, isoCode, className = 'w-6 h-4', isBackdrop = false, label = `${country} flag` }: CountryFlagProps) {
   const code = (isoCode || getCountryIsoCode(country) || '').toUpperCase();
-  const icons = useSyncExternalStore(subscribe, () => flags);
-  const FlagComponent = code ? icons?.[code] : undefined;
+  const images = useSyncExternalStore(subscribe, () => flags);
+  const src = code ? images?.[code] : undefined;
 
-  if (!FlagComponent) {
+  if (!src) {
     // Holds the place until the flags arrive, so nothing jumps
-    return icons ? null : <span aria-hidden="true" className={`inline-block ${className}`} />;
+    return images ? null : <span aria-hidden="true" className={`inline-block ${className}`} />;
   }
-
-  return (
-    <FlagComponent
-      className={className}
-      preserveAspectRatio={preserveAspectRatio}
-      aria-label={label}
-    />
-  );
+  return <img src={src} alt={label} draggable={false} className={`${isBackdrop ? 'object-cover' : 'atlas-flag object-contain'} ${className}`} />;
 }
