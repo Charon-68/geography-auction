@@ -37,7 +37,7 @@ const volume = (raw: unknown, fallback: number) => (typeof raw === 'number' && r
 
 /** Reads stored settings field by field: an older or damaged one falls back without losing the rest. */
 export function parseSettings(raw: string | null): Settings {
-  let s: Partial<Record<keyof Settings, unknown>> = {};
+  let s: Partial<Record<keyof Settings | 'music', unknown>> = {};
   try {
     s = (JSON.parse(raw ?? '{}') as typeof s | null) ?? {};
   } catch {
@@ -58,7 +58,8 @@ export function parseSettings(raw: string | null): Settings {
     picks: whole(s.picks, 2, 12, DEFAULTS.picks),
     soundEnabled: s.soundEnabled !== false,
     voiceEnabled: s.voiceEnabled !== false,
-    music: volume(s.music, DEFAULTS.music),
+    // `music` held the first default, 0.5, whether or not the player chose it. Any other number was a choice.
+    musicVolume: volume(s.musicVolume, s.music === 0.5 ? DEFAULTS.musicVolume : volume(s.music, DEFAULTS.musicVolume)),
     effects: volume(s.effects, DEFAULTS.effects),
     haptics: s.haptics !== false,
     onlineName: typeof s.onlineName === 'string' ? s.onlineName.slice(0, 22) : '',
