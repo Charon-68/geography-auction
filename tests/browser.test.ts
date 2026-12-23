@@ -153,6 +153,25 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: /^Mapple/ }).click();
     await page.getByRole('heading', { name: 'Mapple' }).waitFor();
     await check('Mapple');
+    await page.getByRole('button', { name: /^Learn/ }).click();
+    const search = page.getByRole('combobox', { name: 'Find a country' });
+    await search.waitFor();
+    await page.waitForTimeout(1500);
+    await check('Learn');
+    await search.click();
+    await check('Learn: the country list');
+    await search.fill('Chad');
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { name: 'Chad' }).waitFor();
+    await page.getByRole('tab', { name: 'Both' }).click();
+    await page.waitForTimeout(1500);
+    await check('Learn: a country');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Practise flags' }).click();
+    await check('Learn: practice');
+    await page.getByRole('button', { name: 'Stop practising' }).click();
+    await page.getByRole('button', { name: 'Back to Mapple' }).click();
+    await page.getByRole('heading', { name: 'Mapple' }).waitFor();
     await page.getByRole('button', { name: 'Back' }).click();
     await page.getByRole('tab', { name: 'Pass & Play' }).click();
     await startMatch(page);
@@ -175,7 +194,17 @@ test('every screen is a page: Back, Forward and a reload lead where they should'
   assert.equal(path(), '/');
   await page.goForward();
   await page.getByRole('heading', { name: 'Mapple' }).waitFor();
-  await visit(page, '/mapple');
+  await page.getByRole('button', { name: /^Learn/ }).click();
+  await page.getByRole('combobox', { name: 'Find a country' }).waitFor();
+  assert.equal(path(), '/mapple/learn');
+  await page.goBack();
+  await page.getByRole('heading', { name: 'Mapple' }).waitFor();
+  await page.goForward();
+  await page.getByRole('combobox', { name: 'Find a country' }).waitFor();
+  await visit(page, '/mapple/learn');
+  await page.getByRole('combobox', { name: 'Find a country' }).waitFor();
+  assert.equal(path(), '/mapple/learn');
+  await page.getByRole('button', { name: 'Back to Mapple' }).click();
   await page.getByRole('button', { name: 'Back to Meridian' }).click();
   await startMatch(page);
   assert.equal(path(), '/play');
@@ -183,6 +212,40 @@ test('every screen is a page: Back, Forward and a reload lead where they should'
   await page.getByRole('button', { name: 'Start Fresh' }).click();
   await page.getByRole('tab', { name: 'Pass & Play' }).waitFor();
   assert.equal(path(), '/');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('the Learn page is played with the keyboard, remembers what you know, and Esc closes one thing at a time', async () => {
+  const { page, context, errors } = await open();
+  await visit(page, '/mapple/learn');
+  await page.getByRole('tab', { name: 'Oceania' }).click();
+  await page.keyboard.press('p');
+  await page.getByRole('heading', { name: 'Which country is this?' }).waitFor();
+  assert.equal(await page.locator('.atlas-map-label').count(), 0, 'the map gives nothing away');
+  const done = page.getByRole('heading', { name: 'You knew 7 of 8 at once' });
+  for (let i = 0; i < 12 && !(await done.count()); i++) {
+    await page.keyboard.press('Space');
+    await page.getByRole('button', { name: 'I knew it' }).waitFor();
+    await page.keyboard.press(i === 0 ? '1' : '2');
+    await page.waitForTimeout(100);
+  }
+  await done.waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByText('8 / 14 known').waitFor();
+  await visit(page, '/mapple/learn');
+  await page.getByText('8 / 197 known').waitFor();
+
+  await page.keyboard.press('f');
+  await page.keyboard.type('holland');
+  await page.keyboard.press('Enter');
+  await page.getByRole('heading', { name: 'Netherlands' }).waitFor();
+  await page.getByRole('button', { name: 'Luxembourg' }).click(); // their flags look alike
+  await page.getByRole('heading', { name: 'Luxembourg' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('heading', { name: 'World' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('heading', { name: 'Mapple' }).waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 });

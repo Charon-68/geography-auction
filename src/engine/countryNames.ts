@@ -57,6 +57,7 @@ function nameKey(text: string): string {
 }
 
 const CODE_BY_KEY = new Map<string, string>();
+const NAME_BY_CODE = new Map(COUNTRIES.map((c) => [c.isoCode!, c.name]));
 for (const { name, isoCode } of COUNTRIES) {
   for (const accepted of [name, ...(ALIASES[isoCode!] ?? [])]) {
     CODE_BY_KEY.set(nameKey(accepted), isoCode!);
@@ -105,4 +106,20 @@ export function guessCountry(text: string): string | null {
     close.add(code);
   }
   return close.size === 1 ? [...close][0] : null;
+}
+
+/** Countries for a search box: names that start with the text, then names that contain it, then a likely typo. */
+export function searchCountries(text: string): string[] {
+  const key = nameKey(text);
+  if (key === '') return [];
+  const starts = new Set<string>();
+  const contains = new Set<string>();
+  for (const [name, code] of CODE_BY_KEY) {
+    if (name.startsWith(key)) starts.add(code);
+    else if (key.length > 1 && name.includes(key)) contains.add(code);
+  }
+  const byName = (codes: Set<string>) => [...codes].sort((a, b) => NAME_BY_CODE.get(a)!.localeCompare(NAME_BY_CODE.get(b)!));
+  const found = [...new Set([...byName(starts), ...byName(contains)])];
+  const guess = found.length === 0 ? guessCountry(text) : null;
+  return guess ? [guess] : found;
 }

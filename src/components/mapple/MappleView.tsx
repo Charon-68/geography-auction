@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Compass } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   boardOf, buildQuiz, dailyBoard, DAILY_QUESTIONS, formatClock, missedCodes, MODE_LABELS, practiceQuiz, quizForBoard, quizTotal, REGION_LABELS, scoreQuiz,
-  type Quiz, type QuizPick,
+  type Quiz, type QuizMode, type QuizPick, type QuizRegion,
 } from '../../engine/mapple';
 import { finishRankedQuiz, startRankedQuiz } from '../../services/mapple';
 import { loadBest, loadDailyRun, recordBest, storeDailyRun, type MappleRun } from '../../utils/mappleSave';
@@ -18,7 +18,8 @@ import { QuizPicker } from './QuizPicker';
 import { QuizPlay } from './QuizPlay';
 import { QuizResult } from './QuizResult';
 
-export { RaceView } from './RaceView'; // same download as the rest of Mapple
+export { LearnView } from './LearnView'; // same download as the rest of Mapple
+export { RaceView } from './RaceView';
 
 type Format = 'solo' | 'daily' | 'race';
 /** What leaving would interrupt: nothing on the home screen, and a running solo game cannot be continued. */
@@ -39,16 +40,20 @@ interface MappleViewProps {
   onPhase: (phase: MapplePhase) => void;
   /** Goes back to the list of games whenever this changes. */
   homeSignal: number;
+  region: QuizRegion;
+  onRegionChange: (region: QuizRegion) => void;
+  onLearn: () => void;
   onOpenCloud: () => void;
   onClearError: () => void;
   /** The form that opens or joins a room, for the chosen game. */
   renderRace: (pick: QuizPick) => ReactNode;
 }
 
-export function MappleView({ onPhase, homeSignal, onOpenCloud, onClearError, renderRace }: MappleViewProps) {
+export function MappleView({ onPhase, homeSignal, region, onRegionChange, onLearn, onOpenCloud, onClearError, renderRace }: MappleViewProps) {
   const { user } = useAuth();
   const [format, setFormat] = useState<Format>('solo');
-  const [pick, setPick] = useState<QuizPick>({ mode: 'all', region: 'world' });
+  const [mode, setMode] = useState<QuizMode>('all');
+  const pick: QuizPick = { mode, region };
   const [screen, setScreen] = useState<Screen>({ kind: 'home' });
   const [run, setRun] = useState<MappleRun | null>(null);
   const [isBest, setIsBest] = useState(false);
@@ -193,6 +198,23 @@ export function MappleView({ onPhase, homeSignal, onOpenCloud, onClearError, ren
             Mapple.
           </h1>
           <p className={`mt-3 text-base sm:text-lg ${BODY}`}>Name every country, find it on the map, know its flag.</p>
+          <button
+            type="button"
+            onClick={() => {
+              audio.playClick();
+              onLearn();
+            }}
+            className="group mt-6 flex w-full items-center gap-4 rounded-xl border-[1.5px] border-[#1F2922] bg-[#C7DCE2] px-4 py-3.5 text-left shadow-[2px_3px_0_rgba(31,41,34,0.2)] transition-[transform,box-shadow] duration-150 hover:-translate-x-px hover:-translate-y-px hover:shadow-[3px_4px_0_rgba(31,41,34,0.24)] active:translate-x-0.5 active:translate-y-[3px] active:shadow-none dark:border-[#3B4C5E] dark:bg-[#12283A] dark:shadow-[2px_3px_0_rgba(0,0,0,0.45)]"
+          >
+            <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1F2922] bg-[#1E4D6B] text-[#FAF4E6] dark:border-[#3B4C5E] dark:bg-[#2B6E96]">
+              <Compass className="h-6 w-6 transition-transform duration-500 group-hover:rotate-45" strokeWidth={2} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-lg font-bold text-[#1F2922] dark:text-[#EAE3D2]">Learn</span>
+              <span className={`block text-sm leading-snug ${BODY}`}>Wander the map with only names or flags on it, then practise what you see.</span>
+            </span>
+            <ArrowRight aria-hidden="true" className="h-5 w-5 shrink-0 text-[#1F2922] transition-transform group-hover:translate-x-0.5 dark:text-[#EAE3D2]" />
+          </button>
           <AtlasSegmented<Format>
             value={format}
             onChange={(next) => {
@@ -208,7 +230,13 @@ export function MappleView({ onPhase, homeSignal, onOpenCloud, onClearError, ren
           />
           {format !== 'daily' && (
             <div className="mt-5">
-              <QuizPicker value={pick} onChange={setPick} />
+              <QuizPicker
+                value={pick}
+                onChange={(next) => {
+                  setMode(next.mode);
+                  onRegionChange(next.region);
+                }}
+              />
             </div>
           )}
           <QuizMap region={shownRegion} marks={{}} className={`mt-7 max-lg:hidden ${mapSize(shownRegion)}`} />

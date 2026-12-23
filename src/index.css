@@ -485,6 +485,46 @@
   animation: atlas-blockbuster-glow 1.1s ease-out;
 }
 
+/* Names and flags on the Learn map */
+.atlas-map-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-weight: 650;
+  line-height: 1.12;
+  white-space: nowrap;
+  color: var(--atlas-ink);
+  text-shadow:
+    0 0 2px var(--atlas-plate),
+    0 0 2px var(--atlas-plate),
+    0 0 4px var(--atlas-plate),
+    0 0 6px var(--atlas-plate);
+  animation: atlas-label-in 200ms ease-out;
+}
+
+.atlas-map-label.is-chosen {
+  font-weight: 800;
+}
+
+.atlas-map-flag {
+  overflow: hidden;
+  border-radius: 2px;
+  margin-bottom: 3px;
+  box-shadow:
+    0 0 0 1px rgba(31, 41, 34, 0.55),
+    0 1px 3px rgba(31, 41, 34, 0.35);
+}
+.atlas-map-flag:last-child {
+  margin-bottom: 0;
+}
+
+@keyframes atlas-label-in {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
