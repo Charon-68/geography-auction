@@ -14,6 +14,7 @@ Updated 2026-12-23.
 - Hot Potato, a second game for Pass & Play and online rooms: pay to push weak places away, or get stuck with them. Saved to history, not ranked. Rules, sources and simulation are in [its plan](docs/plans/2026-12-22-hot-potato-plan.md). Balanced with simple bots only, so whether it is fun is still open.
 - Mapple, a map and flag quiz opened from the start screen: five games (name them all, find it, name it, name the flag, pick the flag), the world or one continent, against the clock. Untimed practice of the ones you missed, a daily of ten questions, races of 2 to 8 players in a normal room, and a leaderboard per game and region. Rules and sources are in [its plan](docs/plans/2026-12-23-mapple-plan.md).
 - Mapple Learn (`/mapple/learn`): a map to wander with only names or flags on it, search, country cards, a tour, and practice of places and flags that brings back what you know after 1 to 35 days. Progress stays in one browser. Sources are in [its plan](docs/plans/2026-12-23-learn-map-plan.md).
+- Real flags everywhere, in their legal proportions, from public-domain drawings (`src/assets/flags`).
 - Computer players in Pass & Play, for both games. With average knowledge a person wins about 25% of four-seat auctions and 21% of Hot Potato; with good knowledge about 35%; with none about 16% (simulated, not playtested).
 - An unfinished Pass & Play match, a closed tab's online seat, player names and settings are remembered in the browser.
 - Offline play and installing after one visit. Checked in Chrome only.

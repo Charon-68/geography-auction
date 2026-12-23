@@ -751,7 +751,7 @@ export function RevealCeremony({
                           <CountryFlag
                             country={ac.city.country}
                             isoCode={ac.city.isoCode}
-                            className="h-3.5 w-5 rounded-[2px] border border-[#1F2922]/25 dark:border-white/20 shrink-0"
+                            className="h-3.5 w-5 shrink-0"
                           />
                           <div className="min-w-0">
                             <div className="truncate font-semibold text-[#1F2922] dark:text-[#EAE3D2]">

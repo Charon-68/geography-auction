@@ -35,7 +35,7 @@ export function CountryList({ quiz, answers, showMissed = false, className = '' 
                   const isMissed = !found.has(code);
                   return (
                     <li key={code} className="flex break-inside-avoid items-center gap-2 py-0.5">
-                      <CountryFlag country={countryName(code)} isoCode={code} label="" className="h-3 w-[18px] shrink-0 rounded-[1px]" />
+                      <CountryFlag country={countryName(code)} isoCode={code} label="" className="h-3 w-[18px] shrink-0" />
                       <span className={`min-w-0 truncate ${isMissed ? 'font-semibold text-[#A03D2A] dark:text-[#E5836B]' : ''}`}>
                         {countryName(code)}
                         {isMissed && <span className="sr-only"> (missed)</span>}

@@ -17,7 +17,7 @@ function insetOf({ w }: Size): Inset {
 export type Aim = { code: string } | { region: QuizRegion };
 
 const LabelFlag = memo(function LabelFlag({ code }: { code: string }) {
-  return <CountryFlag country={countryName(code)} isoCode={code} label="" className="block h-full w-full rounded-[2px]" />;
+  return <CountryFlag country={countryName(code)} isoCode={code} label="" className="block h-full w-full" />;
 });
 
 interface LearnMapProps {
@@ -43,7 +43,7 @@ export function LearnMap({ look, marks, chosen, aim, isGuided, onTap }: LearnMap
   }, [size]);
 
   useEffect(() => {
-    if (!drawn || !clear) return;
+    if (!size || !drawn || !clear) return;
     let at: { x: number; y: number };
     let k: number;
     if ('code' in aim) {
@@ -54,11 +54,11 @@ export function LearnMap({ look, marks, chosen, aim, isGuided, onTap }: LearnMap
       const [w, h] = [box.right - box.left, box.bottom - box.top];
       // An upright phone would show the whole world as a thin strip, so it starts closer.
       k = aim.region === 'world' ? Math.min(2.4, (clear.h * 0.95) / h) : Math.min(clear.w / w, clear.h / h) * 0.96;
-      if (aim.region === 'world' && clear.w > clear.h) k = 1;
+      if (aim.region === 'world' && size.w > size.h) k = 1;
       at = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
     }
     moveTo({ k, x: (clear.left + clear.right) / 2 - at.x * k, y: (clear.top + clear.bottom) / 2 - at.y * k }, 'fly');
-  }, [aim, drawn, clear, moveTo]);
+  }, [aim, size, drawn, clear, moveTo]);
 
   const handleTap = (code: string | null) => {
     onTap(code);

@@ -61,7 +61,7 @@ export const DAILY_QUESTIONS = 10;
 export const RACE_QUESTIONS = 20;
 const SECONDS_PER_COUNTRY = 7;
 
-/** Pairs whose flags cannot be told apart at 3:2. */
+/** Pairs with the same flag but for a shade or its proportions. */
 export const TWIN_FLAGS: Record<string, string> = { TD: 'RO', RO: 'TD', ID: 'MC', MC: 'ID' };
 
 const NAMES = new Map(COUNTRIES.map((c) => [c.isoCode!, c.name]));

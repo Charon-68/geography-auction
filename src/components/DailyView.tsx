@@ -443,7 +443,7 @@ function RivalCard({ player, style, won }: { player: Player; style?: string; won
             <li key={slot} className="flex min-h-4 items-center gap-1.5">
               {lot ? (
                 <>
-                  <CountryFlag country={lot.city.country} isoCode={lot.city.isoCode} className="h-2.5 w-3.5 shrink-0 rounded-[1px]" />
+                  <CountryFlag country={lot.city.country} isoCode={lot.city.isoCode} className="h-2.5 w-3.5 shrink-0" />
                   <span className="min-w-0 flex-1 truncate font-medium text-[#1F2922] dark:text-[#EAE3D2]">{lot.city.name}</span>
                   <span className={`font-mono-tabular ${MUTED}`}>{lot.price === 0 ? 'Free' : `$${lot.price}`}</span>
                 </>
@@ -528,7 +528,7 @@ function DailyResult({ state, save, onSubmitted, onPlay, onExit, onOpenCloud }: 
                   {s.player.cities.map(({ city, price }) => (
                     <li key={city.id} className="flex items-center gap-2">
                       {s.player === me && <span aria-hidden="true">{TIER_SQUARE[city.tier]}</span>}
-                      <CountryFlag country={city.country} isoCode={city.isoCode} className="h-3 w-4 shrink-0 rounded-[1px]" />
+                      <CountryFlag country={city.country} isoCode={city.isoCode} className="h-3 w-4 shrink-0" />
                       <span className="min-w-0 flex-1 truncate">{city.name}</span>
                       <span className={`font-mono-tabular text-xs ${MUTED}`}>{price === 0 ? 'free' : `$${price}`}</span>
                       <span className="w-9 text-right font-mono-tabular font-semibold">{formatPoints(city.total)}</span>

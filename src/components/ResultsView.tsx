@@ -414,7 +414,7 @@ export function ResultsView({
                       <CountryFlag
                         country={s.bestCity.city.country}
                         isoCode={s.bestCity.city.isoCode}
-                        className="h-3 w-4 rounded-[1px] border border-[#1F2922]/20 dark:border-white/20"
+                        className="h-3 w-4"
                       />
                       <span className="font-medium text-[#1F2922] dark:text-[#EAE3D2]">
                         {s.bestCity.city.name} ({formatPoints(s.bestCity.city.total)})
@@ -829,7 +829,7 @@ export function ResultsView({
                             <CountryFlag
                               country={item.city.country}
                               isoCode={item.city.isoCode}
-                              className="h-4 w-6 rounded-[2px] border border-[#1F2922]/25 dark:border-white/20 shrink-0"
+                              className="h-4 w-6 shrink-0"
                             />
                             <div>
                               <div className="font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{item.city.name}</div>
@@ -986,7 +986,7 @@ export function ResultsView({
                       <CountryFlag
                         country={item.city.country}
                         isoCode={item.city.isoCode}
-                        className="h-4 w-6 rounded-[2px] border border-[#1F2922]/20 dark:border-white/20 shrink-0"
+                        className="h-4 w-6 shrink-0"
                       />
                       <div className="min-w-0">
                         <div className="font-display truncate text-base font-bold text-[#1F2922] dark:text-[#EAE3D2]">
@@ -1090,7 +1090,7 @@ function AwardPlate({
             <CountryFlag
               country={valuation.city.country}
               isoCode={valuation.city.isoCode}
-              className="h-4 w-6 rounded-[2px] border border-[#1F2922]/25 dark:border-white/20 shrink-0"
+              className="h-4 w-6 shrink-0"
             />
           )}
           <div className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2] truncate">

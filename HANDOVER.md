@@ -89,7 +89,7 @@ Meridian is a real-time multiplayer (and local Pass & Play) IPL-style geography 
 | Bundler / Dev | Vite + `@vitejs/plugin-react` | `vite` `^8.3.0` |
 | Styling | Tailwind CSS v4 (`@tailwindcss/vite`) | `tailwindcss` `^4.3.3` |
 | Animation | Framer Motion | `framer-motion` `^15.0.3` |
-| Icons & Flags | Lucide React, `country-flag-icons` | `^0.546.0`, `^1.6.20` |
+| Icons & Flags | Lucide React, flag SVGs in `src/assets/flags` | `^0.546.0` |
 | Cartography | `d3-geo`, `topojson-client`, `world-atlas` | `^3.1.2`, `^3.1.0`, `^2.0.2` |
 | Charts | Recharts | `^3.11.3` |
 | Backend Server | Express 4 + `ws` (ESM bundled via `esbuild`) | `express` `^4.21.2`, `ws` `^8.23.4`, `tsx` `^4.21.0` |
@@ -168,7 +168,7 @@ Total source footprint: **~13,308 lines** across `src/`, `server.ts`, and `serve
         ├── AuctionStage.tsx       # Bidding desk, 10s clock, instant quick-bids, postcard, map, portfolios (~1,387 LOC)
         ├── WorldAtlasMap.tsx      # Zoomable/pannable Natural Earth SVG map + highlight & route trails (~745 LOC)
         ├── LocationPostcard.tsx   # Vintage postcard photo print frame + fallback cartographic plate
-        ├── CountryFlag.tsx        # Crisp SVG flag wrapper via country-flag-icons
+        ├── CountryFlag.tsx        # Real flags in their real shapes (src/assets/flags)
         ├── RevealCeremony.tsx     # Synchronized score unsealing, live rank deltas, fair-value stamps (~950 LOC)
         ├── ResultsView.tsx        # Standings, awards, MVP postcard, Recharts suite, history ledger (~1,081 LOC)
         ├── CloudModal.tsx         # Google Auth card, verified online leaderboard, verified & local match tabs (~511 LOC)

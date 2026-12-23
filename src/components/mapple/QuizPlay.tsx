@@ -339,7 +339,7 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
             country={countryName(question!.code)}
             isoCode={question!.code}
             label={reveal ? undefined : 'Flag to name'}
-            className="aspect-[3/2] h-auto w-full rounded-md border border-[#1F2922]/25 dark:border-white/15"
+            className="aspect-[3/2] h-auto w-full"
           />
           {reveal && <p className={`${HEADING} mt-3 text-center text-2xl`}>{countryName(question!.code)}</p>}
         </motion.div>
@@ -367,7 +367,7 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
                   isAnswer ? 'atlas-btn-forest' : isWrong ? 'atlas-btn-terracotta' : 'atlas-btn-paper'
                 } ${reveal && !isAnswer && !isWrong ? 'opacity-55' : ''}`}
               >
-                <CountryFlag country="" isoCode={code} label="" className="aspect-[3/2] h-auto w-full rounded border border-[#1F2922]/25 dark:border-white/15" />
+                <CountryFlag country="" isoCode={code} label="" className="aspect-[3/2] h-auto w-full" />
                 <span className="text-xs sm:text-sm">{reveal ? countryName(code) : i + 1}</span>
               </button>
             );

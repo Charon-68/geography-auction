@@ -1,6 +1,8 @@
 // Mapple rules; no server or emulator needed.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
+import { CITIES } from '../src/data/cities';
 import {
   boardOf, buildQuiz, countryName, dailyBoard, DAILY_QUESTIONS, isAnswerList, isComplete, isOpenBoard, isQuizPick, missedCodes, practiceQuiz,
   QUIZ_MODES, QUIZ_REGIONS, quizForBoard, quizTotal, RACE_QUESTIONS, raceQuiz, regionCodes, scoreQuiz, TWIN_FLAGS,
@@ -144,4 +146,10 @@ test('a shared daily shows right and wrong without naming a country', () => {
   for (const q of quiz.questions!) assert.ok(!text.includes(countryName(q.code)));
   const long = buildMappleShareText('Name them all · Africa', buildQuiz('all', 'africa', 's'), ['KE'], 5_000, 'https://example.test');
   assert.ok(long.includes('1 / 54') && !long.includes('🟥'), long);
+});
+
+test('every country in the game has a real flag file', () => {
+  const files = new Set(fs.readdirSync(new URL('../src/assets/flags', import.meta.url)));
+  const codes = new Set([...regionCodes('world'), ...CITIES.map((c) => c.isoCode)]);
+  assert.deepEqual([...codes].filter((code) => !files.has(`${code}.svg`)), []);
 });

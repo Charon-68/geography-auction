@@ -21,7 +21,7 @@ Left out: capitals, currencies and outlines (other quizzes), minefield, hints, u
 - `all`: any order. The others: every country of the region once, shuffled, one answer each. A wrong tap or a skip is a miss and shows the right answer. A wrong typed name costs nothing.
 - Countdown: 15 minutes for `all` of the world; otherwise 7 seconds a country, rounded up to a minute.
 - Best result: most right, then least time.
-- Chad and Romania, and Indonesia and Monaco, have the same flag at 3:2. Either name counts, and they never appear as choices together.
+- Chad and Romania, and Indonesia and Monaco, have the same flag but for a shade or its proportions. Either name counts, and they never appear as choices together.
 - Daily: ten mixed questions, two minutes, first result stands. Same UTC day rules as Daily Meridian.
 - Race: 2 to 8 players in a normal room get the same questions at the same time: 20 questions, or the whole region for `all`.
 
