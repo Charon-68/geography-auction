@@ -3,6 +3,7 @@ import { TopBar } from './components/TopBar';
 import { SetupView } from './components/SetupView';
 import { DailyView, type DailyPlay } from './components/DailyView';
 import type { MapplePhase } from './components/mapple/MappleView';
+import type { QuizRegion } from './engine/mapple';
 import { OnlineEntryCard, OnlineLobbyView } from './components/OnlineLobby';
 import { loadFlags } from './components/CountryFlag';
 import { AuctionStage } from './components/AuctionStage';
@@ -43,6 +44,7 @@ const ResultsView = lazy(() => loadResults().then((m) => ({ default: m.ResultsVi
 const loadMapple = () => import('./components/mapple/MappleView');
 const MappleView = lazy(() => loadMapple().then((m) => ({ default: m.MappleView })));
 const RaceView = lazy(() => loadMapple().then((m) => ({ default: m.RaceView })));
+const LearnView = lazy(() => loadMapple().then((m) => ({ default: m.LearnView })));
 
 function readRoomCodeFromUrl(): string {
   try {
@@ -56,6 +58,7 @@ function readRoomCodeFromUrl(): string {
 
 /** The screens that can be opened from their address. */
 const DAILY_PAGES: Record<string, DailyPlay> = { '/daily': 'daily', '/practice/cities': 'cities', '/practice/countries': 'countries' };
+const LEARN_PAGE = '/mapple/learn';
 const isMapplePage = (path: string) => path === '/mapple' || path.startsWith('/mapple/');
 
 /** Plays what a move sounds like, and keeps the step so it can be undone. */
@@ -111,9 +114,11 @@ export default function App() {
     return play && !initialUrlRoom ? { play, round: 1 } : null;
   });
   /** Null while Mapple is closed. */
-  const [mapple, setMapple] = useState<MapplePhase | null>(() =>
-    isMapplePage(window.location.pathname) && !initialUrlRoom ? 'home' : null
+  const [mapple, setMapple] = useState<MapplePhase | 'learn' | null>(() =>
+    !isMapplePage(window.location.pathname) || initialUrlRoom ? null : window.location.pathname === LEARN_PAGE ? 'learn' : 'home'
   );
+  /** Shared by Mapple's games and its Learn page, so moving between them keeps the continent. */
+  const [mappleRegion, setMappleRegion] = useState<QuizRegion>('world');
   const [mappleHome, setMappleHome] = useState(0);
   const [settings] = useState(loadSettings);
   const [commission, setCommission] = useState<CommissionId>(settings.commission);
@@ -448,6 +453,7 @@ export default function App() {
   const leavePage = () => {
     if (inOnlineRoom) leaveRoom();
     else if (showMapple && mapple === 'home') setMapple(null);
+    else if (showMapple && mapple === 'learn') setMapple('home');
     else if (showMapple) setMappleHome((n) => n + 1);
     else if (showDaily) setDaily(null);
     else resetToSetup();
@@ -490,7 +496,7 @@ export default function App() {
   if (mapple !== null) trail.push('/mapple');
   else if (daily) trail.push(daily.play === 'daily' ? '/daily' : `/practice/${daily.play}`);
   if (mp.snapshot) trail.push(`/?room=${mp.snapshot.roomCode}`);
-  else if (showMapple && mapple !== 'home') trail.push('/mapple/play');
+  else if (showMapple && mapple !== 'home') trail.push(mapple === 'learn' ? LEARN_PAGE : '/mapple/play');
   else if (!showMapple && !showDaily && !isStart) trail.push(state.phase === 'RESULTS' ? '/results' : '/play');
 
   usePages(
@@ -501,8 +507,9 @@ export default function App() {
       return answer;
     },
     (path) => {
-      if (!isStart) return false;
-      if (path === '/mapple') openMapple();
+      if (path === LEARN_PAGE && (isStart || (showMapple && mapple === 'home'))) setMapple('learn');
+      else if (!isStart) return false;
+      else if (path === '/mapple') openMapple();
       else if (DAILY_PAGES[path]) handlePlayDaily(DAILY_PAGES[path]);
       else return false;
       return true;
@@ -572,7 +579,7 @@ export default function App() {
 
   const displayState = inOnlineGame && mp.snapshot?.gameState ? mp.snapshot.gameState : state;
 
-  const inQuiz = mp.snapshot?.race || (showMapple && mapple !== 'home');
+  const inQuiz = mp.snapshot?.race || (showMapple && mapple !== 'home' && mapple !== 'learn');
   const scene: MusicScene = inQuiz
     ? 'quiz'
     : showDaily
@@ -700,10 +707,22 @@ export default function App() {
                 onBackToLobby={mp.backToLobby}
               />
             </Suspense>
+          ) : showMapple && mapple === 'learn' ? (
+            <Suspense fallback={<LoadingNote>Loading the map…</LoadingNote>}>
+              <LearnView
+                region={mappleRegion}
+                onRegionChange={setMappleRegion}
+                canSpeak={sound.soundEnabled && sound.voiceEnabled && 'speechSynthesis' in window}
+                onQuiz={() => setMapple('home')}
+              />
+            </Suspense>
           ) : showMapple ? (
             <Suspense fallback={<LoadingNote>Loading the map…</LoadingNote>}>
               <MappleView
                 onPhase={setMapple}
+                region={mappleRegion}
+                onRegionChange={setMappleRegion}
+                onLearn={() => setMapple('learn')}
                 homeSignal={mappleHome}
                 onOpenCloud={() => setCloudOpen(true)}
                 onClearError={mp.clearError}

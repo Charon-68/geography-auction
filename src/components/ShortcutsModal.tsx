@@ -50,6 +50,18 @@ const GROUPS: { title: string; keys: [keys: string, action: string][] }[] = [
       ['+ − 0', 'Zoom in, out, whole map'],
     ],
   },
+  {
+    title: 'Mapple: Learn',
+    keys: [
+      ['F', 'Find a country'],
+      ['P', 'Practise places'],
+      ['G', 'Practise flags'],
+      ['Space', 'Show the answer, or pause the tour'],
+      ['1  2', 'Not yet, I knew it'],
+      ['S', 'Say the name'],
+      ['← →', 'Tour: back and next'],
+    ],
+  },
 ];
 
 export function ShortcutsModal({ open, onClose }: { open: boolean; onClose: () => void }) {

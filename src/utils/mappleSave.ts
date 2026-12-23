@@ -1,4 +1,5 @@
-import { dailyBoard, isAnswerList, isOpenBoard, quizForBoard, sortValue, type QuizScore } from '../engine/mapple';
+import { parseLearnRecord, type LearnRecord } from '../engine/learn';
+import { dailyBoard, isAnswerList, isOpenBoard, quizForBoard, regionCodes, sortValue, type QuizScore } from '../engine/mapple';
 
 /** One game on a board: enough to play on, show the result again, or send it later. */
 export interface MappleRun {
@@ -21,6 +22,7 @@ type Best = Pick<QuizScore, 'score' | 'timeMs'>;
 
 const BEST_KEY = 'meridian_mapple_best_v1';
 const DAILY_KEY = 'meridian_mapple_daily_v1';
+const LEARN_KEY = 'meridian_mapple_learn_v1';
 
 function read(key: string): unknown {
   try {
@@ -64,4 +66,13 @@ export function loadDailyRun(uid?: string): MappleRun | null {
 
 export function storeDailyRun(run: MappleRun): void {
   write(DAILY_KEY, run);
+}
+
+/** What this browser's player knows from the Learn page. */
+export function loadLearn(): LearnRecord {
+  return parseLearnRecord(read(LEARN_KEY), regionCodes('world'));
+}
+
+export function storeLearn(record: LearnRecord): void {
+  write(LEARN_KEY, record);
 }
