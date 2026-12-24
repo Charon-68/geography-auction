@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
 import type { Express, Request } from 'express';
 import {
-  crewView, FIRST_GAMES, GAMES, gamesOf, isCrewDayOpen, isGameOf, MAX_CREWS, MAX_MEMBERS, membersHere, nextChoiceWeek, pickerOf, readShares, typedResult, weekOf, weeksToLoad,
-  withNight, withoutResult, withResult, addDays,
+  crewView, daysToShow, FIRST_GAMES, GAMES, gamesOf, isCrewDayOpen, isGameOf, MAX_CREWS, MAX_MEMBERS, membersHere, nextChoiceWeek, pickerOf, readShares, typedResult, weekOf, weeksToLoad,
+  withNight, withoutResult, withResult, withStamp, addDays,
   type Crew, type CrewWeek, type CrewView, type GameId, type Outcome, type Result, type SavedShare, type Share,
 } from '../src/engine/crew';
+import { STAMPS, type StampKind } from '../src/types/multiplayer';
 import { allWeeks, crewHistory } from '../src/engine/crewHistory';
 import { getUtcDayKey } from '../src/engine/daily';
 import type { DurableMatchLedger, VerifiedFirebaseUser } from './firebaseAdmin';
@@ -228,6 +229,19 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
     if (!isUndone) throw new Refusal(409, 'TOO_LATE', 'This result can no longer be taken back.');
   });
 
+  route('post', '/stamp', async ({ user, body, now }) => {
+    const { crewId, game, dayKey, uid, stamp } = body;
+    const crew = (await crewsOf(user.uid)).find((c) => c.id === crewId);
+    if (!crew) throw notFound();
+    const isStamp = stamp === null || (typeof stamp === 'string' && Object.hasOwn(STAMPS, stamp));
+    const isGame = typeof game === 'string' && Object.hasOwn(GAMES, game);
+    if (!isStamp || !isGame || !daysToShow(now).includes(dayKey as string) || !crew.members.some((m) => m.uid === uid)) {
+      throw new Refusal(400, 'INVALID_STAMP', 'That result cannot be stamped.');
+    }
+    const on = { game: game as GameId, dayKey: dayKey as string, uid: uid as string, stamp: stamp as StampKind | null };
+    await ledger.updateWeek(crew.id, weekOf(on.dayKey), (week) => withStamp(week, user.uid, on));
+  });
+
   route('post', '/settings', async ({ user, body, now }) => {
     const { crewId, name, word, map, wild, remove, newLink } = body;
     await update(crewId, user.uid, (crew) => {
@@ -305,8 +319,10 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
 /** A week without any trace of one player, or null if there is none. */
 function withoutPlayer(week: CrewWeek, uid: string): CrewWeek | null {
   const drop = <T>(byUid: Record<string, T>) => Object.fromEntries(Object.entries(byUid).filter(([key]) => key !== uid));
+  const unstamped = (all: Record<string, Result>) =>
+    Object.fromEntries(Object.entries(all).map(([key, result]) => [key, result.stamps ? { ...result, stamps: drop(result.stamps) } : result]));
   const results = Object.fromEntries(
-    Object.entries(week.results).map(([day, games]) => [day, Object.fromEntries(Object.entries(games).map(([game, all]) => [game, drop(all)]))])
+    Object.entries(week.results).map(([day, games]) => [day, Object.fromEntries(Object.entries(games).map(([game, all]) => [game, unstamped(drop(all))]))])
   );
   const nights = week.nights.map((night) => ({ ...night, scores: drop(night.scores) }));
   return JSON.stringify({ results, nights }) === JSON.stringify({ results: week.results, nights: week.nights }) ? null : { results, nights };

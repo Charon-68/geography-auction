@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  addDays, crewView, dayClosesAt, GAME_IDS, gameInfo, gamesOf, GAMES, isCrewDayOpen, isOwnGame, nextChoiceWeek, pickerOf, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable, withNight, withoutResult, withResult,
+  addDays, crewView, dayClosesAt, GAME_IDS, gameInfo, gamesOf, GAMES, isCrewDayOpen, isOwnGame, nextChoiceWeek, pickerOf, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable, withNight, withoutResult, withResult, withStamp,
   type Crew, type CrewWeek, type GameId, type Result,
 } from '../src/engine/crew';
 import { allWeeks, crewHistory } from '../src/engine/crewHistory';
@@ -244,6 +244,22 @@ test('the first result stands, and undo removes only your own, in time', () => {
   assert.equal(withoutResult(both, 'a', 'wordle', '2026-12-24', NOON + 600_001), null);
   assert.equal(withoutResult(both, 'c', 'wordle', '2026-12-24', NOON), null);
   assert.equal(withoutResult(withResult(week, 'c', share, 'auto', NOON)!, 'c', 'wordle', '2026-12-24', NOON), null);
+});
+
+test('friends stamp each other\u2019s results: one stamp each, changeable, never your own', () => {
+  const of = (week: CrewWeek | null) => week!.results['2026-12-24'].maptap!;
+  const week: CrewWeek = { results: { '2026-12-24': day({ a: 4, b: 2 }) }, nights: [] };
+  const on = { game: 'maptap', dayKey: '2026-12-24', uid: 'a' } as const;
+  const once = withStamp(week, 'b', { ...on, stamp: 'steal' });
+  assert.deepEqual([of(once).a.stamps, of(once).b.stamps, of(week).a.stamps], [{ b: 'steal' }, undefined, undefined]);
+  const both = withStamp(withStamp(once!, 'b', { ...on, stamp: 'bluff' })!, 'c', { ...on, stamp: 'bluff' });
+  assert.deepEqual(of(both).a.stamps, { b: 'bluff', c: 'bluff' });
+  assert.deepEqual(of(withStamp(both!, 'b', { ...on, stamp: null })).a.stamps, { c: 'bluff' });
+  assert.equal(withStamp(week, 'a', { ...on, stamp: 'steal' }), null, 'your own');
+  assert.equal(withStamp(week, 'b', { ...on, uid: 'c', stamp: 'steal' }), null, 'not played');
+  assert.equal(withStamp(week, 'b', { ...on, dayKey: '2026-12-23', stamp: 'steal' }), null, 'no such day');
+  const { games } = crewView(crewOf(['a', 'b', 'c']), { '2026-12-21': both! }, 'a', NOON).days.find((d) => d.dayKey === '2026-12-24')!;
+  assert.deepEqual(games.find((g) => g.game === 'maptap')!.results.map((r) => r.stamps), [{ b: 'bluff', c: 'bluff' }, {}]);
 });
 
 test('the wildcard is chosen by one friend at a time, in joining order', () => {

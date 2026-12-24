@@ -857,6 +857,8 @@ function crewCaller(user: { idToken: string }, displayName: string) {
     return call(`/api/crew${path}`, body && { displayName, ...body }, bearer(user.idToken));
   };
 }
+const mapTapOf = (dayKey: string, score: number) =>
+  `www.maptap.gg ${new Date(dayKey).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })}\nFinal score: ${score}`;
 const wordleOf = (dayKey: string, guesses: string) =>
   `Wordle ${Math.round((Date.parse(dayKey) - Date.parse('2021-06-19')) / 86_400_000).toLocaleString('en-US')} ${guesses}/6\n\n⬛🟨⬛⬛⬛`;
 const dayIn = (view: CrewView, dayKey: string) => view.days.find((d) => d.dayKey === dayKey)!;
@@ -891,11 +893,24 @@ test('two friends share a crew and its results, and strangers see nothing', asyn
   assert.deepEqual(posted.data.results.map((r: { game: string; outcome: string }) => [r.game, r.outcome]), [['wordle', 'saved'], ['wordle', 'closed'], ['timeguessr', 'closed']]);
   assert.deepEqual(dayIn(posted.data.crews[0], today).games[0].results.map((r) => r.uid).sort(), [ada.uid, ben.uid].sort());
 
+  // Stamps on a friend's result. Undoing a result takes its stamps along.
+  const onAda = { crewId: mine.id, game: 'wordle', dayKey: today, uid: ada.uid };
+  const stampsOf = (res: Awaited<ReturnType<typeof asBen>>, uid: string) => dayIn(res.data.crews[0], today).games[0].results.find((r) => r.uid === uid)?.stamps;
+  assert.deepEqual(stampsOf(await asBen('/stamp', { ...onAda, stamp: 'steal' }), ada.uid), { [ben.uid]: 'steal' });
+  assert.deepEqual(stampsOf(await asBen('/stamp', { ...onAda, stamp: null }), ada.uid), {});
+  await asBen('/stamp', { ...onAda, stamp: 'hot' });
+  await asAda('/stamp', { ...onAda, uid: ben.uid, stamp: 'trap' });
+  assert.deepEqual(stampsOf(await asAda('/stamp', { ...onAda, stamp: 'trap' }), ada.uid), { [ben.uid]: 'hot' }, 'nobody stamps their own');
+  for (const bad of [{ stamp: 'boo' }, { stamp: 7 }, { stamp: 'toString' }, { game: 'chess' }, { dayKey: addDays(today, -9) }, { uid: '__proto__' }, { uid: 5 }]) {
+    assert.equal((await asBen('/stamp', { ...onAda, stamp: 'hot', ...bad })).status, 400, JSON.stringify(bad));
+  }
+  assert.equal((await asEve('/stamp', { ...onAda, stamp: 'hot' })).data.code, 'CREW_NOT_FOUND');
+
   const undone = await asBen('/undo', { game: 'wordle', dayKey: today });
   assert.equal(dayIn(undone.data.crews[0], today).games[0].results.length, 1, 'only his own is gone');
   assert.equal((await asBen('/undo', { game: 'wordle', dayKey: today })).data.code, 'TOO_LATE');
   const typed = await asBen('/result', { game: 'wordle', dayKey: today, score: 'x' });
-  assert.deepEqual([typed.data.results[0].text, typed.data.results[0].outcome], ['X/6', 'saved']);
+  assert.deepEqual([typed.data.results[0].text, typed.data.results[0].outcome, stampsOf(typed, ben.uid)], ['X/6', 'saved', {}]);
 
   for (const bad of [{ text: 'nice weather' }, { text: 5 }, {}, { game: 'chess', dayKey: today, score: '1' }, { game: 'wordle', dayKey: today, score: '9' }, { game: 'wordle', dayKey: today, score: 4 }]) {
     const res = await asBen('/result', bad);
@@ -945,9 +960,12 @@ test('the owner runs the crew, and leaving hands it on', async () => {
   assert.equal((await asGus('/join', { code: renewed.code })).data.crews[0].members.length, 2, 'back in the same seat');
 
   await asFinn('/result', { text: wordleOf(today, '3') });
+  await asGus('/result', { text: mapTapOf(today, 700) });
+  await asFinn('/stamp', { ...set, game: 'maptap', dayKey: today, uid: gus.uid, stamp: 'hot' });
   assert.deepEqual((await asFinn('/leave', { ...set, eraseMine: true })).data.crews, []);
   const left = (await asGus('')).data.crews[0] as CrewView;
   assert.deepEqual([left.ownerUid, left.members.map((m) => m.uid), dayIn(left, today).games[0].played], [gus.uid, [gus.uid], []]);
+  assert.deepEqual(dayIn(left, today).games[1].results.map((r) => r.stamps), [{}], 'the stamps go with the player');
   assert.deepEqual((await asGus('/leave', set)).data.crews, []);
   assert.equal((await asFinn('/join', { code: renewed.code })).data.code, 'CREW_NOT_FOUND', 'an empty crew is gone');
 

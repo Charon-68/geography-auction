@@ -12,6 +12,7 @@ import { localDay } from '../../utils/crewSave';
 import { answerInstall, useInstallOffer } from '../../utils/install';
 import { loadSettings } from '../../utils/settings';
 import { shareText } from '../../utils/share';
+import { audio } from '../../utils/sound';
 import { AtlasButton, AtlasSegmented } from '../AtlasControls';
 import { BODY, HEADING, MUTED } from '../DailyView';
 import { PieceArt } from '../Tabletop';
@@ -329,6 +330,10 @@ function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, nig
       isToday={day === today}
       onFriend={openFriend}
       onType={(game, score) => post({ game, dayKey: day.dayKey, score })}
+      onStamp={async (game, uid, stamp) => {
+        setNotePlace('top');
+        if ((await act('/stamp', { crewId: crew.id, game, dayKey: day.dayKey, uid, stamp })) && stamp) audio.playStampSlam(false);
+      }}
       onUndo={(game) => {
         setNotePlace('top');
         void act('/undo', { game, dayKey: day.dayKey }, 'Taken back. You can post it again.');

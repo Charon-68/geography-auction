@@ -1,4 +1,5 @@
 import { createSeededRng, getUtcDayKey, seededShuffle } from './daily';
+import type { StampKind } from '../types/multiplayer';
 import { formatPoints } from './auction';
 
 /*
@@ -116,6 +117,8 @@ export interface Result {
   grid: string;
   at: number;
   how: 'paste' | 'typed' | 'auto';
+  /** What friends think of it: one stamp each, by friend. */
+  stamps?: Record<string, StampKind>;
 }
 export interface Share extends Pick<Result, 'value' | 'text' | 'grid'> {
   game: GameId;
@@ -429,6 +432,16 @@ export function withoutResult(week: CrewWeek, uid: string, game: GameId, dayKey:
   return { ...week, results: { ...week.results, [dayKey]: { ...day, [game]: others } } };
 }
 
+/** The week with one friend's stamp on another's result, or without it for null. Null when that changes nothing. */
+export function withStamp(week: CrewWeek, from: string, { game, dayKey, uid, stamp }: { game: GameId; dayKey: string; uid: string; stamp: StampKind | null }): CrewWeek | null {
+  const day = week.results[dayKey];
+  const result = day?.[game]?.[uid];
+  if (!result || uid === from || (result.stamps?.[from] ?? null) === stamp) return null;
+  const { [from]: _, ...others } = result.stamps ?? {};
+  const stamped: Result = { ...result, stamps: stamp ? { ...others, [from]: stamp } : others };
+  return { ...week, results: { ...week.results, [dayKey]: { ...day, [game]: { ...day[game], [uid]: stamped } } } };
+}
+
 const MAX_NIGHTS = 20;
 
 /** The week with one more match in it, or null when fewer than two friends played it. */
@@ -513,7 +526,7 @@ export interface GameView {
   /** Who has played, in the order they are listed in the crew. */
   played: string[];
   /** Best first. */
-  results: (Pick<Result, 'value' | 'text' | 'grid' | 'how'> & { uid: string; place: number; points: number })[];
+  results: (Required<Pick<Result, 'value' | 'text' | 'grid' | 'how' | 'stamps'>> & { uid: string; place: number; points: number })[];
   /** Until when the viewer can take their own result back. */
   undoUntil?: number;
 }
@@ -548,7 +561,8 @@ export function nightView({ at, name, scores }: Night): NightView {
   return { at, name, winners: Object.keys(scores).filter((uid) => scores[uid] === best) };
 }
 
-function daysToShow(now: number): string[] {
+/** The days `crewView` shows. */
+export function daysToShow(now: number): string[] {
   const today = getUtcDayKey(new Date(now));
   return [-2, -1, 0, 1].map((n) => addDays(today, n)).filter((day, i) => i < 3 || isCrewDayOpen(day, now));
 }
@@ -570,8 +584,8 @@ export function crewView(crew: Crew, weeks: Record<string, CrewWeek>, viewer: st
       const played = crew.members.filter((m) => all[m.uid]).map((m) => m.uid);
       const earned = points(valuesOf(all));
       const rows = played.map((uid) => {
-        const { value, text, grid, how } = all[uid];
-        return { uid, value, text, grid, how, points: earned[uid] };
+        const { value, text, grid, how, stamps = {} } = all[uid];
+        return { uid, value, text, grid, how, stamps, points: earned[uid] };
       });
       return { game, slot: SLOTS[i], played, results: placed(rows), ...(canUndo(mine, now) && { undoUntil: mine.at + UNDO_MS }) };
     });

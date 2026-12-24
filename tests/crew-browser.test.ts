@@ -79,6 +79,10 @@ test('a crew from the first invitation to leaving it', async () => {
   await visitApp(ada, link.pathname + link.search); // a member's own link leads straight to the board
   await score(ada, 'Ben').getByText('4/6').waitFor();
   await ada.getByRole('img', { name: 'The grid Ben shared' }).waitFor();
+  await ada.getByRole('button', { name: 'Stamp Ben\u2019s result' }).click();
+  await check(ada, 'stamps');
+  await ada.getByRole('group', { name: 'Stamps for Ben' }).getByRole('button', { name: 'Steal' }).click();
+  await score(ada, 'Ben').getByRole('img', { name: 'Steal, from You' }).waitFor();
   await paste(ada, wordle(3));
   await score(ada, 'You').getByText('3/6').waitFor();
   await check(ada, 'board');
