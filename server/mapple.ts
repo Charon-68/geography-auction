@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { Express, Request } from 'express';
-import { isAnswerList, isOpenBoard, quizForBoard, quizTotal, scoreQuiz } from '../src/engine/mapple';
+import { GAP_DAYS, parseLearnRecord } from '../src/engine/learn';
+import { isAnswerList, isOpenBoard, quizForBoard, quizTotal, regionCodes, scoreQuiz } from '../src/engine/mapple';
 import type { DurableMatchLedger, VerifiedFirebaseUser } from './firebaseAdmin';
 
 /** How long after the last second a result may still arrive. */
@@ -115,6 +116,22 @@ export function mountMapple(app: Express, { secret, ledger, whoIs, submittedName
     } catch (err) {
       console.error('Mapple persistence failed:', err instanceof Error ? err.message : 'unknown error');
       res.status(503).json({ ok: false, code: 'PERSISTENCE_UNAVAILABLE', message: 'Could not save your score right now.' });
+    }
+  });
+
+  /** What this account knows from the Learn page: takes what one device knows, answers with what all of them do. */
+  app.post('/api/mapple/learn', async (req, res) => {
+    const user = await whoIs(req);
+    if (!user || user === 'invalid') {
+      res.status(401).json({ ok: false, code: 'AUTH_REQUIRED', message: 'Sign in first.' });
+      return;
+    }
+    const record = parseLearnRecord(req.body?.record, regionCodes('world'), Date.now() + (GAP_DAYS.at(-1)! + 1) * 86_400_000);
+    try {
+      res.json({ ok: true, record: await ledger.mergeLearn(user.uid, record) });
+    } catch (err) {
+      console.error('Learn record failed:', err instanceof Error ? err.message : 'unknown error');
+      res.status(503).json({ ok: false, code: 'PERSISTENCE_UNAVAILABLE', message: 'Could not save what you learned right now.' });
     }
   });
 

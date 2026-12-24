@@ -11,6 +11,7 @@ import type { CrewHistory } from '../src/engine/crewHistory';
 import { dailyBoard, quizForBoard, raceQuiz, type QuizPick } from '../src/engine/mapple';
 import { CITIES } from '../src/data/cities';
 import { FACTORS } from '../src/types/game';
+import type { LearnRecord } from '../src/engine/learn';
 import type { Notes } from '../src/types/notes';
 import type { RoomSettings, RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
 
@@ -587,6 +588,21 @@ test('plays are counted and crashes noted, for the owner only', async () => {
   } finally {
     await stopServer(desk);
   }
+});
+
+test('what somebody has learned is kept with the account, and two devices add up', async () => {
+  const [lena, other] = [await signInTestUser('lena'), await signInTestUser('other')];
+  const now = Date.now();
+  const learn = async (user: TestUser, record: unknown) => (await call('/api/mapple/learn', { record }, bearer(user.idToken))).data.record as LearnRecord;
+  const card = { step: 1, due: now + 86_400_000 };
+  assert.equal((await call('/api/mapple/learn', { record: { place: { FR: card }, flag: {} } })).status, 401);
+  assert.deepEqual(await learn(lena, { place: { FR: card }, flag: {} }), { place: { FR: card }, flag: {} });
+  assert.deepEqual(await learn(lena, { place: {}, flag: { DE: card } }), { place: { FR: card }, flag: { DE: card } });
+  assert.deepEqual(await learn(other, null), { place: {}, flag: {} }, 'nobody sees another one\u2019s');
+  // Rubbish is left out, and so is a date from a clock that is years ahead.
+  const odd = { place: { XX: card, IT: { step: 9, due: now }, ES: { step: 1, due: now * 2 }, PT: card }, flag: 7 };
+  assert.deepEqual(await learn(other, odd), { place: { PT: card }, flag: {} });
+  assert.deepEqual(await learn(lena, 'x'), { place: { FR: card }, flag: { DE: card } });
 });
 
 test('a rematch leaves out players who are gone', async () => {

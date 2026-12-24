@@ -187,6 +187,27 @@ test('a crew from the first invitation to leaving it', async () => {
   assert.deepEqual([...adaErrors, ...benErrors], []);
 });
 
+test('what you learn on one device is known on the next', async () => {
+  const email = await newAccount('Lena');
+  const phone = await openApp(browser, '/mapple/learn', undefined, { width: 390 });
+  // Learned as a guest, before signing in.
+  await phone.page.getByRole('button', { name: 'Practise places' }).click();
+  for (let i = 0; i < 8; i++) {
+    await phone.page.getByRole('button', { name: 'Show the answer' }).click();
+    await phone.page.getByRole('button', { name: 'I knew it' }).click();
+  }
+  await phone.page.getByText('You knew all 8').waitFor();
+  const saved = phone.page.waitForResponse((r) => r.url().endsWith('/api/mapple/learn') && r.ok());
+  await signIn(phone.page, email);
+  await saved;
+
+  const laptop = await openApp(browser, '/mapple/learn', email, { width: 1280 });
+  await laptop.page.getByText('8 / 197 known').waitFor();
+  // Somebody else on that laptop starts with an empty map.
+  assert.deepEqual([...phone.errors, ...laptop.errors], []);
+  await Promise.all([phone.context.close(), laptop.context.close()]);
+});
+
 test('Android is offered the Share menu once', async () => {
   const { page, errors } = await openApp(browser, '/crew', await newAccount('Cleo'), { userAgent: 'Mozilla/5.0 (Linux; Android 16) Chrome/143 Mobile' });
   await page.getByLabel('Name of the crew').fill('Solo');

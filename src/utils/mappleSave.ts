@@ -68,11 +68,14 @@ export function storeDailyRun(run: MappleRun): void {
   write(DAILY_KEY, run);
 }
 
-/** What this browser's player knows from the Learn page. */
-export function loadLearn(): LearnRecord {
-  return parseLearnRecord(read(LEARN_KEY), regionCodes('world'));
+const learnOwner = () => (read(LEARN_KEY) as { uid?: string } | null)?.uid;
+
+/** What this browser's player knows from the Learn page. Another account starts with nothing here. */
+export function loadLearn(uid?: string): LearnRecord {
+  const owner = learnOwner();
+  return parseLearnRecord(uid && owner && owner !== uid ? null : read(LEARN_KEY), regionCodes('world'));
 }
 
-export function storeLearn(record: LearnRecord): void {
-  write(LEARN_KEY, record);
+export function storeLearn(record: LearnRecord, uid = learnOwner()): void {
+  write(LEARN_KEY, { ...record, uid });
 }

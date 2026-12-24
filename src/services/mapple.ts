@@ -1,4 +1,5 @@
 import type { User } from 'firebase/auth';
+import type { LearnRecord } from '../engine/learn';
 import type { QuizScore } from '../engine/mapple';
 import { loadMyProfile } from './cloudSync';
 
@@ -44,6 +45,21 @@ export async function finishRankedQuiz(user: User | null, proof: RankedProof): P
     return { message: data.message ?? 'Could not save your result.', canRetry: res.status >= 429 };
   } catch {
     return { message: 'Could not reach the server.', canRetry: true };
+  }
+}
+
+/** Adds what this device knows to the account, and answers with what all devices do. Null if that did not work. */
+export async function syncLearn(user: User, record: LearnRecord): Promise<LearnRecord | null> {
+  try {
+    const res = await fetch('/api/mapple/learn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
+      body: JSON.stringify({ record }),
+      keepalive: true, // the tab may be closing
+    });
+    return res.ok ? ((await res.json()) as { record: LearnRecord }).record : null;
+  } catch {
+    return null;
   }
 }
 

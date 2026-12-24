@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  afterAnswer, dealRound, GAP_DAYS, gradeCard, lookAlikes, pairLookAlikes, parseLearnRecord, ROUND_SIZE, statusOf, tourOrder, type Cards,
+  afterAnswer, dealRound, GAP_DAYS, gradeCard, lookAlikes, mergeLearn, pairLookAlikes, parseLearnRecord, ROUND_SIZE, statusOf, tourOrder, type Cards,
 } from '../src/engine/learn';
 import { regionCodes } from '../src/engine/mapple';
 import { searchCountries } from '../src/engine/countryNames';
@@ -38,6 +38,25 @@ test('a missed card returns after three others, and a round always ends', () => 
   assert.deepEqual(afterAnswer(['A', 'B', 'C', 'D', 'E'], false), ['B', 'C', 'D', 'A', 'E']);
   assert.deepEqual(afterAnswer(['A'], false), ['A']);
   assert.deepEqual(afterAnswer(['A'], true), []);
+});
+
+test('two devices become one memory, whichever of them asks', () => {
+  const phone = { place: {} as Cards, flag: gradeCard({}, 'FR', true, NOW) };
+  let laptop = { place: gradeCard({}, 'DE', true, NOW), flag: {} as Cards };
+  const both = { place: laptop.place, flag: phone.flag };
+  assert.deepEqual(mergeLearn(phone, laptop), both);
+  assert.deepEqual(mergeLearn(laptop, phone), both);
+  assert.deepEqual(mergeLearn(both, both), both);
+
+  // Known for weeks on the phone, met for the first time on the laptop today: still known for weeks.
+  phone.place = { DE: { step: 3, due: NOW - DAY + 7 * DAY } };
+  assert.deepEqual([mergeLearn(phone, laptop), mergeLearn(laptop, phone)].map((r) => r.place.DE.step), [3, 3]);
+  // Forgotten since: it has to be learned again, everywhere.
+  laptop = { ...laptop, place: gradeCard({}, 'DE', false, NOW) };
+  assert.deepEqual([mergeLearn(phone, laptop), mergeLearn(laptop, phone)].map((r) => r.place.DE.step), [0, 0]);
+  // And learned again after that.
+  phone.place = gradeCard(laptop.place, 'DE', true, NOW + 1000);
+  assert.deepEqual([mergeLearn(phone, laptop), mergeLearn(laptop, phone)].map((r) => r.place.DE.step), [1, 1]);
 });
 
 test('look-alike flags are real countries, listed once, and learned together', () => {

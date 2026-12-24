@@ -112,15 +112,30 @@ export function tourOrder(spots: readonly { code: string; x: number; y: number }
   return order;
 }
 
-/** Reads stored cards one by one, so a damaged one does not lose the rest. */
-export function parseLearnRecord(raw: unknown, codes: readonly string[]): LearnRecord {
+const answeredAt = ({ step, due }: Card) => (step === 0 ? due : due - GAP_DAYS[step - 1] * DAY_MS);
+
+/** Two devices' memories in one. What was forgotten since counts; otherwise the longer memory does. */
+export function mergeLearn(a: LearnRecord, b: LearnRecord): LearnRecord {
+  const merge = (track: Track): Cards => {
+    const cards = { ...a[track] };
+    for (const [code, card] of Object.entries(b[track])) {
+      const [first, last] = [cards[code] ?? card, card].sort((x, y) => answeredAt(x) - answeredAt(y));
+      cards[code] = last.step > 0 && first.step > last.step ? first : last;
+    }
+    return cards;
+  };
+  return { place: merge('place'), flag: merge('flag') };
+}
+
+/** Reads stored cards one by one, so a damaged one does not lose the rest. Nothing can be due after `latest`. */
+export function parseLearnRecord(raw: unknown, codes: readonly string[], latest = Infinity): LearnRecord {
   const known = new Set(codes);
   const read = (track: Track): Cards => {
     const cards = (raw as Partial<Record<Track, unknown>> | null)?.[track];
     if (typeof cards !== 'object' || cards === null) return {};
     return Object.fromEntries(
       Object.entries(cards as Record<string, Partial<Card> | null>).flatMap(([code, card]) =>
-        known.has(code) && Number.isInteger(card?.step) && card!.step! >= 0 && card!.step! <= GAP_DAYS.length && Number.isFinite(card?.due)
+        known.has(code) && Number.isInteger(card?.step) && card!.step! >= 0 && card!.step! <= GAP_DAYS.length && Number.isFinite(card?.due) && card!.due! <= latest
           ? [[code, { step: card!.step!, due: card!.due! }]]
           : []
       )
