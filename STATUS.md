@@ -43,7 +43,7 @@ Updated 2026-12-24.
 - Mapple answers can be looked up or scripted. The server only refuses runs faster than 0.4 seconds per right answer, and a guest can replay the Mapple daily in another browser before signing in to save one.
 - Crew believes what is pasted or typed (typed results say so): it is for friends, not for strangers. The readers know the share text of nine outside games, and a site that changes its text needs a new reader (`GAMES` and `readShares` in `src/engine/crew.ts`); typing always works.
 - Rooms live in one server's memory: a deploy or restart ends live games. Render Free sleeps when idle, so the first visit can take up to a minute.
-- The first download is 294 kB of script (gzipped) plus fonts. Flags, charts, Mapple's map and Google sign-in follow in the background.
+- The first download is 290 kB of script (gzipped) plus fonts. Flags, charts, Mapple's map and Google sign-in follow in the background.
 - After a deploy, a returning visitor whose server is asleep sees the previous version until the next load.
 - GitHub may not offer branch protection for a private repository on a free plan, so "no direct pushes to `main`" is a convention.
 

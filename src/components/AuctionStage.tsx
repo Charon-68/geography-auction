@@ -162,7 +162,9 @@ export function AuctionStage({
   useEffect(() => {
     const upcoming = state.deck.slice(0, 2);
     upcoming.forEach((lot) => {
-      void fetchLocationPhoto(lot.name, lot.country, lot.kind || (isCountries ? 'country' : 'city'));
+      void fetchLocationPhoto(lot.name, lot.country, lot.kind || (isCountries ? 'country' : 'city')).then((photo) => {
+        if (photo) Object.assign(new Image(), { referrerPolicy: 'no-referrer', src: photo.url });
+      });
     });
   }, [state.deck, isCountries]);
 
@@ -818,9 +820,9 @@ export function AuctionStage({
         </motion.section>
       ) : (
         /* STANDARD 2-COLUMN AUCTION DESK */
-        <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12 lg:gap-8">
+        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12 lg:gap-8">
           {/* Left: Single Unified Flag/Photo Postcard with Overlaid Name & Continent */}
-          <section className="lg:col-span-7 flex flex-col justify-between gap-4">
+          <section className="lg:col-span-7 max-lg:contents flex flex-col justify-between gap-4">
             <AnimatePresence mode="wait">
               {focalLot && (
                 <motion.div
@@ -843,7 +845,7 @@ export function AuctionStage({
                     region={focalLot.region}
                     isoCode={focalLot.isoCode}
                     kind={isCountries ? 'country' : 'city'}
-                    aspectClass="aspect-[16/10]"
+                    aspectClass="aspect-[16/10] max-sm:aspect-[2/1]" // on a phone the quick bids must fit under it
                     showCaption={false}
                     overlayTitle
                     className="h-full flex flex-col justify-center"
@@ -879,7 +881,7 @@ export function AuctionStage({
             {onlineMode && myNote && <FieldNoteCard note={myNote} />}
 
             {/* Clean Bid / Leader Ledger Strip */}
-            <div className="atlas-plate rounded-xl px-5 py-4 flex items-center justify-between gap-4">
+            <div className="atlas-plate rounded-xl px-5 py-4 max-sm:py-2.5 flex items-center justify-between gap-4">
               <div>
                 <div className="text-xs text-[#66614F] dark:text-[#8A96A3]">
                   {hotPotato
@@ -934,7 +936,11 @@ export function AuctionStage({
               </div>
             </div>
 
-            {onlineMode && onStamp && <StampBar stamp={stamp} players={state.players} onStamp={onStamp} />}
+            {onlineMode && onStamp && (
+              <div className="max-lg:order-last">{/* on a phone the desk comes first */}
+                <StampBar stamp={stamp} players={state.players} onStamp={onStamp} />
+              </div>
+            )}
           </section>
 
           {/* Right: Active Bidder Color-Tinted Auction Desk */}
@@ -1111,7 +1117,7 @@ export function AuctionStage({
                   </div>
 
                   {/* One-Tap Instant Quick Raise Buttons */}
-                  <div className="mt-5">
+                  <div className="mt-5 max-sm:mt-3.5">
                     <div className="grid grid-cols-4 gap-2">
                       {quickAmounts.map((amt, i) => {
                         const disabled = !isMyTurn || amt > deskPlayer.balance;
@@ -1226,7 +1232,8 @@ export function AuctionStage({
                 </div>
 
                 {/* Always in place. Online they stay inactive, with the reason below, until it is this player's turn. */}
-                  <div className="mt-5 space-y-2.5">
+                  {/* On a phone they hold on to the bottom edge: the clock runs, and the rest of the desk is taller than the screen. */}
+                  <div className={`mt-5 space-y-2.5 ${limitDesk ? '' : 'max-lg:-mb-5 max-lg:rounded-b-xl sm:max-lg:-mb-7'} max-lg:sticky max-lg:bottom-0 max-lg:z-10 max-lg:-mx-5 max-lg:border-t max-lg:border-[var(--atlas-border-rule)] max-lg:bg-[var(--atlas-plate)] max-lg:px-5 max-lg:pt-3 max-lg:pb-3 sm:max-lg:-mx-7 sm:max-lg:px-7`} style={{ backgroundColor: bidderPanelStyle?.backgroundColor }}>
                     <div className="grid grid-cols-12 gap-2.5">
                       <AtlasButton
                         type="submit"

@@ -447,6 +447,8 @@ interface TourCardProps {
 
 function TourCard({ stage: { order, at, isPlaying }, region, onGo, onToggle, onStop }: TourCardProps) {
   const code = order[at];
+  const [shown, setShown] = useState({ at, from: 1 });
+  if (shown.at !== at) setShown({ at, from: at < shown.at ? -1 : 1 }); // the next country comes from the right, the last one from the left
   const button = (label: string, key: string, onClick: () => void, icon: ReactNode, disabled = false) => (
     <AtlasButton variant="paper" onClick={onClick} disabled={disabled} aria-label={label} aria-keyshortcuts={key} className="h-11 flex-1 px-0!">
       {icon}
@@ -461,7 +463,7 @@ function TourCard({ stage: { order, at, isPlaying }, region, onGo, onToggle, onS
         <CloseButton label="End the tour" onClick={onStop} />
       </div>
       <Meter value={at + 1} max={order.length} className="mt-1" />
-      <motion.div key={code} initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.22 }} className="mt-4 flex min-h-14 items-center gap-4">
+      <motion.div key={code} initial={{ opacity: 0, x: 14 * shown.from }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.22 }} className="mt-4 flex min-h-14 items-center gap-4">
         <BigFlag code={code} className="h-14 w-[84px]" />
         <h2 className={`${HEADING} min-w-0 text-2xl leading-tight text-balance`}>{countryName(code)}</h2>
       </motion.div>

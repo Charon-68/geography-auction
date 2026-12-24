@@ -27,7 +27,7 @@ import { FIREBASE_USAGE_URL, isFirebaseConfigured } from '../lib/firebaseConfig'
 import type { GameMode } from '../types/game';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { Modal } from './Modal';
-import { SignIn } from './SignIn';
+import { AuthError, SignIn } from './SignIn';
 
 interface CloudModalProps {
   open: boolean;
@@ -45,7 +45,6 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
     authError,
     signOutUser,
     saveDisplayName,
-    clearAuthError,
   } = useAuth();
 
   const [tab, setTab] = useState<'leaderboard' | 'history'>(initialTab);
@@ -146,7 +145,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
           </span>
           <div>
             <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-              Atlas Ledger & Cloud
+              Account and records
             </h2>
             <p className="text-xs text-[#66614F] dark:text-[#8A96A3]">
               Optional account · Guest play always works free & offline
@@ -156,7 +155,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close ledger"
+          aria-label="Close"
           className="rounded-lg p-1.5 text-[#66614F] dark:text-[#8A96A3] hover:bg-[#E8DCC2] dark:hover:bg-[#1C2733] transition-colors"
         >
           <X className="h-5 w-5" />
@@ -188,14 +187,7 @@ export function CloudModal({ open, onClose, initialTab = 'leaderboard' }: CloudM
           Cloud sync unavailable right now — showing local history and continuing seamlessly.
         </div>
       )}
-      {authError && (
-        <div role="alert" className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-[#B84A35]/40 bg-[#B84A35]/10 px-4 py-2.5 text-xs text-[#A03D2A] dark:text-[#E5836B]">
-          <span>{authError}</span>
-          <button type="button" onClick={clearAuthError} className="underline">
-            Dismiss
-          </button>
-        </div>
-      )}
+      {user && authError && <div className="mt-4"><AuthError text={authError} /></div>}
 
       {/* Account Card */}
       <div className="mt-5 rounded-xl border border-[#CBBBA0] dark:border-[#263240] bg-[#FCF8EE] dark:bg-[#1C2733] p-4">

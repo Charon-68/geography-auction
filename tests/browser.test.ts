@@ -116,6 +116,63 @@ test('the keyboard presses the button it is on, and the clock stops behind a dia
   await context.close();
 });
 
+test('on a phone, Bid and Pass are on the screen from the first second of a turn', async () => {
+  const { page, context } = await open({ width: 390, height: 740 });
+  await startMatch(page);
+  const pass = page.getByRole('button', { name: 'Pass', exact: true });
+  await pass.waitFor();
+  const inView = () => pass.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight && el.getBoundingClientRect().top >= 0);
+  assert.ok(await inView(), 'before scrolling');
+  await pass.click({ trial: true }); // nothing lies over it
+  const covered = await page.locator('button[aria-keyshortcuts="1"], button[aria-keyshortcuts="4"]').evaluateAll((all) =>
+    all.map((el) => {
+      const { left, bottom } = el.getBoundingClientRect();
+      return !el.contains(document.elementFromPoint(left + 20, bottom - 3));
+    })
+  );
+  assert.deepEqual(covered, [false, false], 'the quick bids are free too');
+  await page.evaluate(() => window.scrollTo(0, 200));
+  assert.ok(await inView(), 'after scrolling');
+  assert.deepEqual(await violations(page), []);
+  await context.close();
+});
+
+test('the flag stays up until the whole photo is there', async () => {
+  const { page, context, errors } = await open();
+  const cors = { 'access-control-allow-origin': '*' };
+  let deliver = () => {};
+  const isOnItsWay = new Promise<void>((resolve) => (deliver = resolve));
+  await context.route('https://en.wikipedia.org/**', (route) => route.fulfill({ headers: cors, json: { thumbnail: { source: 'https://upload.wikimedia.org/place.svgless' } } }));
+  const picture = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="teal"/></svg>');
+  await context.route('https://upload.wikimedia.org/**', async (route) => {
+    await isOnItsWay;
+    await route.fulfill({ contentType: 'image/svg+xml', body: picture });
+  });
+  await startMatch(page);
+  const photo = page.locator('figure img[src*="wikimedia"]').first();
+  await photo.waitFor({ state: 'attached' });
+  const opacity = () => photo.evaluate((el) => getComputedStyle(el.parentElement!).opacity);
+  await page.waitForTimeout(500);
+  assert.equal(await opacity(), '0', 'an unfinished photo is not on show');
+  deliver();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('figure img[src*="wikimedia"]')!.parentElement!).opacity === '1');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('the theme changes in one step, not surface by surface', async () => {
+  const { page, context } = await open();
+  const colours = () => page.evaluate(() => [document.body, document.querySelector('.atlas-plate')!, document.querySelector('.atlas-btn')!].map((el) => getComputedStyle(el).backgroundColor));
+  const atOnce = await page.evaluate(async () => {
+    document.querySelector<HTMLButtonElement>('button[aria-label*="dark" i]')!.click();
+    while (!document.documentElement.classList.contains('dark')) await new Promise(requestAnimationFrame);
+    return [document.body, document.querySelector('.atlas-plate')!, document.querySelector('.atlas-btn')!].map((el) => getComputedStyle(el).backgroundColor);
+  });
+  await page.waitForTimeout(600);
+  assert.deepEqual(atOnce, await colours());
+  await context.close();
+});
+
 for (const theme of ['light', 'dark'] as const) {
   test(`every screen is readable and fits a phone (${theme})`, async () => {
     const { page, context, errors } = await open({ theme, width: 360 });
@@ -371,6 +428,13 @@ test('a closed tab can take its online seat back', async () => {
 
   await page.reload(); // a refresh restores the seat by itself
   await page.getByRole('button', { name: 'Leave Room' }).first().waitFor();
+
+  const lost = page.getByText('Connection lost. Trying again…');
+  assert.equal(await lost.count(), 0);
+  await context.setOffline(true);
+  await lost.waitFor();
+  await context.setOffline(false);
+  await lost.waitFor({ state: 'detached' });
 
   await page.close();
   const next = await context.newPage();

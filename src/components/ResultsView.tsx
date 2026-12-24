@@ -336,7 +336,7 @@ export function ResultsView({
       <section className="mt-8">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-            Completed World Territory Map
+            The final map
           </h2>
           <div className="flex flex-wrap items-center gap-3 text-xs text-[#434B3E] dark:text-[#B8B09E]">
             {analytics.standings.map((s) => (

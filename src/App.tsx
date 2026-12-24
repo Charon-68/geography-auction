@@ -96,7 +96,7 @@ const isSettled = ({ phase }: AuctionGameState) => phase === 'SOLD_BANNER' || ph
 
 function LoadingNote({ children }: { children: string }) {
   return (
-    <p role="status" className="py-24 text-center text-sm text-[#434B3E] dark:text-[#B8B09E]">
+    <p role="status" className="atlas-late py-24 text-center text-sm text-[#434B3E] dark:text-[#B8B09E]">
       {children}
     </p>
   );
@@ -171,7 +171,11 @@ export default function App() {
   const localRecordedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
+    const root = document.documentElement;
+    root.classList.add('is-switching-theme');
+    root.classList.toggle('dark', theme === 'dark');
+    void getComputedStyle(document.body).opacity; // makes the browser apply the new colours while transitions are off
+    root.classList.remove('is-switching-theme');
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0E141B' : '#F2E9D5');
     try {
       localStorage.setItem('meridian_theme', theme);
@@ -717,6 +721,14 @@ export default function App() {
           onScrollToSection={handleScrollToSection}
         />
 
+        {inOnlineRoom && mp.connectionState === 'reconnecting' && (
+          <div className="atlas-late pointer-events-none sticky top-16 z-30 flex h-0 justify-center">
+            <p role="status" className="mt-2 h-fit rounded-lg border border-[#C6922C] bg-[#FFF5D6] px-3.5 py-2 text-sm font-semibold text-[#5B432E] shadow-[2px_3px_0_rgba(31,41,34,0.18)] dark:bg-[#2E2514] dark:text-[#E5B85B]">
+              Connection lost. Trying again…
+            </p>
+          </div>
+        )}
+
         <main className="flex-1">
           {mp.restoring ? (
             <div className="py-24 text-center">
@@ -732,7 +744,6 @@ export default function App() {
               snapshot={mp.snapshot}
               playerId={mp.playerId}
               isHost={mp.isHost}
-              connectionState={mp.connectionState}
               error={mp.error}
               onUpdateSettings={mp.updateSettings}
               onKickMember={mp.kickMember}

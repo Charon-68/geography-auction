@@ -5,7 +5,7 @@ import { CITY_STATS } from '../data/cities';
 import { COUNTRY_STATS } from '../data/countries';
 import { shuffle } from '../engine/auction';
 import { COMMISSIONS } from '../engine/commissions';
-import { DAILY_BUDGET, DAILY_PICKS, dailyMode, getUtcDayKey } from '../engine/daily';
+import { dailyMode, getUtcDayKey } from '../engine/daily';
 import {
   AuctionGameState,
   CommissionId,
@@ -160,14 +160,12 @@ export function SetupView({
 
   const isDaily = playFormat === 'daily';
   const isCountries = (isDaily ? dailyMode(getUtcDayKey()) : mode) === 'countries';
-  const stats = isCountries ? COUNTRY_STATS : CITY_STATS;
   const unitLabel = isCountries ? 'countries' : 'cities';
   const parsedBudget = Number(budgetInput);
   const effectiveBudget = Number.isFinite(parsedBudget) && parsedBudget >= 50
     ? Math.max(50, Math.min(50000, Math.round(parsedBudget / 10) * 10))
     : 1000;
   const totalLots = playerCount * picksPerPlayer;
-  const shownPicks = isDaily ? DAILY_PICKS : picksPerPlayer;
   const shownCommission = isDaily ? 'classic' : commission;
 
   const handleNameChange = (idx: number, val: string) => {
@@ -541,54 +539,21 @@ export function SetupView({
         </div>
 
         {initialRoomCode && <div className="mt-10">{dailyGames}</div>}
-
-        {/* Minimal Numbers Strip */}
-        <div className="mt-10 grid grid-cols-2 gap-y-5 gap-x-8 py-6 atlas-rule-t atlas-rule-b sm:grid-cols-4">
-          <div>
-            <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-              {stats.total}
-            </div>
-            <div className="mt-1 text-xs text-[#66614F] dark:text-[#8A96A3]">
-              {isCountries ? 'Countries' : 'Cities'}
-            </div>
-          </div>
-          <div>
-            <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-              ${(isDaily ? DAILY_BUDGET : effectiveBudget).toLocaleString()}
-            </div>
-            <div className="mt-1 text-xs text-[#66614F] dark:text-[#8A96A3]">Buy-in</div>
-          </div>
-          <div>
-            <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-              {shownPicks}
-            </div>
-            <div className="mt-1 text-xs text-[#66614F] dark:text-[#8A96A3]">Per player</div>
-          </div>
-          <div>
-            <div className="font-mono-tabular text-3xl font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-              {(shownPicks * 100).toLocaleString()}
-            </div>
-            <div className="mt-1 text-xs text-[#66614F] dark:text-[#8A96A3]">Max score</div>
-          </div>
-        </div>
       </section>
 
       {/* Scoring Factors Index */}
-      <section id="scoring-factors" className="mx-auto max-w-[1440px] px-4 pt-4 pb-16 sm:px-6 lg:px-10">
+      <section id="scoring-factors" className="mx-auto max-w-[1440px] px-4 pt-8 pb-16 sm:px-6 lg:px-10">
         <div className="flex items-baseline justify-between gap-4 pb-5 atlas-rule-b">
           <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">Scoring Factors</h2>
           <span className="font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">{shownCommission === 'classic' ? '10 each' : '3 count'} · 100 max</span>
         </div>
 
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-x-8 gap-y-4">
-          {FACTORS.map((f, idx) => (
+          {FACTORS.map((f) => (
             <div
               key={f.key}
               className={`pb-3.5 atlas-rule-b flex items-baseline gap-2.5 ${COMMISSIONS[shownCommission].factors.includes(f) ? '' : 'opacity-60'}`}
             >
-              <span className="font-mono-tabular text-xs font-semibold text-[#A03D2A] dark:text-[#D9A744]">
-                {String(idx + 1).padStart(2, '0')}
-              </span>
               <span className="text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{f.label}</span>
             </div>
           ))}
