@@ -85,6 +85,33 @@ test('players who have gone get their places free once nobody else needs any', (
   assert.ok(state.players.every((p) => p.cities.length === 2));
 });
 
+test('after ten lots in a row that nobody wanted, the missing places are free', () => {
+  /** The next lot, and nobody bids on it. */
+  const unwanted = (state: AuctionGameState): AuctionGameState => {
+    let lot: AuctionGameState = { ...nextLot(state), phase: 'BIDDING' };
+    while (lot.phase === 'BIDDING') lot = passTurn(lot);
+    return lot;
+  };
+  let state = passTurn(passTurn(table([500, 500], { picks: 3 })));
+  for (let i = 0; i < 8; i++) state = unwanted(state);
+  assert.equal(state.unsoldHistory.length, 9);
+  const bought = passTurn(placeBid({ ...nextLot(state), phase: 'BIDDING' }, 10));
+  assert.equal(bought.phase, 'SOLD_BANNER');
+
+  state = bought;
+  for (let i = 0; i < 9; i++) state = unwanted(state);
+  assert.equal(nextLot(state).phase, 'REVEALING', 'a sale starts the count again');
+  state = nextLot(unwanted(state));
+  const buyer = bought.lastSold!.playerId;
+  const other = bought.players.find((p) => p.id !== buyer)!.id;
+  for (const [playerId, count] of [[other, 3], [buyer, 2]] as const) {
+    assert.deepEqual([state.phase, state.autoAwardQueue?.playerId, state.autoAwardQueue?.cities.length], ['AUTO_AWARD', playerId, count]);
+    state = nextLot(grantFreePicks(state));
+  }
+  assert.equal(state.phase, 'REVEAL_CEREMONY');
+  assert.deepEqual(state.players.map((p) => [p.cities.length, p.balance]), bought.players.map((p) => [3, p.balance]));
+});
+
 test('undo takes back the last human move, along with what the computer did since', () => {
   const start = table([500, 500, 500], { bots: [false, true, true] });
   assert.equal(canUndo(start), false);
