@@ -709,62 +709,6 @@ test('a TV opens a room, two phones bid in front of it, and it finds its own way
   }
 });
 
-test('the old address opens the same page on the new one, with what this browser had saved', async () => {
-  const oldPort = String(Number(PORT) + 100);
-  const old = spawn(process.execPath, ['dist/server.mjs'], {
-    stdio: ['ignore', 'ignore', 'inherit'],
-    env: { ...process.env, NODE_ENV: 'production', PORT: oldPort, FIREBASE_SERVICE_ACCOUNT_JSON: '', RECEIPT_SECRET: 'x'.repeat(32), RENDER_EXTERNAL_HOSTNAME: 'meridian-auction.onrender.com' },
-  });
-  const context = await browser.newContext({ serviceWorkers: 'block' });
-  try {
-    await context.route(/^https:/, (route) => route.abort());
-    const [OLD, NEW] = ['https://meridian-auction.onrender.com', 'https://huhdle.onrender.com'];
-    for (const [site, port] of [[OLD, oldPort], [NEW, PORT]]) {
-      await context.route(`${site}/**`, async (route) => {
-        const url = route.request().url().replace(site, `http://127.0.0.1:${port}`);
-        await route.fulfill({ response: await route.fetch({ url, maxRetries: 3 }) });
-      });
-    }
-    for (let i = 0; i < 100 && !(await fetch(`http://127.0.0.1:${oldPort}/api/health`).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 100));
-    const page = await context.newPage();
-    const saved = (key: string) => page.evaluate((k) => localStorage.getItem(k), key);
-
-    await page.goto(`${OLD}/robots.txt`);
-    await page.evaluate(() => {
-      localStorage.setItem('meridian_theme', 'dark');
-      localStorage.setItem('meridian_settings_v1', '{"names":["Zoë & Co #1","100%"]}');
-      localStorage.setItem('meridian_profile_cache_v1_someone', 'stays behind');
-      localStorage.setItem('meridian_match_history_v1', 'x'.repeat(800_000));
-      localStorage.setItem('meridian_pass_and_play_v1', 'x'.repeat(1_000_000)); // too long for an address
-    });
-    await page.goto(`${OLD}/mapple?from=chat`);
-    await page.waitForURL(`${NEW}/mapple?from=chat`);
-    await page.getByRole('heading', { name: 'Mapple', level: 1 }).waitFor();
-    assert.equal(new URL(page.url()).hash, '', 'nothing of it stays in the address');
-    assert.ok(await page.evaluate(() => document.documentElement.classList.contains('dark')));
-    assert.match((await saved('meridian_settings_v1'))!, /Zoë & Co #1","100%/);
-    assert.equal(await saved('meridian_profile_cache_v1_someone'), null);
-    assert.equal((await saved('meridian_match_history_v1'))?.length, 800_000);
-    assert.equal(await saved('meridian_pass_and_play_v1'), null);
-
-    // It happens once: what was thrown away here since does not come back.
-    await page.evaluate(() => localStorage.removeItem('meridian_settings_v1'));
-    await page.goto(`${OLD}/crew?join=ABCDEFGH`);
-    await page.waitForURL(`${NEW}/crew?join=ABCDEFGH`);
-    assert.doesNotMatch((await saved('meridian_settings_v1')) ?? '', /Zoë/);
-
-    // Only the old address may bring something.
-    await page.evaluate(() => localStorage.clear());
-    await page.goto(`${NEW}/robots.txt`);
-    await page.goto(`${NEW}/#moved=${encodeURIComponent('{"meridian_theme":"dark"}')}`);
-    await page.getByRole('button', { name: 'Enter Huhdle' }).waitFor({ state: 'detached' });
-    assert.notEqual(await saved('meridian_theme'), 'dark');
-  } finally {
-    await context.close();
-    old.kill('SIGTERM');
-  }
-});
-
 test('a closed tab can take its online seat back', async () => {
   const { page, context } = await open();
   await openAuction(page);

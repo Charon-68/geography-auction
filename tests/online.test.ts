@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
-import http from 'node:http';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -136,46 +135,7 @@ test('search engines find every page under one address', async () => {
 
   const home = await text('/');
   assert.ok(home.includes('<meta name="google-site-verification" content="b19rFHkgrZR-KhGNrxrTw3H3L-awP7AH6ud2Sx4Se8s" />'));
-  assert.ok(!home.includes('meridian-auction.onrender.com/og.jpg'));
-});
-
-test('the old address sends pages on and passes calls through', async () => {
-  const old = 'http://127.0.0.1:3986';
-  const moved = await spawnServer(3986, { MOVED_TO: BASE });
-  try {
-    const page = await (await fetch(`${old}/?room=ABCDE`)).text();
-    assert.match(page, /Meridian is now Huhdle/);
-    assert.doesNotMatch(page, /<script type="module"/, 'the app does not start there');
-    assert.match(page, /property="og:title"/, 'chat apps still find a preview');
-    assert.equal((await fetch(`${old}/sw.js`)).status, 200, 'installed copies can update');
-
-    // An app that was still open at the old address: its room lives on the one server that is in charge.
-    const { data: room } = await call('/api/rooms/create', { playerName: 'Ada' }, {}, old);
-    assert.match(room.roomCode, /^[A-Z0-9]+$/);
-    const joined = await call('/api/rooms/join', { roomCode: room.roomCode, playerName: 'Ben' });
-    assert.equal(joined.status, 200);
-    const wrongSeat = await call('/api/rooms/action', { roomCode: room.roomCode, playerId: room.playerId, message: { type: 'room:start' } }, bearer('wrong'), old);
-    assert.equal(wrongSeat.status, 401);
-    const line = new AbortController();
-    const stream = await fetch(`${old}/api/rooms/${room.roomCode}/watch`, { headers: { Accept: 'text/event-stream' }, signal: line.signal });
-    assert.match(stream.headers.get('content-type')!, /event-stream/);
-    const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader();
-    let heard = '';
-    while (!heard.includes('Ada')) heard += (await reader.read()).value; // a stream arrives while it is still open
-    line.abort();
-
-    assert.equal((await call('/api/health', undefined, {}, old)).data.rooms, 0, "the host's own check is not passed on");
-    // A full address in the request line must not choose the server.
-    const answer = await new Promise<string>((resolve, reject) => {
-      http.get({ port: 3986, path: `http://${process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080'}/api/nothing` }, (res) => {
-        let body = '';
-        res.on('data', (part) => (body += part)).on('end', () => resolve(body));
-      }).on('error', reject);
-    });
-    assert.equal(JSON.parse(answer).code, 'NOT_FOUND');
-  } finally {
-    await stopServer(moved);
-  }
+  assert.ok(!home.includes('meridian-auction'));
 });
 
 type TestUser = Awaited<ReturnType<typeof signInTestUser>>;
