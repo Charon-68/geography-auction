@@ -329,7 +329,7 @@ function toQuizScore(d: Record<string, unknown>): QuizScore {
 }
 
 /** Remembers answers for a while, so a busy crew does not spend the free read quota. */
-class Remembered<T> {
+export class Remembered<T> {
   private readonly entries = new Map<string, { expiresAt: number; value: T }>();
   get(key: string): T | undefined {
     const entry = this.entries.get(key);

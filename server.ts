@@ -2002,7 +2002,7 @@ async function startServer(): Promise<void> {
   });
 
   const ipRateBuckets = new Map<string, { windowStart: number; count: number }>();
-  const isTooMany = (req: express.Request, what: string, max: number, windowMs: number): boolean => {
+  const isTooMany = (req: express.Request, what: string, max: number, windowMs: number, by = 1): boolean => {
     const key = `${what}:${req.ip || req.socket.remoteAddress || 'unknown'}`;
     const now = Date.now();
     let bucket = ipRateBuckets.get(key);
@@ -2010,7 +2010,7 @@ async function startServer(): Promise<void> {
       bucket = { windowStart: now, count: 0 };
       ipRateBuckets.set(key, bucket);
     }
-    bucket.count += 1;
+    bucket.count += by;
     return bucket.count > max;
   };
   const rateLimitMiddleware = (maxPerSec: number): express.RequestHandler => (req, res, next) => {
@@ -2601,7 +2601,7 @@ async function startServer(): Promise<void> {
       res.status(404).type('text').send('Not found');
     });
     app.get('/c/:code', rateLimitMiddleware(10), async (req, res, next) => {
-      const card = await describeChallenge(String(req.params.code)).catch(() => null);
+      const card = await describeChallenge(req, String(req.params.code)).catch(() => null);
       if (!card) return next();
       const html = fs.readFileSync(path.join(staticRoot, 'index.html'), 'utf8');
       res.setHeader('Cache-Control', 'no-cache');

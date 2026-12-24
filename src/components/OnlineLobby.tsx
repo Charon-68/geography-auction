@@ -394,17 +394,17 @@ export function OnlineLobbyView({
                     <Tv className="h-4 w-4 shrink-0" /> On the TV
                   </p>
                 ) : (
-                  <>
-                    <a href={`/tv/${roomCode}`} target="_blank" rel="noopener" className="mt-2 inline-flex min-h-6 items-center gap-1.5 font-semibold text-[#1F2922] underline underline-offset-4 max-sm:hidden dark:text-[#EAE3D2]">
-                      <Tv className="h-4 w-4 shrink-0" /> Show it on a TV
-                    </a>
-                    <p className="mt-2 sm:hidden">
-                      For a TV, open <strong className="text-[#1F2922] dark:text-[#EAE3D2]">{window.location.host}/tv</strong> on it.
-                    </p>
-                  </>
+                  <a href={`/tv/${roomCode}`} target="_blank" rel="noopener" className="mt-2 inline-flex min-h-6 items-center gap-1.5 font-semibold text-[#1F2922] underline underline-offset-4 max-sm:hidden dark:text-[#EAE3D2]">
+                    <Tv className="h-4 w-4 shrink-0" /> Show it on a TV
+                  </a>
                 )}
               </div>
             </div>
+            {!snapshot.hasTv && (
+              <p className="mt-3 text-sm break-words text-[#434B3E] sm:hidden dark:text-[#B8B09E]">
+                On a TV: <strong className="text-[#1F2922] dark:text-[#EAE3D2]">{window.location.host}/tv</strong>
+              </p>
+            )}
           </div>
 
           <div className="mt-8 pt-5 atlas-rule-t flex items-center justify-between gap-3">

@@ -129,6 +129,19 @@ export function TvRoom({ code, night, soundOn, onToggleSound, onLeave }: TvRoomP
     };
   }, []);
 
+  // Browsers keep a page quiet until somebody touches it, and a TV opened from a link was never touched.
+  const [isTouched, setIsTouched] = useState(() => navigator.userActivation?.hasBeenActive ?? true);
+  useEffect(() => {
+    if (isTouched) return;
+    const touch = () => setIsTouched(true);
+    window.addEventListener('pointerdown', touch);
+    window.addEventListener('keydown', touch);
+    return () => {
+      window.removeEventListener('pointerdown', touch);
+      window.removeEventListener('keydown', touch);
+    };
+  }, [isTouched]);
+
   const isEnded = line === 'gone' || line === 'full';
   let screen: ReactNode;
   if (isEnded) {
@@ -165,6 +178,7 @@ export function TvRoom({ code, night, soundOn, onToggleSound, onLeave }: TvRoomP
               Connection lost. Trying again…
             </p>
           )}
+          {soundOn && !isTouched && line === 'on' && <p className={`mr-3 text-lg font-semibold ${BODY}`}>Click anywhere for sound</p>}
           <Tool label={soundOn ? 'Mute' : 'Turn the sound on'} onClick={onToggleSound} keys="M">
             {soundOn ? <Volume2 /> : <VolumeX />}
           </Tool>

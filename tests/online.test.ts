@@ -635,6 +635,10 @@ test('a challenge: the same questions for a friend, one go each, and no place on
   const names = (await call(`/api/mapple/leaderboard?board=${board}`)).data.items.map((i: { displayName: string }) => i.displayName);
   assert.deepEqual(names, ['Ada']);
   assert.equal((await call('/api/mapple/start', { challenge: 'AAAAAAA' })).data.code, 'CHALLENGE_NOT_FOUND');
+  // Every made-up code costs a read, and the free database has only so many.
+  const tries: number[] = [];
+  for (let i = 0; i < 24; i++) tries.push((await call(`/api/mapple/challenge/AAAAA${'ABCDEFGHJKMNPQRSTUVWXYZ23'[i]}A`)).status);
+  assert.deepEqual([tries[0], tries.at(-1)], [404, 503], 'one address may only guess so often');
 
   // What a chat app shows of the link.
   const page = async (at: string) => (await fetch(`${BASE}/c/${at}`)).text();

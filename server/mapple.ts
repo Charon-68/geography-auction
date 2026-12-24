@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
-import type { Express, Request } from 'express';
+import type { Express, Request, Response } from 'express';
 import { CHALLENGE_CODE, CHALLENGE_LETTERS, withRow, type Challenge, type ChallengeInfo, type ChallengeRow } from '../src/engine/challenge';
 import { GAP_DAYS, parseLearnRecord } from '../src/engine/learn';
 import { formatClock, isAnswerList, isOpenBoard, quizForBoard, quizTotal, regionCodes, scoreQuiz, titleOf, type QuizPick } from '../src/engine/mapple';
-import type { DurableMatchLedger, VerifiedFirebaseUser } from './firebaseAdmin';
+import { Remembered, type DurableMatchLedger, type VerifiedFirebaseUser } from './firebaseAdmin';
 
 /** How long after the last second a result may still arrive. */
 const LATE_MS = 20_000;
@@ -39,8 +39,8 @@ interface MappleDeps {
   /** The signed-in player, null for a guest, or 'invalid' for a token that does not check out. */
   whoIs: (req: Request) => Promise<VerifiedFirebaseUser | null | 'invalid'>;
   submittedName: (raw: unknown, accountName: string) => string;
-  /** Whether this address has asked for `what` too often. */
-  isTooMany: (req: Request, what: string, max: number, windowMs: number) => boolean;
+  /** Counts one more `what` from this address (or none, with `by` 0) and tells whether that is too many. */
+  isTooMany: (req: Request, what: string, max: number, windowMs: number, by?: number) => boolean;
   /** Told about every daily result that counts, after it is saved. */
   onDaily: (uid: string, dayKey: string, rightAnswers: number) => Promise<void>;
 }
@@ -49,7 +49,7 @@ const DAY_MS = 86_400_000;
 const isDaily = (board: string) => board.startsWith('daily_');
 
 /** Answers with what a chat app may show of a challenge link, or null if there is no such challenge. */
-export type DescribeChallenge = (code: string) => Promise<{ title: string; description: string } | null>;
+export type DescribeChallenge = (req: Request, code: string) => Promise<{ title: string; description: string } | null>;
 
 export function mountMapple(app: Express, { secret, ledger, whoIs, submittedName, onDaily, isTooMany }: MappleDeps): { describeChallenge: DescribeChallenge } {
   const mac = (body: string) => crypto.createHmac('sha256', secret).update(`mapple.${body}`).digest();
@@ -80,18 +80,41 @@ export function mountMapple(app: Express, { secret, ledger, whoIs, submittedName
     timeMs: result.timeMs,
   });
   const infoOf = (code: string, { board, rows }: Challenge): ChallengeInfo => ({ code, board, rows });
-  const readChallenge = async (code: unknown) => (typeof code === 'string' && CHALLENGE_CODE.test(code) ? ledger.updateChallenge(code, () => null) : null);
+  const challenges = new Remembered<Challenge>();
+  const changeChallenge = async (code: string, change: (stored: Challenge | null) => Challenge | null) => {
+    const challenge = await ledger.updateChallenge(code, change);
+    if (challenge) challenges.set(code, challenge);
+    return challenge;
+  };
+  /** Throws for an address that keeps guessing: a code that leads nowhere costs a read each time. */
+  const readChallenge = async (req: Request, code: unknown): Promise<Challenge | null> => {
+    if (typeof code !== 'string' || !CHALLENGE_CODE.test(code)) return null;
+    const known = challenges.get(code);
+    if (known) return known;
+    if (isTooMany(req, 'wrong code', 20, 60_000, 0)) throw new Error('too many wrong codes');
+    const challenge = await changeChallenge(code, () => null);
+    if (!challenge) isTooMany(req, 'wrong code', 20, 60_000);
+    return challenge;
+  };
+  const cannotLoad = (res: Response, err: unknown) => {
+    console.error('Challenge read failed:', err instanceof Error ? err.message : 'unknown error');
+    res.status(503).json({ ok: false, code: 'PERSISTENCE_UNAVAILABLE', message: 'Could not load the challenge right now.' });
+  };
 
   app.post('/api/mapple/start', async (req, res) => {
     if (req.body?.challenge !== undefined) {
       const { challenge: code } = req.body;
-      const challenge = await readChallenge(code).catch(() => null);
-      if (!challenge) {
-        res.status(404).json({ ok: false, code: 'CHALLENGE_NOT_FOUND', message: 'That challenge was not found.' });
-        return;
+      try {
+        const challenge = await readChallenge(req, code);
+        if (!challenge) {
+          res.status(404).json({ ok: false, code: 'CHALLENGE_NOT_FOUND', message: 'That challenge was not found.' });
+          return;
+        }
+        const { board, seed } = challenge;
+        res.json({ ok: true, board, seed, ticket: seal({ kind: 'ticket', board, seed, startedAt: Date.now(), challenge: code }) });
+      } catch (err) {
+        cannotLoad(res, err);
       }
-      const { board, seed } = challenge;
-      res.json({ ok: true, board, seed, ticket: seal({ kind: 'ticket', board, seed, startedAt: Date.now(), challenge: code }) });
       return;
     }
     const board: unknown = req.body?.board;
@@ -142,7 +165,7 @@ export function mountMapple(app: Express, { secret, ledger, whoIs, submittedName
       const code = result.challenge;
       const row = rowOf(result, code, user, body.displayName, body.ticket);
       try {
-        const challenge = await ledger.updateChallenge(code, (stored) => stored && withRow(stored, row));
+        const challenge = await changeChallenge(code, (stored) => stored && withRow(stored, row));
         res.json({ ok: true, rows: challenge?.rows ?? [row], rowId: row.id });
       } catch (err) {
         console.error('Challenge result failed:', err instanceof Error ? err.message : 'unknown error');
@@ -188,7 +211,7 @@ export function mountMapple(app: Express, { secret, ledger, whoIs, submittedName
     const row = rowOf(result, code, user, req.body.displayName);
     const { board, seed } = result;
     try {
-      const challenge = await ledger.updateChallenge(code, (stored) => stored ?? { board, seed, createdAt: Date.now(), rows: [row] });
+      const challenge = await changeChallenge(code, (stored) => stored ?? { board, seed, createdAt: Date.now(), rows: [row] });
       res.json({ ok: true, ...infoOf(code, challenge!), rowId: row.id });
     } catch (err) {
       console.error('Challenge failed:', err instanceof Error ? err.message : 'unknown error');
@@ -199,12 +222,11 @@ export function mountMapple(app: Express, { secret, ledger, whoIs, submittedName
   app.get('/api/mapple/challenge/:code', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
-      const challenge = await readChallenge(req.params.code);
+      const challenge = await readChallenge(req, req.params.code);
       if (challenge) res.json({ ok: true, ...infoOf(req.params.code, challenge) });
       else res.status(404).json({ ok: false, code: 'CHALLENGE_NOT_FOUND', message: 'That challenge was not found.' });
     } catch (err) {
-      console.error('Challenge read failed:', err instanceof Error ? err.message : 'unknown error');
-      res.status(503).json({ ok: false, code: 'PERSISTENCE_UNAVAILABLE', message: 'Could not load the challenge right now.' });
+      cannotLoad(res, err);
     }
   });
 
@@ -241,8 +263,8 @@ export function mountMapple(app: Express, { secret, ledger, whoIs, submittedName
   });
 
   return {
-    describeChallenge: async (code) => {
-      const challenge = await readChallenge(code);
+    describeChallenge: async (req, code) => {
+      const challenge = await readChallenge(req, code);
       if (!challenge) return null;
       const [first] = challenge.rows;
       const [mode, region] = challenge.board.split('_');
