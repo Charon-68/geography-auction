@@ -14,6 +14,8 @@ export interface Settings extends SoundSettings {
   picks: number;
   /** The name used in online rooms, or empty before the first one. */
   onlineName: string;
+  /** The table behind the start screen stands still. */
+  stillTable: boolean;
 }
 
 const STORAGE_KEY = 'meridian_settings_v1';
@@ -28,6 +30,7 @@ const DEFAULTS: Settings = {
   picks: CITIES_PER_PLAYER,
   ...DEFAULT_SOUND,
   onlineName: '',
+  stillTable: false,
 };
 
 const whole = (raw: unknown, min: number, max: number, fallback: number) =>
@@ -63,6 +66,7 @@ export function parseSettings(raw: string | null): Settings {
     effects: volume(s.effects, DEFAULTS.effects),
     haptics: s.haptics !== false,
     onlineName: typeof s.onlineName === 'string' ? s.onlineName.slice(0, 22) : '',
+    stillTable: s.stillTable === true,
   };
 }
 

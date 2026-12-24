@@ -168,11 +168,11 @@ test('the flag stays up until the whole photo is there', async () => {
 
 test('the theme changes in one step, not surface by surface', async () => {
   const { page, context } = await open();
-  const colours = () => page.evaluate(() => [document.body, document.querySelector('.atlas-plate')!, document.querySelector('.atlas-btn')!].map((el) => getComputedStyle(el).backgroundColor));
+  const colours = () => page.evaluate(() => [document.body, document.querySelector('.atlas-slab')!, document.querySelector('.atlas-btn')!].map((el) => getComputedStyle(el).backgroundColor));
   const atOnce = await page.evaluate(async () => {
     document.querySelector<HTMLButtonElement>('button[aria-label*="dark" i]')!.click();
     while (!document.documentElement.classList.contains('dark')) await new Promise(requestAnimationFrame);
-    return [document.body, document.querySelector('.atlas-plate')!, document.querySelector('.atlas-btn')!].map((el) => getComputedStyle(el).backgroundColor);
+    return [document.body, document.querySelector('.atlas-slab')!, document.querySelector('.atlas-btn')!].map((el) => getComputedStyle(el).backgroundColor);
   });
   await page.waitForTimeout(600);
   assert.deepEqual(atOnce, await colours());
@@ -269,6 +269,37 @@ test('every daily game opens from the start screen in one tap', async () => {
   await page.getByRole('button', { name: 'Back to Meridian' }).click();
   await list.waitFor();
   assert.equal(new URL(page.url()).search, '', 'the room is out of the address');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('the table behind the start screen moves until somebody stops it', async () => {
+  const { page, context, errors } = await open();
+  /** Whether anything on the table changes within a second. */
+  const moves = async () => {
+    const picture = () => page.locator('canvas').evaluateAll((all) => (all as HTMLCanvasElement[]).map((canvas) => canvas.toDataURL()));
+    const [table, ...others] = await picture();
+    assert.ok(others.length > 1 && others.every((other) => other !== table), 'something is drawn');
+    await page.waitForTimeout(1000);
+    const [sameTable, ...later] = await picture();
+    assert.equal(sameTable, table, 'the table itself is painted only once');
+    return later.some((other, i) => other !== others[i]);
+  };
+  assert.equal(await moves(), true);
+  await page.getByRole('button', { name: 'Stop the background' }).click();
+  assert.equal(await moves(), false);
+  await visit(page);
+  await page.waitForTimeout(500); // the letters on the table come with the fonts
+  assert.equal(await moves(), false, 'the choice is remembered');
+  await page.getByRole('button', { name: 'Move the background' }).click();
+  assert.equal(await moves(), true);
+
+  // Somebody who asked their device for less motion gets a picture, and no button they have no use for.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await visit(page);
+  await page.waitForTimeout(500);
+  assert.equal(await moves(), false);
+  assert.equal(await page.getByRole('button', { name: /the background$/ }).count(), 0);
   assert.deepEqual(errors, []);
   await context.close();
 });

@@ -870,6 +870,7 @@ export default function App() {
               onOpenMapple={() => openMapple()}
               onOpenCrew={openCrew}
               onPlayOwn={playOwn}
+              night={theme === 'dark'}
             />
           ) : (
             <>
