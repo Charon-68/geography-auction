@@ -217,6 +217,13 @@ test('Neighbours: exactly one choice touches the country', () => {
   }
 });
 
+test('Botswana and Zambia, which meet at one river crossing, are never asked about together', () => {
+  const both = [...questionsOf('border'), ...questionsOf('odd').filter((q) => q.rule === 'touch')].filter(
+    (q) => (q.of === 'BW' && q.options!.includes('ZM')) || (q.of === 'ZM' && q.options!.includes('BW'))
+  );
+  assert.deepEqual(both, []);
+});
+
 test('Odd one out: the rule holds for three and not for the fourth', () => {
   const regionOf = (code: string) => QUIZ_REGIONS.find((r) => r !== 'world' && regionCodes(r).includes(code))!;
   const fits: Record<NonNullable<Question['rule']>, (code: string, of: string) => boolean> = {

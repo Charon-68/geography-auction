@@ -10,9 +10,9 @@ const CONTINENTS = new Map(COUNTRIES.map((c) => [c.isoCode!, c.region]));
 /** Best known first, by the game's own scores for tourism and influence. */
 const BY_FAME = [...COUNTRIES].sort((a, b) => b.scores[7] + b.scores[8] - a.scores[7] - a.scores[8]).map((c) => c.isoCode!);
 
-/** Pairs that no question is about: the border is disputed, overseas, too new or looks different from what people know. */
+/** Pairs that no question is about: the border is disputed, overseas, too new, too short for our map or not what people know. */
 export const NOT_ASKED: ReadonlySet<string> = new Set([
-  'BR-FR', 'FR-SR', 'ES-MA', 'CU-US', 'CA-DK', 'FR-NL', 'ES-GB', 'CY-GB', 'AL-RS', 'AF-IN', 'MA-MR', 'NA-ZW', 'MY-SG', 'BH-SA',
+  'BR-FR', 'FR-SR', 'ES-MA', 'CU-US', 'CA-DK', 'FR-NL', 'ES-GB', 'CY-GB', 'AL-RS', 'AF-IN', 'MA-MR', 'NA-ZW', 'MY-SG', 'BH-SA', 'BW-ZM',
 ]);
 /** Only on the Caspian Sea: a coast to some, none to others. */
 const CASPIAN = ['AZ', 'KZ', 'TM'];
