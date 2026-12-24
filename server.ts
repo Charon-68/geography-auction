@@ -48,7 +48,7 @@ import {
   type SyncedSoundEvent,
 } from './src/types/multiplayer';
 import { createFirebaseServerRuntime, ReplayDetectedError } from './server/firebaseAdmin';
-import { mountCrew } from './server/crew';
+import { mountCrew, Refusal, type CrewNight } from './server/crew';
 import { mountMapple } from './server/mapple';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -98,6 +98,8 @@ interface RoomRecord {
   sealedLot: number; // the sealed lot in the current block of SEALED_EVERY
   lastStamp: StampEvent | null;
   race: RaceRecord | null;
+  /** Set when the room was opened from a crew's page. */
+  crewNight: CrewNight | null;
   timers: Set<NodeJS.Timeout>;
   phaseToken: number;
   turnDeadlineAt: number | null;
@@ -485,10 +487,22 @@ function startRace(room: RoomRecord): void {
   room.race = { seed, startsAt, endsAt, over: false, runs: new Map() };
   room.status = 'PLAYING';
   scheduleRoomTimer(room, endsAt + RACE_LATE_MS - Date.now(), () => {
-    room.race!.over = true;
+    finishRace(room);
     broadcastRoom(room, { type: 'victory' });
   });
   broadcastRoom(room, { type: 'reveal' });
+}
+
+/** Hands a finished match to the crew this room plays for. `ranking` is by seat. */
+function recordNight(room: RoomRecord, game: string, ranking: Record<string, number>): void {
+  const scores = room.members.flatMap((m) => (m.firebaseUid && Object.hasOwn(ranking, m.id) ? [[m.firebaseUid, ranking[m.id]]] : []));
+  void room.crewNight?.record(game, Object.fromEntries(scores));
+}
+
+function finishRace(room: RoomRecord): void {
+  room.race!.over = true;
+  const { racers } = buildRaceState(room)!;
+  recordNight(room, 'Mapple race', Object.fromEntries(racers.map(({ id, score, timeMs }) => [id, sortValue({ score, timeMs: timeMs ?? 0 })])));
 }
 
 /** A race ends early once everyone still here is done. */
@@ -549,6 +563,7 @@ function buildSnapshot(room: RoomRecord, viewerId: string): RoomSnapshot {
     hostId: room.hostId,
     members,
     settings: room.settings,
+    crewName: room.crewNight?.crewName,
     gameState: buildSanitizedGameState(room),
     autoAwardSync: room.autoAwardSync ? { ...room.autoAwardSync } : null,
     revealSync: revealSyncOut,
@@ -576,7 +591,7 @@ function broadcastRoom(room: RoomRecord, soundCue?: SoundCuePayload): void {
   room.rev += 1;
   if (isRaceDecided(room)) {
     clearRoomTimers(room);
-    room.race!.over = true;
+    finishRace(room);
     soundCue = { type: 'victory' };
   }
   if (soundCue) {
@@ -1134,7 +1149,8 @@ function createRoomRecord(
   playerName: unknown,
   rawSettings: Partial<RoomSettings> | undefined,
   socket: WebSocket | null,
-  firebaseUid: string | null = null
+  firebaseUid: string | null = null,
+  crewNight: CrewNight | null = null
 ): { ok: true; room: RoomRecord; host: InternalMember } | { ok: false; code: string; message: string } {
   if (rooms.size >= MAX_ACTIVE_ROOMS) {
     return { ok: false, code: 'SERVER_BUSY', message: 'Server room capacity reached. Please try again shortly.' };
@@ -1191,6 +1207,7 @@ function createRoomRecord(
     sealedLot: 0,
     lastStamp: null,
     race: null,
+    crewNight,
     timers: new Set(),
     phaseToken: 0,
     turnDeadlineAt: null,
@@ -1784,6 +1801,7 @@ function executeRoomCommand(
       };
       // Mint the HMAC receipt exactly ONCE when transitioning to RESULTS so signatures are immutable.
       room.currentMatchReceipt = mintMatchReceiptOnce(room);
+      recordNight(room, room.gameState.hotPotato ? 'Hot Potato' : 'Auction', room.currentMatchReceipt?.playerScores ?? {});
       broadcastRoom(room, { type: 'victory' });
       return;
     }
@@ -2222,11 +2240,21 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/rooms/create', async (req, res) => {
-    const body = (req.body ?? {}) as { playerName?: unknown; settings?: Partial<RoomSettings> };
+    const body = (req.body ?? {}) as { playerName?: unknown; settings?: Partial<RoomSettings>; night?: unknown };
     const idTokenHeader = req.headers['x-firebase-id-token'];
     const idToken = typeof idTokenHeader === 'string' ? idTokenHeader.trim() : '';
     const verifiedUser = idToken ? await firebaseRuntime.verifyFirebaseIdToken(idToken, true) : null;
-    const created = createRoomRecord(body.playerName, body.settings, null, verifiedUser?.uid ?? null);
+    let night: CrewNight | null = null;
+    if (body.night !== undefined) {
+      try {
+        night = await crew.openNight(verifiedUser?.uid, body.night);
+      } catch (err) {
+        const { status, code, message } = err instanceof Refusal ? err : { status: 503, code: 'PERSISTENCE_UNAVAILABLE', message: 'Could not reach your crew right now. Try again in a moment.' };
+        res.status(status).json({ ok: false, code, message });
+        return;
+      }
+    }
+    const created = createRoomRecord(body.playerName, body.settings, null, verifiedUser?.uid ?? null, night);
     if (!created.ok) {
       res.status(503).json({ ok: false, code: created.code, message: created.message });
       return;

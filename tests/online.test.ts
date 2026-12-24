@@ -105,13 +105,14 @@ test('serves the app but not the server bundle', async () => {
   }
 });
 
+type TestUser = Awaited<ReturnType<typeof signInTestUser>>;
 /** Two signed-in players bid through a whole match. */
-async function playSignedMatch(names: [string, string], commission: RoomSettings['commission'], hotPotato = false) {
+async function playSignedMatch(names: [string, string], commission: RoomSettings['commission'], hotPotato = false, openNight?: (host: TestUser, guest: TestUser) => Promise<object>) {
   const [alice, bob] = [await signInTestUser(names[0]), await signInTestUser(names[1])];
 
   const created = await call(
     '/api/rooms/create',
-    { playerName: 'Alice', settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100, commission, hotPotato } },
+    { playerName: 'Alice', settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100, commission, hotPotato }, night: await openNight?.(alice, bob) },
     { 'X-Firebase-Id-Token': alice.idToken }
   );
   assert.equal(created.status, 200);
@@ -807,4 +808,60 @@ test("a crew holds twelve, and Meridian's own dailies record themselves", async 
   assert.deepEqual([quiz.results![0].text, quiz.results![0].how, quiz.undoUntil], ['2/10', 'auto', undefined]);
   assert.deepEqual([auction.results![0].value, auction.results![0].how], [score, 'auto']);
   assert.equal((await asHugo('/undo', { game: 'mapple', dayKey: today })).data.code, 'TOO_LATE');
+});
+
+/** A crew of two, with the calls of both. */
+async function crewOfTwo(ada: TestUser, ben: TestUser) {
+  const [asAda, asBen] = [crewCaller(ada, 'Ada'), crewCaller(ben, 'Ben')];
+  const [crew] = (await asAda('', { name: 'Night Owls' })).data.crews as CrewView[];
+  await asBen('/join', { code: crew.code });
+  const week = async () => ((await asBen('')).data.crews as CrewView[])[0].week;
+  return { crew, asAda, asBen, week };
+}
+
+test('a game night is recorded by the server, once, for the crew it was opened for', async () => {
+  let two!: Awaited<ReturnType<typeof crewOfTwo>>;
+  const { alice, bob, host, guest, snap } = await playSignedMatch(['nina', 'omar'], 'classic', true, async (nina, omar) => {
+    two = await crewOfTwo(nina, omar);
+    return { crewId: two.crew.id, today: getUtcDayKey() };
+  });
+  assert.equal(snap.crewName, 'Night Owls');
+  await new Promise((r) => setTimeout(r, 300));
+  const { nights, rows } = await two.week();
+  const [mine, theirs] = [snap.matchReceipt!.playerScores[host.playerId], snap.matchReceipt!.playerScores[guest.playerId]];
+  assert.deepEqual(nights.map((n) => [n.name, n.winners]), [['Hot Potato', mine === theirs ? [alice.uid, bob.uid] : [mine > theirs ? alice.uid : bob.uid]]]);
+  assert.equal(rows.reduce((sum, r) => sum + r.night, 0), 6, 'three points between two friends, doubled');
+
+  // A room opened the usual way leaves no trace in the crew.
+  await playSignedMatch(['nina', 'omar'], 'classic');
+  assert.equal((await two.week()).nights.length, 1);
+});
+
+test('a race counts for a crew: only its members score, and strangers cannot open one', async () => {
+  const [ada, ben, eve] = [await signInTestUser('ada'), await signInTestUser('ben'), await signInTestUser('eve')];
+  const { crew, week } = await crewOfTwo(ada, ben);
+  const quiz: QuizPick = { mode: 'find', region: 'africa' };
+  const create = (night: unknown, idToken?: string) =>
+    call('/api/rooms/create', { playerName: 'Host', settings: { quiz }, night }, idToken ? { 'X-Firebase-Id-Token': idToken } : {});
+  const night = { crewId: crew.id, today: getUtcDayKey() };
+  assert.equal((await create(night)).data.code, 'AUTH_REQUIRED');
+  assert.equal((await create(night, eve.idToken)).data.code, 'CREW_NOT_FOUND');
+  for (const odd of ['x', 7, { crewId: 7 }, []]) assert.equal((await create(odd, ada.idToken)).status, 404, JSON.stringify(odd));
+
+  const created = await create(night, ada.idToken);
+  const roomCode: string = created.data.roomCode;
+  const join = async (user: TestUser, playerName: string) => (await call('/api/rooms/join', { roomCode, playerName }, { 'X-Firebase-Id-Token': user.idToken })).data as Seat;
+  const seats = [created.data as Seat, await join(ben, 'Ben'), await join(eve, 'Eve')];
+  const send = async (seat: Seat, message: object) => (await call('/api/rooms/action', { roomCode, playerId: seat.playerId, message }, bearer(seat.sessionToken))).data.snapshot as RoomSnapshot;
+  const { race, serverTime } = await send(seats[0], { type: 'room:start' });
+  const codes = raceQuiz(quiz, race!.seed).questions!.map((q) => q.code);
+  await new Promise((r) => setTimeout(r, race!.startsAt - serverTime + 50));
+  for (const [i, right] of [5, 5, 20].entries()) {
+    await send(seats[i], { type: 'race:answer', answers: codes.slice(0, right), done: true });
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  await new Promise((r) => setTimeout(r, 300));
+  const { nights, rows } = await week();
+  assert.deepEqual(nights.map((n) => [n.name, n.winners]), [['Mapple race', [ada.uid]]], 'as many right, but sooner');
+  assert.deepEqual(rows.map((r) => [r.uid, r.night, r.points]), [[ada.uid, 4, 4], [ben.uid, 2, 2]]);
 });

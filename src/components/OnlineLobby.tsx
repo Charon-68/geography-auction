@@ -280,6 +280,12 @@ export function OnlineLobbyView({
               </div>
             </div>
 
+            {snapshot.crewName && (
+              <p className="mt-4 text-sm text-[#434B3E] dark:text-[#B8B09E]">
+                Game night of <strong className="text-[#1F2922] dark:text-[#EAE3D2]">{snapshot.crewName}</strong>. The crew&rsquo;s first match of the week counts double, for every member who is signed in.
+              </p>
+            )}
+
             {connectionState === 'reconnecting' && (
               <div className="mt-4 rounded-lg border border-[#C6922C]/60 bg-[#FFF5D6] dark:bg-[#2E2514] px-3.5 py-2 text-xs font-semibold text-[#8B5A2B] dark:text-[#E5B85B]">
                 Reconnecting…

@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Share2 } from 'lucide-react';
+import { Moon, Share2 } from 'lucide-react';
 import type { CrewView, WeekRow } from '../../engine/crew';
 import { buildCrewText, shareText } from '../../utils/share';
 import { AtlasButton, AtlasSegmented } from '../AtlasControls';
 import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
+import { nightLine } from './CrewToday';
 import { listOf } from './useCrew';
 
 const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -38,6 +39,7 @@ export function CrewTable({ crew, me }: { crew: CrewView; me: string }) {
   const [span, setSpan] = useState<'week' | 'season'>('week');
   const { week, lastWeek, season } = crew;
   const rows = span === 'week' ? week.rows : season.rows;
+  const hasNight = span === 'week' && week.nights.length > 0;
   const best = lastWeek ? winners(lastWeek.rows) : [];
   const [isCopied, setIsCopied] = useState(false);
   const share = async () => {
@@ -74,7 +76,13 @@ export function CrewTable({ crew, me }: { crew: CrewView; me: string }) {
               : season.weeks.map((monday, i) => (
                   <th key={monday} scope="col" title={`Week of ${formatDay(monday)}`} className="w-10 font-medium sm:w-14">W{i + 1}</th>
                 ))}
-            <th scope="col" className="w-14 text-right font-medium">Points</th>
+            {hasNight && (
+              <th scope="col" title="Game night" className="w-5 font-medium sm:w-10">
+                <Moon aria-hidden="true" className="mx-auto h-3 w-3" />
+                <span className="sr-only">Game night</span>
+              </th>
+            )}
+            <th scope="col" className="w-12 text-right font-medium sm:w-14">Points</th>
           </tr>
         </thead>
         <tbody>
@@ -87,14 +95,24 @@ export function CrewTable({ crew, me }: { crew: CrewView; me: string }) {
               {'days' in row
                 ? row.days.map((points, i) => <DayCell key={i} points={points} counts={row.counts[i]} />)
                 : row.weeks.map((points, i) => <td key={i} className={`${CELL} ${points ? '' : MUTED}`}>{points || '·'}</td>)}
+              {hasNight && 'night' in row && <DayCell points={row.night} counts />}
               <td className="py-2.5 pr-1 text-right font-mono-tabular text-base font-bold text-[#1F2922] dark:text-[#EAE3D2]">{row.points}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <p className={`mt-4 text-sm ${BODY}`}>
-        {span === 'week' ? 'Your best five days count. A day joins the table when it closes, or once everybody has played.' : `Four weeks, until ${formatDay(new Date(Date.parse(season.weeks[3]) + 6 * 86_400_000).toISOString())}. The next season starts by itself.`}
+        {span === 'week' ? 'Your best five days count, and one game night on top. A day joins the table when it closes, or once everybody has played.' : `Four weeks, until ${formatDay(new Date(Date.parse(season.weeks[3]) + 6 * 86_400_000).toISOString())}. The next season starts by itself.`}
       </p>
+      {hasNight && (
+        <ul className={`mt-1.5 text-sm ${BODY}`}>
+          {week.nights.map((night, i) => (
+            <li key={night.at}>
+              {nightLine(crew, night, me)}{i === 0 ? ', and it counts double.' : ', for fun.'}
+            </li>
+          ))}
+        </ul>
+      )}
       {best.length > 0 && (
         <p className={`mt-1.5 text-sm ${BODY}`}>
           Last week&rsquo;s winner: <strong className="text-[#1F2922] dark:text-[#EAE3D2]">{listOf(best.map((r) => (r.uid === me ? 'you' : r.name)))}</strong>, {best[0].points} points.

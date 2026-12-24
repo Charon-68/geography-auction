@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  addDays, crewView, dayClosesAt, gamesOf, GAMES, isCrewDayOpen, nextChoiceWeek, pickerOf, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable, withoutResult, withResult,
+  addDays, crewView, dayClosesAt, gamesOf, GAMES, isCrewDayOpen, nextChoiceWeek, pickerOf, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable, withNight, withoutResult, withResult,
   type Crew, type CrewWeek, type GameId, type Result,
 } from '../src/engine/crew';
 
@@ -198,4 +198,19 @@ test('the wildcard is chosen by one friend at a time, in joining order', () => {
   const without = { ...crew, members: crew.members.map((m) => (m.uid === 'b' ? { ...m, left: '2026-12-22' } : m)) };
   assert.deepEqual(weeks.map((week) => pickerOf(without, week)), ['a', 'c', 'a', 'c'], 'whoever left is passed over');
   assert.equal(crewView(crew, {}, 'a', NOON).next.pickerUid, 'b');
+});
+
+test('the first game night of a week counts double, later ones only for fun', () => {
+  const crew = crewOf(['a', 'b', 'c']);
+  const night = (scores: Record<string, number>) => ({ at: NOON, name: 'Auction', scores });
+  const empty: CrewWeek = { results: {}, nights: [] };
+  assert.equal(withNight(empty, night({ a: 900 })), null, 'one friend is not a game night');
+  const first = withNight(empty, night({ a: 900, b: 700, c: 700 }))!;
+  const both = withNight(first, night({ b: 10, c: 5 }))!;
+  assert.equal(both.nights.length, 2);
+  assert.deepEqual(weekTable(crew, '2026-12-21', both, NOON).map((r) => [r.uid, r.place, r.night, r.points]), [['a', 1, 6, 6], ['b', 2, 3, 3], ['c', 2, 3, 3]]);
+  assert.deepEqual(crewView(crew, { '2026-12-21': both }, 'a', NOON).week.nights, [{ at: NOON, name: 'Auction', winners: ['a'] }, { at: NOON, name: 'Auction', winners: ['b'] }]);
+  assert.deepEqual(seasonTable(crew, ['2026-12-21'], { '2026-12-21': both }, NOON)[0].weeks, [6]);
+  const full = Array.from({ length: 50 }).reduce<CrewWeek>((week) => withNight(week, night({ a: 1, b: 2 })) ?? week, empty);
+  assert.equal(full.nights.length, 20, 'a week cannot be filled up without end');
 });

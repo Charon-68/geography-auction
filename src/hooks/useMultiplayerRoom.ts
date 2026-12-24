@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ClientMessage,
+  NightRequest,
   RoomSettings,
   RoomSnapshot,
   ServerMessage,
@@ -451,7 +452,7 @@ export function useMultiplayerRoom() {
   );
 
   const createRoom = useCallback(
-    (playerName: string, settings?: Partial<RoomSettings>, firebaseIdToken?: string | null) => {
+    (playerName: string, settings?: Partial<RoomSettings>, firebaseIdToken?: string | null, night?: NightRequest) => {
       setError(null);
       setBusy(true);
       setConnectionState('connecting');
@@ -462,7 +463,7 @@ export function useMultiplayerRoom() {
           const res = await fetch('/api/rooms/create', {
             method: 'POST',
             headers,
-            body: JSON.stringify({ playerName, settings }),
+            body: JSON.stringify({ playerName, settings, night }),
           });
           const data = (await res.json().catch(() => ({}))) as {
             ok?: boolean;

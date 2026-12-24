@@ -4,11 +4,12 @@ import type { User } from 'firebase/auth';
 import { ArrowRight, Settings, UserPlus } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { addDays, gameInfo, MAX_CREWS, readShares, type CrewView as Board, type GameId } from '../../engine/crew';
+import type { RoomSettings } from '../../types/multiplayer';
 import { localDay } from '../../utils/crewSave';
 import { AtlasButton, AtlasSegmented } from '../AtlasControls';
 import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
 import { HowToPlay } from '../HowToPlay';
-import { Field, InviteDialog, PasteDialog, SettingsDialog, SharedDialog, TypeDialog, WildcardDialog } from './CrewDialogs';
+import { Field, InviteDialog, NightDialog, PasteDialog, SettingsDialog, SharedDialog, TypeDialog, WildcardDialog } from './CrewDialogs';
 import { CrewTable } from './CrewTable';
 import { CrewDay, friendsOf } from './CrewToday';
 import { useCrew, type CrewActions } from './useCrew';
@@ -21,7 +22,14 @@ interface CrewViewProps {
   sharedText: string;
   onSharedDone: () => void;
   onPlayOwn: (game: GameId) => void;
+  night: NightRoom;
   onOpenCloud: () => void;
+}
+/** Opening a room for a game night. Once it is open, the room takes the place of this page. */
+interface NightRoom {
+  isOpening: boolean;
+  error: string | null;
+  onStart: (crewId: string, playerName: string, settings: Partial<RoomSettings>) => void;
 }
 
 /** Friends, three daily games, one table. */
@@ -65,7 +73,7 @@ function Welcome({ isInvited, onOpenCloud }: { isInvited: boolean; onOpenCloud: 
   );
 }
 
-function SignedInCrew({ user, joinCode, onJoinDone, sharedText, onSharedDone, onPlayOwn }: CrewViewProps & { user: User }) {
+function SignedInCrew({ user, joinCode, onJoinDone, sharedText, onSharedDone, onPlayOwn, night }: CrewViewProps & { user: User }) {
   const { profile } = useAuth();
   const actions = useCrew(user, profile?.displayName);
   const { crews, isLoading, isBusy, note, act } = actions;
@@ -137,7 +145,7 @@ function SignedInCrew({ user, joinCode, onJoinDone, sharedText, onSharedDone, on
       {crews.length > 1 && (
         <AtlasSegmented value={crew.id} onChange={setOpenId} options={crews.map((c) => ({ value: c.id, label: c.name }))} className="mb-5 max-w-full overflow-x-auto" />
       )}
-      <CrewBoard key={crew.id} crew={crew} me={user.uid} {...{ actions, sharedText, onSharedDone, onPlayOwn }} onAnother={crews.length < MAX_CREWS ? () => setIsAdding(true) : undefined} />
+      <CrewBoard key={crew.id} crew={crew} me={user.uid} {...{ actions, sharedText, onSharedDone, onPlayOwn, night }} onAnother={crews.length < MAX_CREWS ? () => setIsAdding(true) : undefined} />
     </>
   );
 }
@@ -200,7 +208,7 @@ function NewCrew({ isBusy, error, onBack, onStart, onJoin }: NewCrewProps) {
 }
 
 type Tab = 'today' | 'yesterday' | 'table';
-type Dialog = 'invite' | 'settings' | 'paste' | 'type' | 'unread' | 'wildcard';
+type Dialog = 'invite' | 'settings' | 'paste' | 'type' | 'unread' | 'wildcard' | 'night';
 
 interface CrewBoardProps {
   crew: Board;
@@ -209,10 +217,11 @@ interface CrewBoardProps {
   sharedText: string;
   onSharedDone: () => void;
   onPlayOwn: (game: GameId) => void;
+  night: NightRoom;
   onAnother?: () => void;
 }
 
-function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, onAnother }: CrewBoardProps) {
+function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, night, onAnother }: CrewBoardProps) {
   const { isBusy, note, setNote, act, send } = actions;
   const [tab, setTab] = useState<Tab>('today');
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -292,6 +301,7 @@ function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, onA
           onPaste={() => void pasteFromClipboard()}
           onType={() => setDialog('type')}
           onChooseWildcard={() => setDialog('wildcard')}
+          onStartNight={() => setDialog('night')}
           onUndo={(game) => void act('/undo', { game, dayKey: day.dayKey }, 'Taken back. You can post it again.')}
         />
       ) : (
@@ -309,6 +319,13 @@ function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, onA
           onSharedDone();
           void send({ text: sharedText });
         }}
+      />
+      <NightDialog
+        open={dialog === 'night'}
+        isOpening={night.isOpening}
+        error={night.error}
+        onClose={close}
+        onStart={(settings) => night.onStart(crew.id, crew.members.find((m) => m.uid === me)?.name ?? '', settings)}
       />
       <WildcardDialog
         crew={crew}

@@ -2,6 +2,7 @@ import { useState, type FormEvent, type InputHTMLAttributes, type ReactNode } fr
 import { QRCodeSVG } from 'qrcode.react';
 import { Check, Copy, Share2, X } from 'lucide-react';
 import { GAME_IDS, GAMES, gameInfo, isOwnGame, typedResult, type CrewView, type GameId, type Share, type Slot } from '../../engine/crew';
+import type { RoomSettings } from '../../types/multiplayer';
 import { localDay } from '../../utils/crewSave';
 import { copyText, shareText } from '../../utils/share';
 import { moveChoice } from '../../utils/shortcuts';
@@ -100,6 +101,44 @@ export function SharedDialog({ results, onClose, onSave }: { results: Share[]; o
   );
 }
 
+const NIGHT_GAMES: { name: string; hint: string; settings: Partial<RoomSettings> }[] = [
+  { name: 'Auction', hint: 'Bid on places, and find out at the end what they are worth.', settings: { hotPotato: false } },
+  { name: 'Hot Potato', hint: 'Weak places only. Pay to push them away.', settings: { hotPotato: true } },
+  { name: 'Mapple race', hint: 'The same quiz for everyone, at the same time.', settings: { quiz: { mode: 'find', region: 'world' } } },
+];
+
+interface NightDialogProps {
+  open: boolean;
+  isOpening: boolean;
+  error: string | null;
+  onClose: () => void;
+  onStart: (settings: Partial<RoomSettings>) => void;
+}
+
+export function NightDialog({ open, isOpening, error, onClose, onStart }: NightDialogProps) {
+  return (
+    <CrewDialog open={open} onClose={onClose} title="Start a game night">
+      <p className={`mt-2 text-base ${BODY}`}>This opens a room for up to eight. Send its link to your friends, then start.</p>
+      <ul className="mt-4">
+        {NIGHT_GAMES.map(({ name, hint, settings }) => (
+          <li key={name} className="flex items-center gap-3 py-2.5 atlas-rule-b last:border-b-0!">
+            <span className="min-w-0 flex-1">
+              <span className="block text-base font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{name}</span>
+              <span className={`text-sm ${MUTED}`}>{hint}</span>
+            </span>
+            <AtlasButton variant="forest" disabled={isOpening} onClick={() => onStart(settings)} aria-label={`Open a room for ${name}`}>
+              Open
+            </AtlasButton>
+          </li>
+        ))}
+      </ul>
+      <p role="status" className={`mt-3 text-sm font-semibold ${error && !isOpening ? 'text-[#A03D2A] dark:text-[#E5836B]' : BODY}`}>
+        {isOpening ? 'Opening the room…' : error}
+      </p>
+    </CrewDialog>
+  );
+}
+
 interface WildcardDialogProps {
   crew: CrewView;
   open: boolean;
@@ -117,7 +156,7 @@ export function WildcardDialog({ crew, open, isBusy, onClose, onChoose }: Wildca
       </p>
       <ul className="mt-4">
         {gamesFor('wild').map(({ value, label }) => (
-          <li key={value} className="flex items-center gap-3 py-2.5 atlas-rule-b last:border-b-0">
+          <li key={value} className="flex items-center gap-3 py-2.5 atlas-rule-b last:border-b-0!">
             <span className="min-w-0 flex-1">
               <span className="block text-base font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{label}</span>
               {isOwnGame(value) ? (
@@ -290,7 +329,7 @@ export function SettingsDialog({ crew, me, open, isBusy, note, onClose, onChange
         </h3>
         <ul className="mt-1">
           {friends.map((m) => (
-            <li key={m.uid} className="flex min-h-11 items-center gap-3 text-base atlas-rule-b last:border-b-0">
+            <li key={m.uid} className="flex min-h-11 items-center gap-3 text-base atlas-rule-b last:border-b-0!">
               <span className="min-w-0 flex-1 truncate font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{m.uid === me ? `${m.name} (you)` : m.name}</span>
               {m.uid === crew.ownerUid && <span className={`text-sm ${MUTED}`}>Owner</span>}
               {isOwner && m.uid !== me && (
