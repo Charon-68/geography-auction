@@ -23,6 +23,7 @@ after(async () => {
 const wordle = (guesses: number) =>
   `Wordle ${Math.round((Date.parse(localDay()) - Date.parse('2021-06-19')) / 86_400_000).toLocaleString('en-US')} ${guesses}/6\n\n⬛🟨⬛⬛⬛\n🟩🟩🟩🟩🟩`;
 
+const mapTap = (score: number) => `www.maptap.gg ${new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}\n98🔥 87🎉 90🏆 60😁 88🎓\nFinal score: ${score}`;
 const pathOf = (page: Page) => new URL(page.url()).pathname + new URL(page.url()).search;
 const score = (page: Page, text: string) => page.locator('li').filter({ hasText: text });
 
@@ -79,6 +80,7 @@ test('a crew from the first invitation to leaving it', async () => {
   await ada.getByRole('dialog', { name: /can.t read this one/ }).waitFor();
   await check(ada, 'typing');
   const field = ada.getByLabel('Guesses, 1 to 6, or X');
+  assert.ok(await field.evaluate((el) => el === document.activeElement), 'ready to type');
   await field.fill('9');
   await field.press('Enter');
   await ada.getByText('That is not a Wordle score.').waitFor();
@@ -88,7 +90,7 @@ test('a crew from the first invitation to leaving it', async () => {
 
   // A result pasted without a connection is sent when it is back.
   await adaContext.setOffline(true);
-  await paste(ada, `www.maptap.gg ${new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}\n98🔥 87🎉 90🏆 60😁 88🎓\nFinal score: 812`);
+  await paste(ada, mapTap(812));
   await ada.getByText(/^No connection/).waitFor();
   await adaContext.setOffline(false);
   await ada.getByText('Saved MapTap 812.').waitFor();
@@ -100,6 +102,26 @@ test('a crew from the first invitation to leaving it', async () => {
   await check(ada, 'season');
   await ben.getByRole('tab', { name: 'Yesterday' }).click();
   await check(ben, 'yesterday');
+
+  // From another app's Share menu: asked first, then saved, and gone from the address.
+  await visitApp(ben, `/crew?title=MapTap&text=${encodeURIComponent(mapTap(900))}`);
+  await ben.getByRole('dialog', { name: 'Save this result?' }).waitFor();
+  assert.equal(pathOf(ben), '/crew');
+  assert.equal(await ben.getByText('Saved').count(), 0);
+  await check(ben, 'shared');
+  await ben.keyboard.press('Enter');
+  await ben.getByText('Saved MapTap 900.').waitFor();
+  await visitApp(ben, `/crew?text=${encodeURIComponent('look at my cat')}`);
+  await ben.getByRole('dialog', { name: /can.t read this one/ }).waitFor();
+  await ben.keyboard.press('Escape');
+
+  // The second to join chooses the second wildcard.
+  await ada.getByRole('tab', { name: 'Today' }).click();
+  await ada.getByText('Ben can change the wildcard.', { exact: false }).waitFor();
+  await ben.getByRole('button', { name: 'Choose the wildcard' }).click();
+  await check(ben, 'wildcard');
+  await ben.getByRole('button', { name: 'Choose Farflung' }).click();
+  await ben.getByText('Farflung is the next wildcard.').waitFor();
 
   await ada.goBack();
   await ada.getByText('2 of 3 played today.').waitFor();
@@ -118,4 +140,24 @@ test('a crew from the first invitation to leaving it', async () => {
   await ben.getByText('You are the only one here so far.', { exact: false }).waitFor();
   assert.deepEqual(found, []);
   assert.deepEqual([...adaErrors, ...benErrors], []);
+});
+
+test('Android is offered the Share menu once', async () => {
+  const { page, errors } = await openApp(browser, '/crew', await newAccount('Cleo'), { userAgent: 'Mozilla/5.0 (Linux; Android 16) Chrome/143 Mobile' });
+  await page.getByLabel('Name of the crew').fill('Solo');
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.getByRole('heading', { name: 'Solo' }).waitFor();
+  const hint = page.getByRole('heading', { name: 'Share straight from a game' });
+  assert.equal(await hint.count(), 0, 'nothing is promised before the browser can install');
+  const offer = () => page.evaluate(() => window.dispatchEvent(new Event('beforeinstallprompt', { cancelable: true })));
+  await offer();
+  await hint.waitFor();
+  assert.deepEqual(await problems(page, 'install'), []);
+  await page.getByRole('button', { name: 'No thanks' }).click();
+  await hint.waitFor({ state: 'detached' });
+  await page.reload();
+  await page.getByRole('heading', { name: 'Solo' }).waitFor();
+  await offer();
+  assert.equal(await hint.count(), 0);
+  assert.deepEqual(errors, []);
 });

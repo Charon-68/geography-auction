@@ -1,7 +1,8 @@
 import { useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Check, Copy, Share2, X } from 'lucide-react';
-import { GAME_IDS, GAMES, gameInfo, typedResult, type CrewView, type GameId, type Slot } from '../../engine/crew';
+import { GAME_IDS, GAMES, gameInfo, isOwnGame, typedResult, type CrewView, type GameId, type Share, type Slot } from '../../engine/crew';
+import { localDay } from '../../utils/crewSave';
 import { copyText, shareText } from '../../utils/share';
 import { moveChoice } from '../../utils/shortcuts';
 import { AtlasButton, AtlasSegmented } from '../AtlasControls';
@@ -13,7 +14,7 @@ import type { Note } from './useCrew';
 const FIELD =
   'w-full rounded-lg border-[1.5px] border-[#BFA988] bg-[#FAF4E6] px-3.5 text-base font-semibold text-[#1F2922] focus:border-[#1F2922] focus:outline-none dark:border-[#39485A] dark:bg-[#0E141B] dark:text-[#EAE3D2] dark:focus:border-[#D9A744]';
 
-export function Field({ label, ...input }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
+export function Field({ label, ...input }: { label: string; 'data-autofocus'?: boolean } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="block text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
       {label}
@@ -74,6 +75,69 @@ export function InviteDialog({ crew, open, onClose }: { crew: CrewView; open: bo
   );
 }
 
+/** Asks before saving what another app shared. */
+export function SharedDialog({ results, onClose, onSave }: { results: Share[]; onClose: () => void; onSave: () => void }) {
+  return (
+    <CrewDialog open={results.length > 0} onClose={onClose} title={results.length === 1 ? 'Save this result?' : 'Save these results?'}>
+      <ul className="mt-4">
+        {results.map(({ game, dayKey, text }) => (
+          <li key={`${game} ${dayKey}`} className="flex items-baseline justify-between gap-3 py-2 text-base atlas-rule-b">
+            <span className="font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{gameInfo(game).name}</span>
+            <span className={`flex-1 text-sm ${MUTED}`}>{dayKey === localDay() ? 'today' : formatDay(dayKey)}</span>
+            <span className="font-mono-tabular font-bold text-[#1F2922] dark:text-[#EAE3D2]">{text}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-5 flex gap-2.5">
+        <AtlasButton variant="forest" size="lg" className="flex-1" data-autofocus onClick={onSave}>
+          Save
+        </AtlasButton>
+        <AtlasButton variant="paper" size="lg" onClick={onClose}>
+          Not now
+        </AtlasButton>
+      </div>
+    </CrewDialog>
+  );
+}
+
+interface WildcardDialogProps {
+  crew: CrewView;
+  open: boolean;
+  isBusy: boolean;
+  onClose: () => void;
+  onChoose: (game: GameId) => void;
+}
+
+export function WildcardDialog({ crew, open, isBusy, onClose, onChoose }: WildcardDialogProps) {
+  const current = crew.next.games[2];
+  return (
+    <CrewDialog open={open} onClose={onClose} title="Choose the next wildcard">
+      <p className={`mt-2 text-base ${BODY}`}>
+        Everyone plays it from Monday, {formatDay(crew.next.week)}. If you do not choose, it is {gameInfo(current).name}.
+      </p>
+      <ul className="mt-4">
+        {gamesFor('wild').map(({ value, label }) => (
+          <li key={value} className="flex items-center gap-3 py-2.5 atlas-rule-b last:border-b-0">
+            <span className="min-w-0 flex-1">
+              <span className="block text-base font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{label}</span>
+              {isOwnGame(value) ? (
+                <span className={`text-sm ${MUTED}`}>Here on Meridian</span>
+              ) : (
+                <a href={gameInfo(value).url} target="_blank" rel="noopener noreferrer" className={`text-sm underline underline-offset-2 ${BODY}`}>
+                  Try it<span className="sr-only"> ({label}, opens in a new tab)</span>
+                </a>
+              )}
+            </span>
+            <AtlasButton variant={value === current ? 'forest' : 'paper'} disabled={isBusy} onClick={() => onChoose(value)} aria-label={`Choose ${label}`}>
+              Choose
+            </AtlasButton>
+          </li>
+        ))}
+      </ul>
+    </CrewDialog>
+  );
+}
+
 /** For browsers that do not let a page read the clipboard. */
 export function PasteDialog({ open, onClose, onPaste }: { open: boolean; onClose: () => void; onPaste: (text: string) => void }) {
   return (
@@ -84,7 +148,7 @@ export function PasteDialog({ open, onClose, onPaste }: { open: boolean; onClose
           onPaste(String(new FormData(e.currentTarget).get('text')));
         }}
       >
-        <textarea name="text" required autoFocus rows={6} aria-label="Your result" placeholder={'Wordle 2,014 4/6\n…'} className={`mt-4 py-3 ${FIELD}`} />
+        <textarea name="text" required data-autofocus rows={6} aria-label="Your result" placeholder={'Wordle 2,014 4/6\n…'} className={`mt-4 py-3 ${FIELD}`} />
         <p className={`mt-2 text-sm ${BODY}`}>Several games at once are fine.</p>
         <AtlasButton type="submit" variant="forest" size="lg" className="mt-4 w-full">
           Save
@@ -147,7 +211,7 @@ function TypeForm({ games, isUnread, onType }: { games: GameId[]; isUnread: bool
         <Field
           label={gameInfo(game).ask}
           value={score}
-          autoFocus
+          data-autofocus
           autoComplete="off"
           inputMode={gameInfo(game).canFail ? 'text' : 'decimal'}
           maxLength={12}

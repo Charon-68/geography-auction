@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  crewView, dayClosesAt, gamesOf, GAMES, isCrewDayOpen, nextChoiceWeek, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable, withoutResult, withResult,
+  addDays, crewView, dayClosesAt, gamesOf, GAMES, isCrewDayOpen, nextChoiceWeek, pickerOf, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable, withoutResult, withResult,
   type Crew, type CrewWeek, type GameId, type Result,
 } from '../src/engine/crew';
 
@@ -189,4 +189,13 @@ test('the first result stands, and undo removes only your own, in time', () => {
   assert.equal(withoutResult(both, 'a', 'wordle', '2026-12-24', NOON + 600_001), null);
   assert.equal(withoutResult(both, 'c', 'wordle', '2026-12-24', NOON), null);
   assert.equal(withoutResult(withResult(week, 'c', share, 'auto', NOON)!, 'c', 'wordle', '2026-12-24', NOON), null);
+});
+
+test('the wildcard is chosen by one friend at a time, in joining order', () => {
+  const crew = crewOf(['a', 'b', 'c']);
+  const weeks = Array.from({ length: 4 }, (_, i) => addDays('2026-12-21', 7 * i));
+  assert.deepEqual(weeks.map((week) => pickerOf(crew, week)), ['a', 'b', 'c', 'a']);
+  const without = { ...crew, members: crew.members.map((m) => (m.uid === 'b' ? { ...m, left: '2026-12-22' } : m)) };
+  assert.deepEqual(weeks.map((week) => pickerOf(without, week)), ['a', 'c', 'a', 'c'], 'whoever left is passed over');
+  assert.equal(crewView(crew, {}, 'a', NOON).next.pickerUid, 'b');
 });

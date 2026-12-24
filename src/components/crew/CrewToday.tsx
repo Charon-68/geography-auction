@@ -3,9 +3,10 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight, ChevronDown, ClipboardPaste, Pencil, Undo2 } from 'lucide-react';
 import { gameInfo, isOwnGame, type CrewView, type DayView, type GameId, type GameView, type Slot } from '../../engine/crew';
 import { getUtcDayKey } from '../../engine/daily';
+import { answerInstall, useInstallOffer } from '../../utils/install';
 import { shareText } from '../../utils/share';
 import { AtlasButton } from '../AtlasControls';
-import { BODY, HEADING, MUTED } from '../DailyView';
+import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
 import { listOf, type Note } from './useCrew';
 
 const SLOT_LABELS: Record<Slot, string> = { word: 'Word game', map: 'Map game', wild: 'Wildcard this week' };
@@ -181,10 +182,11 @@ interface CrewDayProps {
   onPaste: () => void;
   onType: () => void;
   onUndo: (game: GameId) => void;
+  onChooseWildcard: () => void;
 }
 
 /** One day's three games, the paste button, and who is still missing. */
-export function CrewDay({ crew, day, isToday, me, isBusy, note, onPlayOwn, onPaste, onType, onUndo }: CrewDayProps) {
+export function CrewDay({ crew, day, isToday, me, isBusy, note, onPlayOwn, onPaste, onType, onUndo, onChooseWildcard }: CrewDayProps) {
   const [now, setNow] = useState(Date.now);
   const [isNudged, setIsNudged] = useState(false);
   useEffect(() => {
@@ -195,6 +197,8 @@ export function CrewDay({ crew, day, isToday, me, isBusy, note, onPlayOwn, onPas
   const left = day.games.filter((g) => !g.played.includes(me)).length;
   const waiting = friendsOf(crew).filter((m) => m.uid !== me && day.games.some((g) => !g.played.includes(m.uid)));
   const firstSealed = day.games.findIndex((g) => !g.results && g.played.length > 0);
+  const canInstall = useInstallOffer();
+  const { week, games: nextGames, pickerUid } = crew.next;
   const nudge = async () => {
     const text = `${crew.name} is waiting on ${listOf(waiting.map((m) => m.name))}. ${isToday ? 'Today' : 'Still open'}: ${listOf(day.games.map((g) => gameInfo(g.game).name))}.\n${window.location.origin}/crew`;
     if ((await shareText(text)) === 'copied') {
@@ -257,7 +261,34 @@ export function CrewDay({ crew, day, isToday, me, isBusy, note, onPlayOwn, onPas
           <p>
             {day.isClosed ? 'This day is closed. Its points are in the table.' : `Closes ${new Date(day.closesAt).toLocaleDateString(undefined, { weekday: 'long' })} at ${time(day.closesAt)}.`}
           </p>
+          {isToday && (
+            <div className="flex items-center justify-between gap-3">
+              <p>
+                From {formatDay(week)}: {listOf(nextGames.map((g) => gameInfo(g).name))}.
+                {pickerUid !== me && ` ${nameOf(crew, pickerUid ?? '', me)} can change the wildcard.`}
+              </p>
+              {pickerUid === me && (
+                <AtlasButton variant="mustard" size="sm" onClick={onChooseWildcard} className="shrink-0">
+                  Choose the wildcard
+                </AtlasButton>
+              )}
+            </div>
+          )}
         </div>
+        {canInstall && (
+          <section className="rounded-lg border-[1.5px] border-[#CBBBA0] p-4 lg:mt-5 dark:border-[#263240]">
+            <h2 className={`${HEADING} text-lg`}>Share straight from a game</h2>
+            <p className={`mt-1 text-sm ${BODY}`}>Install Meridian, and it appears in the Share menu of every game. No copying, no pasting.</p>
+            <div className="mt-3 flex gap-2.5">
+              <AtlasButton variant="forest" size="sm" onClick={() => void answerInstall(true)}>
+                Install
+              </AtlasButton>
+              <AtlasButton variant="ghost" size="sm" onClick={() => void answerInstall(false)}>
+                No thanks
+              </AtlasButton>
+            </div>
+          </section>
+        )}
       </div>
     </div>
   );
