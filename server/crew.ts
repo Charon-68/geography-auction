@@ -16,6 +16,7 @@ const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 8;
 const MAX_NAME = 30;
 const MAX_TEXT = 10_000;
+const UUID = /^[0-9a-f-]{36}$/;
 
 /** Something the player asked for that cannot be done, in words meant for them. */
 export class Refusal extends Error {
@@ -299,17 +300,30 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName, isTooMan
     return { history: crewHistory(crew, weeks, user.uid, dayOf({ body, now }), now) };
   });
 
-  route('post', '/leave', async ({ user, body, now }) => {
+  /** A crew that somebody left or was removed from, for as long as it still has their results. */
+  const formerCrew = (req: Request, uid: string, crewId: unknown): Promise<Crew> =>
+    find(req, async () => {
+      const crew = typeof crewId === 'string' && UUID.test(crewId) ? await ledger.updateCrew(crewId, () => null) : null;
+      return crew?.members.some((m) => m.uid === uid) ? crew : null;
+    });
+
+  route('post', '/leave', async ({ req, user, body, now }) => {
     const { crewId, eraseMine } = body;
+    const isMember = (await crewsOf(user.uid)).some((crew) => crew.id === crewId);
+    const erase = (crew: Crew): Crew => ({ ...crew, members: crew.members.filter((m) => m.uid !== user.uid), ...(crew.taste && { taste: withTaps(crew.taste, user.uid, null)! }) });
     if (eraseMine === true) {
-      const crew = await update(crewId, user.uid, () => null);
-      // Results first: if this stops halfway, the player is still a member and can try again.
+      const crew = isMember ? await update(crewId, user.uid, () => null) : await formerCrew(req, user.uid, crewId);
+      // Results first: if this stops halfway, the player is still on the list and can try again.
       const weeks: string[] = [];
       for (let week = crew.startedWeek; week <= nextChoiceWeek(now); week = addDays(week, 7)) weeks.push(week);
       await Promise.all(weeks.map((week) => ledger.updateWeek(crew.id, week, (stored) => withoutPlayer(stored, user.uid))));
+      if (!isMember) {
+        await ledger.updateCrew(crew.id, (stored) => stored && erase(stored));
+        return;
+      }
     }
     const left = await update(crewId, user.uid, (crew) => {
-      const rest: Crew = eraseMine === true ? { ...crew, members: crew.members.filter((m) => m.uid !== user.uid), ...(crew.taste && { taste: withTaps(crew.taste, user.uid, null)! }) } : withoutMember(crew, user.uid, getUtcDayKey(new Date(now)));
+      const rest: Crew = eraseMine === true ? erase(crew) : withoutMember(crew, user.uid, getUtcDayKey(new Date(now)));
       return { ...rest, ownerUid: crew.ownerUid === user.uid ? (membersHere(rest)[0]?.uid ?? '') : crew.ownerUid };
     });
     if (membersHere(left).length === 0) await ledger.deleteCrew(left.id);

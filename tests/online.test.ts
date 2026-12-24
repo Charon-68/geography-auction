@@ -1299,6 +1299,30 @@ test('wrong invite codes are limited, for the one who guesses', async () => {
   assert.equal((await join(invited, crew.code, '203.0.113.30')).data.crews[0].members.length, 2);
 });
 
+test('whoever left a crew or was removed can still erase their results there', async () => {
+  const [ada, gone, removed, stranger] = await Promise.all(['ada-erases', 'gone', 'removed', 'stranger'].map((name) => signInTestUser(name)));
+  const [asAda, asGone, asRemoved, asStranger] = [crewCaller(ada, 'Ada'), crewCaller(gone, 'Gone'), crewCaller(removed, 'Removed'), crewCaller(stranger, 'Stranger')];
+  const today = getUtcDayKey();
+  const [crew] = (await asAda('', { name: 'Leavers' })).data.crews as CrewView[];
+  const [mine, erase] = [{ crewId: crew.id }, { crewId: crew.id, eraseMine: true }];
+  for (const join of [asGone, asRemoved]) {
+    await join('/join', { code: crew.code });
+    await join('/result', { text: wordleOf(today, '4') });
+  }
+  await asAda('/result', { text: wordleOf(today, '3') });
+  const played = async () => dayIn((await asAda('')).data.crews[0], today).games[0].played;
+  assert.equal((await played()).length, 3);
+
+  await asGone('/leave', mine);
+  await asAda('/settings', { ...mine, remove: removed.uid });
+  assert.equal((await played()).length, 3, 'leaving keeps the results');
+  for (const crewId of [crew.id, 'no-such-crew', 'a/b', 7]) assert.equal((await asStranger('/leave', { crewId, eraseMine: true })).status, 404, String(crewId));
+  for (const theirs of [asGone, asRemoved]) assert.deepEqual((await theirs('/leave', erase)).data.crews, []);
+  assert.deepEqual(await played(), [ada.uid]);
+  const inside = JSON.stringify([(await db.doc(`crews/${crew.id}`).get()).data(), (await db.collection(`crews/${crew.id}/weeks`).get()).docs.map((d) => d.data())]);
+  assert.ok(inside.includes(ada.uid) && !inside.includes(gone.uid) && !inside.includes(removed.uid), 'nothing of them is left');
+});
+
 /** A crew of two, with the calls of both. */
 async function crewOfTwo(ada: TestUser, ben: TestUser) {
   const [asAda, asBen] = [crewCaller(ada, 'Ada'), crewCaller(ben, 'Ben')];
