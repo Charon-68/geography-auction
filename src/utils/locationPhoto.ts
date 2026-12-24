@@ -60,7 +60,8 @@ export function pickGoodImageUrl(data: WikiSummaryResponse): string | null {
   return null;
 }
 
-async function fetchWikiSummary(query: string, signal?: AbortSignal): Promise<WikiSummaryResponse | null> {
+/** Null when there is no such article, undefined when the answer did not come. */
+async function fetchWikiSummary(query: string, signal?: AbortSignal): Promise<WikiSummaryResponse | null | undefined> {
   const cleanTitle = query.trim().replace(/\s+/g, '_');
   if (!cleanTitle) return null;
   try {
@@ -69,12 +70,36 @@ async function fetchWikiSummary(query: string, signal?: AbortSignal): Promise<Wi
       signal,
       headers: { Accept: 'application/json' },
     });
-    if (!res.ok) return null;
+    if (!res.ok) return res.status === 404 ? null : undefined;
     return (await res.json()) as WikiSummaryResponse;
   } catch {
-    return null;
+    return undefined;
   }
 }
+
+/** Places whose own name leads to another article, or to one without a photo. */
+export const EXACT_ARTICLES: Record<string, string> = {
+  Ayutthaya: 'Phra Nakhon Si Ayutthaya (city)',
+  Baños: 'Baños de Agua Santa',
+  Bath: 'Bath, Somerset',
+  Bobodioulasso: 'Bobo-Dioulasso',
+  Boulder: 'Boulder, Colorado',
+  Burlington: 'Burlington, Vermont',
+  Charleston: 'Charleston, South Carolina',
+  'El Nido': 'El Nido, Palawan',
+  Flagstaff: 'Flagstaff, Arizona',
+  'Hoi An': 'Hội An (city)',
+  Madison: 'Madison, Wisconsin',
+  Musanze: 'Ruhengeri',
+  Napa: 'Napa, California',
+  Portland: 'Portland, Oregon',
+  Providence: 'Providence, Rhode Island',
+  'Santa Fe': 'Santa Fe, New Mexico',
+  Savannah: 'Savannah, Georgia',
+  Siwa: 'Siwa Oasis',
+  Takayama: 'Takayama, Gifu',
+  Toliara: 'Archdiocese of Toliara', // its cathedral
+};
 
 function buildCandidates(name: string, country: string, kind: 'city' | 'country'): string[] {
   if (kind === 'country') {
@@ -89,6 +114,7 @@ function buildCandidates(name: string, country: string, kind: 'city' | 'country'
     if (name === 'Timor-Leste') list.push('East Timor');
     return list;
   }
+  if (Object.hasOwn(EXACT_ARTICLES, name)) return [EXACT_ARTICLES[name], country];
   const cityClean = name.replace(/,\s*[A-Za-z\s]+$/, '').trim();
   const candidates = [`${cityClean}, ${country}`, name, cityClean];
   if (country && country !== name) candidates.push(country);
@@ -112,10 +138,12 @@ export async function fetchLocationPhoto(
 
   const candidates = buildCandidates(name, country, kind);
   let coords: { lat?: number; lon?: number } | undefined;
+  let isCertain = true;
 
   for (let i = 0; i < candidates.length; i++) {
     const candidate = candidates[i];
     const summary = await fetchWikiSummary(candidate, signal);
+    if (summary === undefined) isCertain = false; // it may work the next time, so nothing is remembered
     if (!summary) continue;
 
     if (!coords && summary.coordinates?.lat !== undefined && summary.coordinates?.lon !== undefined) {
@@ -134,13 +162,13 @@ export async function fetchLocationPhoto(
         attribution: 'Wikimedia Commons / Wikipedia',
         isFallbackCountry: kind === 'city' && candidate === country,
       };
-      writeSessionCache(key, result);
+      if (isCertain) writeSessionCache(key, result);
       return result;
     }
   }
 
   // If we at least found real coordinates without a usable photo, preserve nothing as broken image
-  writeSessionCache(key, null);
+  if (isCertain) writeSessionCache(key, null);
   return null;
 }
 

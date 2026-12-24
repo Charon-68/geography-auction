@@ -60,4 +60,5 @@ Use npm (`package-lock.json` is the only lockfile). Node 22.9 or newer.
 - Sound is all code, no files. `src/utils/music.ts` writes the background waltz (one tune, one arrangement per `MusicScene`); `src/utils/sound.ts` holds effects, volumes and vibration. Everything is in D major: keep new effects on `SCALE`. iPhones cannot vibrate from a web page.
 - `useAuth().user` is only ever an account with a confirmed email; one still waiting is `unconfirmed` and plays as a guest, because the rules and the server refuse to save for it.
 - Read `FIREBASE_*` and `VITE_*` values through `envValue`: Render holds some of them with quotes around them.
+- Photos come from Wikipedia by the name of the place (`src/utils/locationPhoto.ts`). A place whose name leads to the wrong article needs an entry in `EXACT_ARTICLES`.
 - `README.md` is a pitch for players. Its art is drawn by `node docs/readme/build.mjs`; developer detail belongs here or in `STATUS.md`.
