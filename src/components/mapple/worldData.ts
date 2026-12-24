@@ -1,10 +1,11 @@
-import { geoArea, geoCentroid, geoGraticule10, geoNaturalEarth1, geoPath } from 'd3-geo';
+import { geoGraticule10, geoNaturalEarth1, geoPath } from 'd3-geo';
 import type { Feature, MultiPolygon, Polygon } from 'geojson';
 import { feature, neighbors } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 import worldData from 'world-atlas/countries-50m.json';
 import { resolveFeatureIso2 } from '../../data/isoNumeric';
 import type { QuizRegion } from '../../engine/mapple';
+import { heartOf, type Heart } from '../../utils/heart';
 
 /** Longitude to centre on, and the [west, south, east, north] box to fit. East may pass 180. */
 const FRAMES: Record<QuizRegion, { center: number; box: [number, number, number, number] }> = {
@@ -28,18 +29,14 @@ const LANDS: { land: Land; code: string }[] = (feature(topo, topo.objects.countr
   .filter((land) => String(land.id) !== '010') // Antarctica
   .map((land) => ({ land, code: codeOf(land) }));
 
-/** The middle of each country's largest piece, so France is not pinned halfway to French Guiana. */
+/** The middle of each country. */
 const HEARTS = (() => {
-  const best = new Map<string, { area: number; at: [number, number] }>([
+  const best = new Map<string, Heart>([
     ['TV', { area: 0, at: [179.2, -8.5] }], // too small for this map
   ]);
   for (const { land, code } of LANDS) {
-    const pieces = land.geometry.type === 'Polygon' ? [land.geometry.coordinates] : land.geometry.coordinates;
-    for (const coordinates of pieces) {
-      const piece: Polygon = { type: 'Polygon', coordinates };
-      const area = geoArea(piece);
-      if (area > (best.get(code)?.area ?? -1)) best.set(code, { area, at: geoCentroid(piece) });
-    }
+    const heart = heartOf(land.geometry);
+    if (heart.area > (best.get(code)?.area ?? -1)) best.set(code, heart);
   }
   return best;
 })();
