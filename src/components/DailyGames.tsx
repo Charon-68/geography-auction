@@ -1,6 +1,5 @@
 import { MapPin } from 'lucide-react';
 import { GAME_IDS, gameInfo, isOwnGame, SLOTS, type GameId } from '../engine/crew';
-import { audio } from '../utils/sound';
 
 /** Each game's own logo, by the address of its file. */
 const LOGOS = import.meta.glob<string>('../assets/games/*.webp', { eager: true, query: '?url&no-inline', import: 'default' });
@@ -36,10 +35,7 @@ function Tile({ game, onPlayOwn }: { game: GameId; onPlayOwn: (game: GameId) => 
   return isOwn ? (
     <button
       type="button"
-      onClick={() => {
-        audio.playClick();
-        onPlayOwn(game);
-      }}
+      onClick={() => onPlayOwn(game)}
       className={TILE}
     >
       {face}

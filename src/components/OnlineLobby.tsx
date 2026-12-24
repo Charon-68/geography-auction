@@ -404,9 +404,8 @@ export function OnlineLobbyView({
             </div>
 
             {settings.quiz ? (
-              <div className="mt-6 space-y-6">
-                <HowToPlay guide="mapple" />
-                <QuizPicker value={settings.quiz} onChange={isHost ? (quiz) => onUpdateSettings({ quiz }) : undefined} narrow />
+              <div className="mt-6">
+                <QuizPicker value={settings.quiz} onChange={isHost ? (quiz) => onUpdateSettings({ quiz }) : undefined} />
               </div>
             ) : (
             <div className="mt-6 space-y-6">

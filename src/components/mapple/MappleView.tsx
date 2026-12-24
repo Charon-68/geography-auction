@@ -11,7 +11,6 @@ import { loadBest, loadDailyRun, recordBest, storeDailyRun, type MappleRun } fro
 import { audio } from '../../utils/sound';
 import { AtlasButton, AtlasSegmented } from '../AtlasControls';
 import { BODY, formatDay, HEADING, hoursUntilNextDaily, MUTED } from '../DailyView';
-import { HowToPlay } from '../HowToPlay';
 import { QuizBoard } from './QuizBoard';
 import { mapSize, QuizMap } from './QuizMap';
 import { QuizPicker } from './QuizPicker';
@@ -184,35 +183,23 @@ export function MappleView({ onPhase, startsDaily, homeSignal, region, onRegionC
 
   const shownRegion = format === 'daily' ? 'world' : pick.region;
   return (
-    <section className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-10 lg:py-12">
-      <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:gap-10">
+    <section className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 sm:py-8 lg:px-10 lg:py-12">
+      <div className="grid grid-cols-1 items-start gap-5 sm:gap-8 lg:grid-cols-12 lg:gap-10">
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
           className="lg:col-span-7"
         >
-          <h1 className={`${HEADING} leading-[1.03] tracking-tight`} style={{ fontSize: 'clamp(2.5rem, 4.9vw, 4.15rem)' }}>
-            Mapple.
-          </h1>
-          <p className={`mt-3 text-base sm:text-lg ${BODY}`}>Name every country, find it on the map, know its flag.</p>
-          <button
-            type="button"
-            onClick={() => {
-              audio.playClick();
-              onLearn();
-            }}
-            className="group mt-6 flex w-full items-center gap-4 rounded-xl border-[1.5px] border-[#1F2922] bg-[#C7DCE2] px-4 py-3.5 text-left shadow-[2px_3px_0_rgba(31,41,34,0.2)] transition-[transform,box-shadow] duration-150 hover:-translate-x-px hover:-translate-y-px hover:shadow-[3px_4px_0_rgba(31,41,34,0.24)] active:translate-x-0.5 active:translate-y-[3px] active:shadow-none dark:border-[#3B4C5E] dark:bg-[#12283A] dark:shadow-[2px_3px_0_rgba(0,0,0,0.45)]"
-          >
-            <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1F2922] bg-[#1E4D6B] text-[#FAF4E6] dark:border-[#3B4C5E] dark:bg-[#2B6E96]">
-              <Compass className="h-6 w-6 transition-transform duration-500 group-hover:rotate-45" strokeWidth={2} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-lg font-bold text-[#1F2922] dark:text-[#EAE3D2]">Learn</span>
-              <span className={`block text-sm leading-snug ${BODY}`}>Wander the map with only names or flags on it, then practise what you see.</span>
-            </span>
-            <ArrowRight aria-hidden="true" className="h-5 w-5 shrink-0 text-[#1F2922] transition-transform group-hover:translate-x-0.5 dark:text-[#EAE3D2]" />
-          </button>
+          <div className="flex items-center justify-between gap-4">
+            <h1 className={`${HEADING} leading-[1.03] tracking-tight`} style={{ fontSize: 'clamp(2.5rem, 4.9vw, 4.15rem)' }}>
+              Mapple.
+            </h1>
+            <AtlasButton variant="ocean" silent onClick={onLearn}>
+              <Compass className="h-[18px] w-[18px]" />
+              Learn
+            </AtlasButton>
+          </div>
           <AtlasSegmented<Format>
             value={format}
             onChange={(next) => {
@@ -224,10 +211,10 @@ export function MappleView({ onPhase, startsDaily, homeSignal, region, onRegionC
               { value: 'daily', label: 'Daily' },
               { value: 'race', label: 'Race friends' },
             ]}
-            className="mt-6"
+            className="mt-4 sm:mt-6 max-sm:flex max-sm:[&>button]:grow max-sm:[&>button]:justify-center max-sm:[&>button]:px-2"
           />
           {format !== 'daily' && (
-            <div className="mt-5">
+            <div className="mt-4 sm:mt-5">
               <QuizPicker
                 value={pick}
                 onChange={(next) => {
@@ -237,18 +224,17 @@ export function MappleView({ onPhase, startsDaily, homeSignal, region, onRegionC
               />
             </div>
           )}
-          <QuizMap region={shownRegion} marks={{}} className={`mt-7 max-lg:hidden ${mapSize(shownRegion)}`} />
+          <QuizMap region={shownRegion} marks={{}} className={`mt-6 max-lg:hidden ${mapSize(shownRegion)}`} />
         </motion.div>
 
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.36, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
-          className="atlas-plate rounded-xl p-6 sm:p-8 lg:sticky lg:top-24 lg:col-span-5"
+          className="atlas-plate rounded-xl p-5 sm:p-8 lg:sticky lg:top-24 lg:col-span-5"
         >
-          <HowToPlay guide="mapple" />
           {format === 'race' ? (
-            <div className="mt-6">{renderRace(pick)}</div>
+            renderRace(pick)
           ) : (
             <StartPanel
               key={format}
@@ -280,21 +266,21 @@ function StartPanel({ board, title, dailyRun, isStarting, onStart }: StartPanelP
   const best = isDaily ? null : loadBest(board);
   return (
     <>
-      <div className="mt-6 flex items-baseline justify-between gap-4 pb-4 atlas-rule-b">
-        <h2 className={`${HEADING} text-2xl`}>{title}</h2>
+      <div className="flex items-baseline justify-between gap-4 pb-3 sm:pb-4 atlas-rule-b">
+        <h2 className={`${HEADING} text-xl sm:text-2xl`}>{title}</h2>
         <span className={`font-mono-tabular text-sm font-semibold whitespace-nowrap ${MUTED}`}>{formatClock(quiz.limitMs!)}</span>
       </div>
-      <p className={`mt-4 text-base leading-relaxed ${BODY}`}>
+      <p className={`mt-3 text-base leading-relaxed sm:mt-4 ${BODY}`}>
         {isDaily
           ? `${DAILY_QUESTIONS} questions about maps and flags, the same for everyone today. You get one try, and leaving does not stop the clock.`
-          : `${quizTotal(quiz)} ${quiz.questions && isQuick(quiz.questions[0].kind) ? 'questions' : 'countries'}. ${best ? `Your best: ${best.score} in ${formatClock(best.timeMs)}.` : 'You have not played this one yet.'}`}
+          : `${quizTotal(quiz)} ${quiz.questions && isQuick(quiz.questions[0].kind) ? 'questions' : 'countries'}.${best ? ` Your best: ${best.score} in ${formatClock(best.timeMs)}.` : ''}`}
       </p>
       {dailyRun?.timeMs != null && (
         <p className={`mt-2 text-sm font-semibold ${BODY}`}>
           You got {scoreQuiz(quizForBoard(dailyRun.board, '')!, dailyRun.answers)} of {DAILY_QUESTIONS}. New questions in {hoursUntilNextDaily()}.
         </p>
       )}
-      <AtlasButton variant="forest" size="lg" className="mt-5 w-full text-base" disabled={isStarting} aria-keyshortcuts="Enter" onClick={() => onStart(board)}>
+      <AtlasButton variant="forest" size="lg" className="mt-4 w-full text-base sm:mt-5" disabled={isStarting} aria-keyshortcuts="Enter" onClick={() => onStart(board)}>
         <span>{isStarting ? 'Starting…' : dailyRun ? (dailyRun.timeMs === null ? 'Continue the daily' : 'See your result') : isDaily ? 'Play the daily' : 'Start'}</span>
         <ArrowRight className="h-4 w-4" />
       </AtlasButton>

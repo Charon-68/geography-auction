@@ -25,10 +25,7 @@ function Option({ piece, name, tile, look, onOpen, children }: OptionProps) {
   return (
     <button
       type="button"
-      onClick={() => {
-        audio.playClick();
-        onOpen();
-      }}
+      onClick={onOpen}
       className={`atlas-tile group relative flex flex-col items-center justify-end rounded-xl px-1 pt-1.5 pb-2 lg:pb-2.5 ${tile}`}
     >
       <PieceArt piece={piece} look={look} className="h-[4.75rem] w-[4.75rem] transition-transform duration-200 group-hover:scale-105 lg:h-[6.25rem] lg:w-24" />
