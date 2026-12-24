@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import { moveChoice } from '../utils/shortcuts';
 import { audio } from '../utils/sound';
 
@@ -133,6 +134,63 @@ export function AtlasSegmented<T extends string>({
                 {opt.count}
               </span>
             )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The picture on a tile, lit up when it is chosen. */
+export function TileIcon({ icon: Icon, isActive }: { icon: LucideIcon; isActive: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1F2922] dark:border-[#39485A] ${
+        isActive ? 'bg-[#E2B857] text-[#161F29] dark:bg-[#D9A744]' : 'bg-[#E8DCC2] text-[#434B3E] dark:bg-[#0B1117] dark:text-[#B8B09E]'
+      }`}
+    >
+      <Icon className="h-5 w-5" strokeWidth={2.1} />
+    </span>
+  );
+}
+
+interface AtlasTilesProps<T extends string> {
+  /** What is being chosen, for a screen reader. */
+  label: string;
+  value: T;
+  onChange: (value: T) => void;
+  options: { value: T; label: string; icon: LucideIcon }[];
+  /** The columns. */
+  className: string;
+}
+
+/** A choice as a row of small picture tiles. */
+export function AtlasTiles<T extends string>({ label, value, onChange, options, className }: AtlasTilesProps<T>) {
+  return (
+    <div role="radiogroup" aria-label={label} onKeyDown={moveChoice} className={`grid gap-2 sm:gap-2.5 ${className}`}>
+      {options.map((option, i) => {
+        const isActive = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={isActive}
+            tabIndex={isActive ? 0 : -1}
+            onClick={() => {
+              if (isActive) return;
+              audio.playPick(i);
+              onChange(option.value);
+            }}
+            className={`flex min-w-0 flex-col items-center gap-1.5 rounded-xl border-[1.5px] px-1 py-2.5 transition-colors ${
+              isActive
+                ? 'border-[#1F2922] bg-[#FFF5D6] shadow-[2px_3px_0_rgba(31,41,34,0.16)] dark:border-[#D9A744] dark:bg-[#2E2514] dark:shadow-[2px_3px_0_rgba(0,0,0,0.45)]'
+                : 'border-[#CBBBA0] bg-[#FAF4E6] hover:border-[#1F2922] dark:border-[#263240] dark:bg-[#121A22] dark:hover:border-[#39485A]'
+            }`}
+          >
+            <TileIcon icon={option.icon} isActive={isActive} />
+            <span className="flex flex-1 items-center text-xs leading-tight font-bold text-[#1F2922] sm:text-sm sm:leading-tight dark:text-[#EAE3D2]">{option.label}</span>
           </button>
         );
       })}

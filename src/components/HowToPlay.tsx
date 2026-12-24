@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Lightbulb, X } from 'lucide-react';
 import { DAILY_BUDGET, DAILY_LOTS, DAILY_PICKS } from '../engine/daily';
 import { AtlasButton } from './AtlasControls';
@@ -59,31 +58,28 @@ const GUIDES = {
   },
   crew: {
     title: 'Crew',
-    goal: 'Play the same three daily games as your friends, for a four-week season.',
+    goal: 'Play the same three daily games as your friends. Most points after four weeks wins the season.',
     steps: [
-      { title: 'Play today\u2019s three', text: 'A word game, a map game and a wildcard that changes every Monday. Each opens on its own site.' },
-      { title: 'Paste your result', text: 'Tap the game\u2019s Share or Copy button, come back and press Paste. The board reads the game and the score. You can also type it.' },
-      { title: 'Break the seals', text: 'You see your friends\u2019 scores for a game once you have posted yours, or when the day has closed.' },
-      { title: 'Earn points', text: 'One for playing, one for every friend you beat, half for a tie. A failed puzzle still earns the point for playing.' },
-      { title: 'Meet for a game night', text: 'Open a room from the board and play an auction, Hot Potato or a Mapple race together. The first match of the week counts double.' },
+      { title: 'Play today\u2019s three', text: 'A word game, a map game and a wildcard. Most open on their own site.' },
+      { title: 'Post your result', text: 'Tap Share or Copy in the game, come back and press Paste my result. Or type your score. The first one stands, and a mistake can be undone for ten minutes.' },
+      { title: 'Earn points', text: 'One for playing, one for every friend you beat, half for a tie. A failed puzzle still earns the point for playing. Everybody sees every score at once.' },
+      { title: 'Win the race', text: 'Your best five days of the week count, so two days off cost nothing. You can still post yesterday\u2019s games until that day closes. Last week\u2019s winner wears the crown.' },
+      { title: 'Pick a wildcard', text: 'It changes every Monday. You take turns choosing it, in the order you joined.' },
+      { title: 'Meet for a game night', text: 'Play an auction, Hot Potato or a Mapple race together. The first match of the week counts double.' },
     ],
-    tip: 'Tap a name in the table to see how that friend plays. Your best five days of the week count, so two days off cost nothing. Your first result stands, but you can undo a wrong paste for ten minutes.',
+    tip: 'Tap a friend to see their streak, their averages and who beats whom.',
   },
 } satisfies Record<string, Guide>;
 
 export type GuideId = keyof typeof GUIDES;
 
-/** The short guide to one game. The auction's full rules are in RulesModal. */
-export function GuideModal({ guide, open, onClose }: { guide: GuideId; open: boolean; onClose: () => void }) {
-  const { title, goal, steps, tip }: Guide = GUIDES[guide];
+export const titleOfGuide = (guide: GuideId): string => GUIDES[guide].title;
+
+/** The game in a few numbered steps. */
+export function GuideSteps({ guide }: { guide: GuideId }) {
+  const { goal, steps, tip }: Guide = GUIDES[guide];
   return (
-    <Modal open={open} onClose={onClose} label={`How to play: ${title}`} className="max-w-[34rem] p-6 sm:p-8">
-      <div className="flex items-start justify-between gap-4">
-        <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">{title}</h2>
-        <AtlasButton variant="ghost" size="sm" onClick={onClose} aria-label="Close" className="h-9 w-9 shrink-0 px-0!">
-          <X className="h-4 w-4" />
-        </AtlasButton>
-      </div>
+    <>
       <p className="mt-1 text-base font-semibold text-[#2E5A3E] dark:text-[#6EC292]">{goal}</p>
       <ol className="mt-5 space-y-4">
         {steps.map((step, i) => (
@@ -105,23 +101,25 @@ export function GuideModal({ guide, open, onClose }: { guide: GuideId; open: boo
         <Lightbulb aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
         {tip}
       </p>
+    </>
+  );
+}
+
+/** The guide to one game. The auction's own goes on with the full rules, in RulesModal. */
+export function GuideModal({ guide, open, onClose }: { guide: GuideId; open: boolean; onClose: () => void }) {
+  const title = titleOfGuide(guide);
+  return (
+    <Modal open={open} onClose={onClose} label={`How to play: ${title}`} className="max-w-[34rem] p-6 sm:p-8">
+      <div className="flex items-start justify-between gap-4">
+        <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">{title}</h2>
+        <AtlasButton variant="ghost" size="sm" onClick={onClose} aria-label="Close" className="h-9 w-9 shrink-0 px-0!">
+          <X className="h-4 w-4" />
+        </AtlasButton>
+      </div>
+      <GuideSteps guide={guide} />
       <AtlasButton variant="forest" size="lg" className="mt-6 w-full" onClick={onClose}>
         Got it
       </AtlasButton>
     </Modal>
-  );
-}
-
-/** The bulb button that opens a guide. */
-export function HowToPlay({ guide, className = '' }: { guide: GuideId; className?: string }) {
-  const [isOpen, setIsOpen] = useState(false);
-  return (
-    <>
-      <AtlasButton variant="mustard" size="sm" className={className} aria-keyshortcuts="H" onClick={() => setIsOpen(true)}>
-        <Lightbulb className="h-4 w-4" />
-        <span>How to play</span>
-      </AtlasButton>
-      <GuideModal guide={guide} open={isOpen} onClose={() => setIsOpen(false)} />
-    </>
   );
 }

@@ -684,7 +684,7 @@ const wordleOf = (dayKey: string, guesses: string) =>
   `Wordle ${Math.round((Date.parse(dayKey) - Date.parse('2021-06-19')) / 86_400_000).toLocaleString('en-US')} ${guesses}/6\n\n⬛🟨⬛⬛⬛`;
 const dayIn = (view: CrewView, dayKey: string) => view.days.find((d) => d.dayKey === dayKey)!;
 
-test('two friends share a crew, results stay sealed until you have played, and strangers see nothing', async () => {
+test('two friends share a crew and its results, and strangers see nothing', async () => {
   const [ada, ben, eve] = [await signInTestUser('ada'), await signInTestUser('ben'), await signInTestUser('eve')];
   const [asAda, asBen, asEve] = [crewCaller(ada, 'Ada'), crewCaller(ben, 'Ben'), crewCaller(eve, 'Eve')];
   const today = getUtcDayKey();
@@ -708,15 +708,14 @@ test('two friends share a crew, results stay sealed until you have played, and s
   assert.deepEqual(twice.map((r) => r.data.results[0].outcome).sort(), ['already', 'saved']);
   const kept = twice.find((r) => r.data.results[0].outcome === 'saved')!.data.results[0].text;
 
-  const sealed = dayIn((await asBen('')).data.crews[0], today).games[0];
-  assert.deepEqual([sealed.game, sealed.played, sealed.results], ['wordle', [ada.uid], undefined]);
-  assert.ok(!JSON.stringify((await asBen('')).data).includes(kept), 'a sealed result must not reach a friend');
+  const seen = dayIn((await asBen('')).data.crews[0], today).games[0];
+  assert.deepEqual([seen.game, seen.results.map((r) => [r.uid, r.text])], ['wordle', [[ada.uid, kept]]], 'Ben sees it before he has played');
   const posted = await asBen('/result', { text: `${wordleOf(today, '4')}\n${wordleOf(addDays(today, -9), '2')}\nTimeGuessr #99999 — 1/50,000` });
   assert.deepEqual(posted.data.results.map((r: { game: string; outcome: string }) => [r.game, r.outcome]), [['wordle', 'saved'], ['wordle', 'closed'], ['timeguessr', 'closed']]);
-  assert.deepEqual(dayIn(posted.data.crews[0], today).games[0].results!.map((r) => r.uid).sort(), [ada.uid, ben.uid].sort());
+  assert.deepEqual(dayIn(posted.data.crews[0], today).games[0].results.map((r) => r.uid).sort(), [ada.uid, ben.uid].sort());
 
   const undone = await asBen('/undo', { game: 'wordle', dayKey: today });
-  assert.equal(dayIn(undone.data.crews[0], today).games[0].results, undefined, 'sealed again');
+  assert.equal(dayIn(undone.data.crews[0], today).games[0].results.length, 1, 'only his own is gone');
   assert.equal((await asBen('/undo', { game: 'wordle', dayKey: today })).data.code, 'TOO_LATE');
   const typed = await asBen('/result', { game: 'wordle', dayKey: today, score: 'x' });
   assert.deepEqual([typed.data.results[0].text, typed.data.results[0].outcome], ['X/6', 'saved']);
@@ -736,7 +735,7 @@ test('two friends share a crew, results stay sealed until you have played, and s
 
   await stopServer();
   await startServer();
-  assert.equal(dayIn((await asBen('')).data.crews[0], today).games[0].results!.length, 2, 'results survive a restart');
+  assert.equal(dayIn((await asBen('')).data.crews[0], today).games[0].results.length, 2, 'results survive a restart');
 });
 
 test('the owner runs the crew, and leaving hands it on', async () => {
@@ -810,8 +809,8 @@ test("a crew holds twelve, and Meridian's own dailies record themselves", async 
   const { limits, score } = dailyLimits(today);
   assert.equal((await call('/api/daily/submit', { dayKey: today, limits, displayName: 'Hugo' }, bearer(hugo.idToken))).status, 200);
   const [, quiz, auction] = dayIn((await asHugo('')).data.crews[0], today).games;
-  assert.deepEqual([quiz.results![0].text, quiz.results![0].how, quiz.undoUntil], ['2/10', 'auto', undefined]);
-  assert.deepEqual([auction.results![0].value, auction.results![0].how], [score, 'auto']);
+  assert.deepEqual([quiz.results[0].text, quiz.results[0].how, quiz.undoUntil], ['2/10', 'auto', undefined]);
+  assert.deepEqual([auction.results[0].value, auction.results[0].how], [score, 'auto']);
   assert.equal((await asHugo('/undo', { game: 'mapple', dayKey: today })).data.code, 'TOO_LATE');
 });
 
@@ -886,7 +885,7 @@ test('a race counts for a crew: only its members score, and strangers cannot ope
   assert.deepEqual(rows.map((r) => [r.uid, r.night, r.points]), [[ada.uid, 4, 4], [ben.uid, 2, 2]]);
 });
 
-test('the history of a crew is for its members, and keeps the seals', async () => {
+test('the history of a crew is for its members', async () => {
   const [ada, ben, eve] = [await signInTestUser('ada'), await signInTestUser('ben'), await signInTestUser('eve')];
   const { crew, asAda, asBen } = await crewOfTwo(ada, ben);
   const today = getUtcDayKey();
@@ -895,10 +894,9 @@ test('the history of a crew is for its members, and keeps the seals', async () =
   assert.equal((await ask(crewCaller(eve, 'Eve'))).code, 'CREW_NOT_FOUND');
   assert.equal((await call('/api/crew/history', { crewId: crew.id })).status, 401);
 
-  const sealed = await ask(asAda);
-  assert.ok(!JSON.stringify(sealed).includes('2/6'), 'Ada has not played yet');
+  const before = await ask(asAda);
   const bens = (answer: { history: CrewHistory }) => answer.history.friends.find((f) => f.uid === ben.uid)!;
-  assert.deepEqual([bens(sealed).streak, bens(sealed).games, bens(sealed).versus], [1, [], { won: 0, lost: 0, tied: 0 }]);
+  assert.deepEqual([bens(before).streak, bens(before).games[0].best, bens(before).versus], [1, '2/6', { won: 0, lost: 0, tied: 0 }]);
   await asAda('/result', { text: wordleOf(today, '5') });
   const open = await ask(asAda);
   assert.deepEqual([bens(open).games, bens(open).versus], [[{ game: 'wordle', played: 1, failed: 0, average: '2', best: '2/6' }], { won: 0, lost: 1, tied: 0 }]);

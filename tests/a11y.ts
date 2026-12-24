@@ -7,6 +7,11 @@ const AXE = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe
 /** What WCAG 2.1 AA finds wrong with the page as it is now. */
 export async function violations(page: Page): Promise<string[]> {
   await page.waitForTimeout(600); // fades change contrast while they run
+  await page.evaluate(async () => {
+    // On a busy computer they take longer than that. What repeats for ever is not waited for.
+    const fades = document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity);
+    await Promise.race([Promise.allSettled(fades.map((a) => a.finished)), new Promise((done) => setTimeout(done, 3000))]);
+  });
   await page.evaluate(AXE);
   return page.evaluate(async () => {
     // @ts-expect-error axe is injected above

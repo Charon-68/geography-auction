@@ -14,13 +14,11 @@ import {
   X,
 } from 'lucide-react';
 import { formatClock, quizTotal, raceQuiz } from '../engine/mapple';
-import type { GameMode } from '../types/game';
 import type { RoomSettings, RoomSnapshot } from '../types/multiplayer';
 import type { ConnectionState } from '../hooks/useMultiplayerRoom';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
 import { GamePicker } from './GamePicker';
-import { HowToPlay } from './HowToPlay';
 import { QuizPicker } from './mapple/QuizPicker';
 import { audio } from '../utils/sound';
 import { copyText } from '../utils/share';
@@ -380,7 +378,7 @@ export function OnlineLobbyView({
                 disabled={!canStart}
                 onClick={onStartGame}
                 aria-keyshortcuts="Enter"
-                className="min-w-[190px]"
+                className="max-[399px]:flex-1 max-[399px]:px-2 min-[400px]:min-w-[190px]"
               >
                 <span>{members.length < 2 ? 'Need 2+ Players' : race ? 'Start Race' : settings.hotPotato ? 'Start Game' : 'Start Auction'}</span>
                 <ArrowRight className="h-4 w-4" />
@@ -409,34 +407,8 @@ export function OnlineLobbyView({
               </div>
             ) : (
             <div className="mt-6 space-y-6">
-              <HowToPlay guide={settings.hotPotato ? 'hotPotato' : 'auction'} />
-              <GamePicker
-                hotPotato={settings.hotPotato}
-                onChange={isHost ? (hotPotato) => onUpdateSettings({ hotPotato }) : undefined}
-                accent={isCountries ? 'ocean' : 'forest'}
-              />
-
-              <div>
-                <div className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-2">Deck</div>
-                <AtlasSegmented<GameMode>
-                  value={settings.mode}
-                  onChange={(nextMode) => {
-                    if (!isHost) return;
-                    onUpdateSettings({ mode: nextMode });
-                  }}
-                  accent={isCountries ? 'ocean' : 'forest'}
-                  options={[
-                    { value: 'cities', label: 'Cities' },
-                    { value: 'countries', label: 'Countries' },
-                  ]}
-                />
-              </div>
-
-              <CommissionPicker
-                value={settings.commission}
-                onChange={isHost ? (commission) => onUpdateSettings({ commission }) : undefined}
-                accent={isCountries ? 'ocean' : 'forest'}
-              />
+              <GamePicker hotPotato={settings.hotPotato} mode={settings.mode} onChange={isHost ? onUpdateSettings : undefined} />
+              <CommissionPicker value={settings.commission} onChange={isHost ? (commission) => onUpdateSettings({ commission }) : undefined} />
 
               <fieldset>
                 <legend className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-2">Hidden information</legend>

@@ -59,12 +59,11 @@ test('a crew from the first invitation to leaving it', async () => {
   await check(ada, 'start a crew');
   await ada.getByRole('button', { name: 'Start', exact: true }).click();
   await ada.getByRole('heading', { name: 'The Atlas Club' }).waitFor();
-  await ada.getByRole('button', { name: 'Invite' }).click();
-  await check(ada, 'invite');
+  await ada.getByRole('heading', { name: 'Invite your friends' }).waitFor(); // on the page itself while she is alone
+  await check(ada, 'alone');
   await ada.getByRole('button', { name: 'Copy link' }).click();
   await ada.getByRole('button', { name: 'Copied' }).waitFor();
   const link = new URL(await ada.evaluate(() => navigator.clipboard.readText()));
-  await ada.keyboard.press('Escape');
 
   const { page: ben, errors: benErrors } = await openApp(browser, link.pathname + link.search, undefined, { width: 1280, theme: 'dark' });
   await ben.getByRole('button', { name: 'Sign in to join' }).click();
@@ -76,20 +75,31 @@ test('a crew from the first invitation to leaving it', async () => {
   await paste(ben, wordle(4));
   await ben.getByText('Saved Wordle 4/6.').waitFor();
 
-  // Ada sees that Ben has played, but not how, until she has posted her own.
+  // Ada sees how Ben played before she has.
   await visitApp(ada, link.pathname + link.search); // a member's own link leads straight to the board
-  await ada.getByText('Post yours to break the seal').waitFor();
-  assert.equal(await ada.getByText('4/6').count(), 0);
-  await check(ada, 'sealed');
-  await paste(ada, wordle(3));
   await score(ada, 'Ben').getByText('4/6').waitFor();
-  await score(ada, 'You').getByText('3/6').click();
-  await ada.getByRole('img', { name: 'The grid you shared' }).waitFor();
-  await check(ada, 'scores');
+  await ada.getByRole('img', { name: 'The grid Ben shared' }).waitFor();
+  await paste(ada, wordle(3));
+  await score(ada, 'You').getByText('3/6').waitFor();
+  await check(ada, 'board');
   await ada.getByRole('button', { name: 'Undo Wordle' }).click();
-  await ada.getByText('Post yours to break the seal').waitFor();
+  await score(ada, 'You').getByText('3/6').waitFor({ state: 'detached' });
+  await ada.getByRole('button', { name: 'Invite' }).click();
+  await check(ada, 'invite');
+  await ada.keyboard.press('Escape');
+  await ada.getByRole('button', { name: 'Rules' }).click();
+  await ada.getByRole('dialog', { name: 'How to play: Crew' }).waitFor();
+  await check(ada, 'rules');
+  await ada.keyboard.press('Escape');
+  await ada.getByRole('dialog').waitFor({ state: 'detached' });
 
-  // Something it cannot read leads to typing it.
+  // A score is typed on the game's own row, and something it cannot read leads to typing it too.
+  const typed = ada.getByLabel('Your Wordle score', { exact: true });
+  await typed.fill('9');
+  await typed.press('Enter');
+  await ada.getByText('That is not a Wordle score.', { exact: false }).waitFor();
+  await typed.fill('');
+  await typed.blur(); // P types a letter while the field has the focus
   await paste(ada, 'Zorple 12: brilliant');
   await ada.getByRole('dialog', { name: /can.t read this one/ }).waitFor();
   await check(ada, 'typing');
@@ -109,23 +119,15 @@ test('a crew from the first invitation to leaving it', async () => {
   await adaContext.setOffline(false);
   await ada.getByText('Saved MapTap 812.').waitFor();
 
-  await ada.getByRole('tab', { name: 'Table' }).click();
-  await ada.getByRole('row', { name: /Ben/ }).waitFor();
-  await check(ada, 'week');
-  await ada.getByRole('tab', { name: 'Season' }).click();
-  await check(ada, 'season');
-  await ada.getByRole('tab', { name: 'Records' }).click();
-  await ada.getByText('The first titles are given out when this week closes.').waitFor();
-  await check(ada, 'records');
-  await ada.getByRole('button', { name: 'Ben' }).click();
+  await ada.getByRole('button', { name: /^Place \d: Ben/ }).waitFor();
+  await check(ada, 'race');
+  await ada.getByRole('button', { name: /^Place \d: Ben/ }).click();
   const friend = ada.getByRole('dialog', { name: 'Ben' });
   await friend.getByRole('img', { name: 'Played on 1 of the last 14 days' }).waitFor();
   await friend.getByText('You beat Ben 0 times, Ben beat you once.').waitFor();
   await friend.getByRole('row', { name: 'Wordle 1 4 4/6' }).waitFor();
   await check(ada, 'friend');
   await ada.keyboard.press('Escape');
-  await ben.getByRole('tab', { name: 'Yesterday' }).click();
-  await check(ben, 'yesterday');
 
   // From another app's Share menu: asked first, then saved, and gone from the address.
   await visitApp(ben, `/crew?title=MapTap&text=${encodeURIComponent(mapTap(900))}`);
@@ -140,16 +142,12 @@ test('a crew from the first invitation to leaving it', async () => {
   await ben.keyboard.press('Escape');
 
   // The second to join chooses the second wildcard.
-  await ada.getByRole('tab', { name: 'Today' }).click();
-  await ada.getByText('Ben can change the wildcard.', { exact: false }).waitFor();
-  await ben.getByRole('button', { name: 'Choose the wildcard' }).click();
+  await ada.getByText('Ben picks the wildcard').waitFor();
   await check(ben, 'wildcard');
   await ben.getByRole('button', { name: 'Choose Farflung' }).click();
   await ben.getByText('Farflung is the next wildcard.').waitFor();
 
   // A game night: a room for the crew, a race that both give up at once, and back to the board.
-  await ada.getByRole('button', { name: 'Start one' }).click();
-  await check(ada, 'choose a night');
   await ada.getByRole('button', { name: 'Open a room for Mapple race' }).click();
   await ada.getByText('Game night of The Atlas Club', { exact: false }).waitFor();
   await check(ada, 'night lobby');
@@ -165,9 +163,8 @@ test('a crew from the first invitation to leaving it', async () => {
   }
   await ada.getByRole('heading', { name: 'The Atlas Club' }).waitFor();
   assert.equal(pathOf(ada), '/crew');
-  await ada.getByRole('tab', { name: 'Table' }).click();
   await ada.getByText(/Mapple race: .+, and it counts double/).waitFor();
-  await check(ada, 'week with a night');
+  await check(ada, 'after a night');
   await visitApp(ben, '/crew');
 
   await ada.goBack();
@@ -185,7 +182,7 @@ test('a crew from the first invitation to leaving it', async () => {
   await ada.getByRole('button', { name: 'Leave', exact: true }).click();
   await ada.getByRole('heading', { name: 'Start your crew' }).waitFor();
   await ben.reload();
-  await ben.getByText('You are the only one here so far.', { exact: false }).waitFor();
+  await ben.getByRole('heading', { name: 'Invite your friends' }).waitFor();
   assert.deepEqual(found, []);
   assert.deepEqual([...adaErrors, ...benErrors], []);
 });

@@ -15,7 +15,6 @@ import { buildDailyShareText, shareText, TIER_SQUARE } from '../utils/share';
 import { audio } from '../utils/sound';
 import { AtlasButton } from './AtlasControls';
 import { CountryFlag } from './CountryFlag';
-import { HowToPlay } from './HowToPlay';
 import { LocationPostcard } from './LocationPostcard';
 import { RevealCeremony } from './RevealCeremony';
 import { WorldAtlasMap } from './WorldAtlasMap';
@@ -71,7 +70,6 @@ export function DailyPanel({ onPlay }: { onPlay: (play: DailyPlay) => void }) {
           Everyone gets the same places today. Outbid three rivals and collect {DAILY_PICKS} with $
           {DAILY_BUDGET.toLocaleString('en-US')}.
         </p>
-        <HowToPlay guide="daily" className="mt-4" />
         <h3 className="mt-6 text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">Your rivals</h3>
         <ul className="mt-2 grid grid-cols-3 gap-2.5">
           {DAILY_RIVALS.map((rival, n) => (
@@ -260,7 +258,6 @@ function LotDesk({ players, lotNumber, city, sale, isOver, mode, draft, onDraft,
             {openSlots === 0 ? `You have all ${DAILY_PICKS}.` : `You need ${openSlots} more.`}
           </p>
         </div>
-        <HowToPlay guide="daily" />
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

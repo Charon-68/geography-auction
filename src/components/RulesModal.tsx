@@ -4,25 +4,21 @@ import { COMMISSION_IDS, COMMISSIONS } from '../engine/commissions';
 import { CITY_STATS } from '../data/cities';
 import { COUNTRY_STATS } from '../data/countries';
 import { AtlasButton } from './AtlasControls';
+import { GuideSteps, titleOfGuide, type GuideId } from './HowToPlay';
 import { Modal } from './Modal';
 
 interface RulesModalProps {
+  /** The game on screen, whose steps come first. */
+  guide: GuideId;
   open: boolean;
   onClose: () => void;
 }
 
-export function RulesModal({ open, onClose }: RulesModalProps) {
+export function RulesModal({ guide, open, onClose }: RulesModalProps) {
   return (
     <Modal open={open} onClose={onClose} label="Rules">
-      <div className="flex items-start justify-between gap-4 pb-5 atlas-rule-b">
-        <div>
-          <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-            Atlas Field Guide & Rules
-          </h2>
-          <p className="mt-1 text-sm text-[#434B3E] dark:text-[#B8B09E]">
-            Play either {CITY_STATS.total} world cities or {COUNTRY_STATS.total} sovereign countries locally or online.
-          </p>
-        </div>
+      <div className="flex items-start justify-between gap-4">
+        <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">{titleOfGuide(guide)}</h2>
         <AtlasButton
           variant="ghost"
           size="sm"
@@ -33,8 +29,10 @@ export function RulesModal({ open, onClose }: RulesModalProps) {
           <X className="h-4 w-4" />
         </AtlasButton>
       </div>
+      <GuideSteps guide={guide} />
 
-      <div className="mt-6 space-y-6 text-sm text-[#434B3E] dark:text-[#B8B09E] leading-relaxed">
+      <h2 className="mt-8 font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">All the rules</h2>
+      <div className="mt-4 space-y-6 text-sm text-[#434B3E] dark:text-[#B8B09E] leading-relaxed">
         <section>
           <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-2.5">
             How the Auction Plays
