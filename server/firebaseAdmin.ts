@@ -361,6 +361,7 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
   private readonly quizCache = new Map<string, { expiresAt: number; items: QuizScore[] }>();
   private readonly crewCache = new Remembered<Crew[]>();
   private readonly weekCache = new Remembered<CrewWeek>();
+  private readonly queues = new Map<string, Promise<unknown>>();
 
   constructor(private readonly db: Firestore) {}
 
@@ -646,9 +647,19 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
     return crews;
   }
 
+  /** One change of a document after another: friends who post together would lock each other out until some are refused. */
+  private inTurn<T>({ path }: FirebaseFirestore.DocumentReference, change: (tx: FirebaseFirestore.Transaction) => Promise<T>): Promise<T> {
+    const run = () => this.db.runTransaction(change);
+    const turn = (this.queues.get(path) ?? Promise.resolve()).then(run, run);
+    this.queues.set(path, turn);
+    const leave = () => this.queues.get(path) === turn && this.queues.delete(path);
+    turn.then(leave, leave);
+    return turn;
+  }
+
   async updateCrew(id: string, change: (crew: Crew | null) => Crew | null): Promise<Crew | null> {
     const ref = this.db.collection('crews').doc(id);
-    const crew = await this.db.runTransaction(async (tx) => {
+    const crew = await this.inTurn(ref, async (tx) => {
       const snap = await tx.get(ref);
       const old = snap.exists ? toCrew(snap.data()!) : null;
       const next = change(old);
@@ -676,7 +687,7 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
 
   async updateWeek(crewId: string, monday: string, change: (week: CrewWeek) => CrewWeek | null): Promise<CrewWeek> {
     const ref = this.db.collection('crews').doc(crewId).collection('weeks').doc(monday);
-    const week = await this.db.runTransaction(async (tx) => {
+    const week = await this.inTurn(ref, async (tx) => {
       const snap = await tx.get(ref);
       const old = snap.exists ? (snap.data() as CrewWeek) : NO_RESULTS;
       const next = change(old);

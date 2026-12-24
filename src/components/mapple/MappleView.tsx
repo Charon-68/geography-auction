@@ -12,7 +12,7 @@ import { countPlay } from '../../utils/notes';
 import { loadSettings, storeSettings } from '../../utils/settings';
 import { audio } from '../../utils/sound';
 import { AtlasButton, AtlasSegmented } from '../AtlasControls';
-import { BODY, formatDay, HEADING, hoursUntilNextDaily, MUTED } from '../DailyView';
+import { BODY, formatDay, HEADING, hoursUntilNextDaily, MUTED, useDailyPlayer } from '../DailyView';
 import { challengeUrl } from './ChallengeView';
 import { QuizBoard } from './QuizBoard';
 import { mapSize, QuizMap } from './QuizMap';
@@ -52,6 +52,7 @@ interface MappleViewProps {
 
 export function MappleView({ onPhase, startsDaily, homeSignal, region, onRegionChange, onLearn, onOpenCloud, onClearError, renderRace }: MappleViewProps) {
   const { user } = useAuth();
+  const player = useDailyPlayer();
   const [format, setFormat] = useState<Format>(startsDaily ? 'daily' : 'solo');
   const [mode, setMode] = useState<QuizMode>('all');
   const pick: QuizPick = { mode, region };
@@ -78,10 +79,19 @@ export function MappleView({ onPhase, startsDaily, homeSignal, region, onRegionC
     window.scrollTo({ top: 0 });
   };
 
+  // Another player has their own daily, or takes a guest's along.
+  useEffect(() => {
+    if (!isDaily || screen.kind === 'home') return;
+    const saved = loadDailyRun(player);
+    if (saved) update(saved);
+    else setRun(null);
+    if (saved?.startedAt !== run?.startedAt) setScreen(saved ? { kind: 'ranked', round: Date.now() } : { kind: 'home' });
+  }, [player]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const start = async (board: string) => {
-    const saved = board.startsWith('daily_') ? loadDailyRun(user?.uid) : null;
+    const saved = board.startsWith('daily_') ? loadDailyRun(player) : null;
     if (saved) {
-      setRun(saved);
+      update(saved);
       open({ kind: 'ranked', round: Date.now() });
       return;
     }
@@ -89,7 +99,7 @@ export function MappleView({ onPhase, startsDaily, homeSignal, region, onRegionC
     const ranked = await startRankedQuiz(board);
     setIsStarting(false);
     setIsBest(false);
-    update({ board, seed: ranked?.seed ?? String(Math.random()), ticket: ranked?.ticket ?? null, startedAt: Date.now(), answers: [], timeMs: null });
+    update({ board, seed: ranked?.seed ?? String(Math.random()), ticket: ranked?.ticket ?? null, startedAt: Date.now(), answers: [], timeMs: null, uid: board.startsWith('daily_') ? user?.uid : undefined });
     countPlay(board.startsWith('daily_') ? 'quizDaily' : 'quiz');
     audio.playReveal();
     open({ kind: 'ranked', round: Date.now() });
@@ -263,7 +273,7 @@ export function MappleView({ onPhase, startsDaily, homeSignal, region, onRegionC
               key={format}
               board={format === 'daily' ? dailyBoard() : boardOf(pick)}
               title={format === 'daily' ? formatDay(dayOf(dailyBoard())) : titleOf(pick)}
-              dailyRun={format === 'daily' ? loadDailyRun(user?.uid) : null}
+              dailyRun={format === 'daily' ? loadDailyRun(player) : null}
               isStarting={isStarting}
               onStart={(board) => void start(board)}
             />
@@ -328,7 +338,7 @@ function RankedBoard({ run, onUpdate, onOpenCloud }: { run: MappleRun; onUpdate:
   }, [user, signed, ticket, answers, timeMs]);
 
   useEffect(() => {
-    if (entry || (signed && !user)) return;
+    if (entry || (signed && !user) || (isDaily && run.uid !== user?.uid)) return;
     let active = true;
     setError(null);
     void save()?.then((res) => {
@@ -341,7 +351,7 @@ function RankedBoard({ run, onUpdate, onOpenCloud }: { run: MappleRun; onUpdate:
     };
     // One attempt per account and per press of "Try again"; the run itself is over.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.uid, entry, attempt]);
+  }, [user?.uid, run.uid, entry, attempt]);
 
   // The server allows for the network, so its time can differ a little.
   const isMyRun = entry && Math.abs(entry.timeMs - timeMs!) < 5000 && entry.score === scoreQuiz(quizForBoard(run.board, run.seed)!, answers);

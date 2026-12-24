@@ -56,7 +56,7 @@ export function RulesModal({ guide, open, onClose }: RulesModalProps) {
               <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">$10</strong> minimum raises. Tapping any quick-raise price button places that bid instantly.
             </li>
             <li>
-              If everyone passes on a lot, it is stamped unsold and a replacement postcard is drawn.
+              If everyone passes on a lot, it is stamped unsold and a replacement postcard is drawn. After ten in a row, everyone&rsquo;s missing places are free.
             </li>
             <li>
               When only one eligible player remains, their final slots auto-pick one by one for{' '}

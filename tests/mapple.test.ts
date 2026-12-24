@@ -14,7 +14,35 @@ import {
 } from '../src/engine/mapple';
 import { figureOf, MIN_RATIO, NOT_ASKED, promptOf, reasonOf } from '../src/engine/quickGames';
 import { continuesName, exactCountry, guessCountry } from '../src/engine/countryNames';
+import { loadDailyRun, storeDailyRun, type MappleRun } from '../src/utils/mappleSave';
 import { buildMappleShareText } from '../src/utils/share';
+
+test('a shared browser keeps one Mapple daily for every account and one for guests', () => {
+  const kept = new Map<string, string>();
+  const localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+  Object.assign(globalThis, { window: { localStorage } });
+  const started = (startedAt: number, extra: Partial<MappleRun> = {}): MappleRun => ({ board: dailyBoard(), seed: '', ticket: 't', startedAt, answers: [], timeMs: null, ...extra });
+  const entry = { score: 9, timeMs: 60_000 } as MappleRun['entry'];
+  const seen = (player?: string | null) => loadDailyRun(player)?.startedAt;
+
+  storeDailyRun(started(1, { timeMs: 60_000, uid: 'ben', entry }));
+  assert.deepEqual([seen(null), seen('ann')], [undefined, undefined], 'a guest and another account can play');
+  storeDailyRun(started(2, { uid: 'ann' }));
+  assert.deepEqual([loadDailyRun('ben')?.entry, seen('ann'), seen(null)], [entry, 2, undefined], 'and take nothing from the first one');
+  assert.equal(seen(), 2, 'until sign-in has loaded, the last player is the likely one');
+
+  storeDailyRun(started(3, { timeMs: 50_000 }));
+  assert.deepEqual([seen(null), seen('ann')], [3, 2], 'an account has its own go already');
+  const cleos = loadDailyRun('cleo')!;
+  assert.deepEqual([cleos.startedAt, cleos.uid], [3, 'cleo'], 'a guest who signs in takes the game along');
+  storeDailyRun(cleos);
+  assert.deepEqual([seen(null), seen('cleo'), seen('ben')], [undefined, 3, 1]);
+
+  kept.set('meridian_mapple_daily_v1', JSON.stringify(started(4))); // as it was stored until 2026-12-25
+  assert.deepEqual([seen(null), seen('ann')], [4, 4]);
+  kept.set('meridian_mapple_daily_v1', '{');
+  assert.equal(seen(null), undefined);
+});
 
 test('the regions add up to the 197 countries of the world', () => {
   const sizes = Object.fromEntries(QUIZ_REGIONS.map((r) => [r, regionCodes(r).length]));

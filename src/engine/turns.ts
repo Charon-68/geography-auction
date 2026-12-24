@@ -104,10 +104,18 @@ export function passTurn(state: AuctionGameState): AuctionGameState {
   return leader ? sellLot(state, leader, state.currentBid, bidHistory) : shelveLot(state, passedPlayerIds, bidHistory);
 }
 
+/** With nobody ever bidding, a match would run through the whole atlas. */
+const MAX_UNSOLD_IN_A_ROW = 10;
+
+function isStuck({ players, unsoldHistory }: AuctionGameState): boolean {
+  const lastBought = Math.max(0, ...players.flatMap((p) => p.cities.filter((c) => !c.isFreeAutoAward).map((c) => c.lotNumber)));
+  return unsoldHistory.filter((u) => u.lotNumber > lastBought).length >= MAX_UNSOLD_IN_A_ROW;
+}
+
 /**
  * Moves on from a settled lot: the next one, free picks for whoever is left, or the reveal.
  * Nobody would ever bid again if all who still need places are away, so they fill up for free too, unless a lot was
- * just sold: then one more is drawn, which is their time to come back.
+ * just sold: then one more is drawn, which is their time to come back. The same goes for a table that wants nothing.
  */
 export function nextLot(state: AuctionGameState, awayIds: string[] = []): AuctionGameState {
   const wasUnsold = state.phase === 'UNSOLD_BANNER';
@@ -122,7 +130,7 @@ export function nextLot(state: AuctionGameState, awayIds: string[] = []): Auctio
   };
   if (eligible.length === 0) return { ...state, ...reveal };
 
-  const fillsUp = eligible.length === 1 || (state.phase !== 'SOLD_BANNER' && eligible.every((p) => awayIds.includes(p.id)));
+  const fillsUp = eligible.length === 1 || isStuck(state) || (state.phase !== 'SOLD_BANNER' && eligible.every((p) => awayIds.includes(p.id)));
   if (fillsUp || eligible.every((p) => p.balance < MIN_BID)) {
     const taker = [...eligible].sort((a, b) => a.cities.length - b.cities.length)[0];
     const count = fillsUp ? citiesPerPlayer - taker.cities.length : 1;

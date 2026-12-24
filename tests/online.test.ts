@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { PROJECT_ID, signInTestUser } from './emulator';
 import { revealOrder } from '../src/engine/auction';
 import { createSeededRng, dailyMode, dailySeed, dailyStandings, getUtcDayKey, playDaily } from '../src/engine/daily';
-import { addDays, weekOf, type CrewView } from '../src/engine/crew';
+import { addDays, weekOf, withResult, type CrewView } from '../src/engine/crew';
 import type { CrewHistory } from '../src/engine/crewHistory';
 import { dailyBoard, quizForBoard, raceQuiz, type QuizPick } from '../src/engine/mapple';
 import { CITIES } from '../src/data/cities';
@@ -19,6 +19,7 @@ import type { LearnRecord } from '../src/engine/learn';
 import { nextPair } from '../src/engine/taste';
 import type { Notes } from '../src/types/notes';
 import type { RoomSettings, RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
+import { FirestoreAdminLedger } from '../server/firebaseAdmin';
 import { RoomStore } from '../server/roomStore';
 
 const PORT = 3987;
@@ -558,6 +559,48 @@ test('an empty table stops, and carries on when somebody returns', async () => {
   const back = await call('/api/rooms/rejoin', { roomCode, ...guest });
   const { gameState } = back.data.snapshot as RoomSnapshot;
   assert.deepEqual([gameState!.phase, gameState!.lotNumber, gameState!.bidHistory.length], ['BIDDING', 1, 0]);
+});
+
+test('everybody in a room or a crew has a name that can be read', async () => {
+  const { data: host } = await call('/api/rooms/create', { playerName: '\u200B\u200B\u202E' });
+  const nameOf = async (playerName: string) => {
+    const { data } = await call('/api/rooms/join', { roomCode: host.roomCode, playerName });
+    const { members } = data.snapshot as RoomSnapshot;
+    return members[members.length - 1].name;
+  };
+  assert.equal((host.snapshot as RoomSnapshot).members[0].name, 'Host');
+  assert.equal(await nameOf('\u3164 \u2800\u200D'), 'Player 2', 'blank letters and lonely joiners');
+  assert.equal(await nameOf('Ann\u202E \u2066\n Lee\u00AD\uFEFF'), 'Ann Lee');
+  assert.equal(await nameOf('مریم\u200Cها 👩🏽\u200D🚀 ❤️'), 'مریم\u200Cها 👩🏽\u200D🚀 ❤️', 'joiners that a language or an emoji needs stay');
+
+  const asIda = crewCaller(await signInTestUser('ida'), '\u2063\u2063');
+  assert.equal((await asIda('', { name: '\u200B\u3164' })).data.code, 'INVALID_NAME');
+  const crew = (await asIda('', { name: 'Clear\u202E Names' })).data.crews[0] as CrewView;
+  assert.deepEqual([crew.name, crew.members[0].name], ['Clear Names', 'ida'], 'the name of the account instead');
+});
+
+test('a match starts only when two players are really there', async () => {
+  const { data: host } = await call('/api/rooms/create', { playerName: 'Host' });
+  const { roomCode } = host;
+  const { data: guest } = await call('/api/rooms/join', { roomCode, playerName: 'Guest' });
+  const send = (message: object) => call('/api/rooms/action', { roomCode, playerId: host.playerId, message }, bearer(host.sessionToken));
+  const view = async (): Promise<RoomSnapshot> =>
+    (await call(`/api/rooms/${roomCode}/state`, undefined, { ...bearer(host.sessionToken), 'X-Player-Id': host.playerId })).data.snapshot;
+  const listen = async () => {
+    const line = new AbortController();
+    await fetch(`${BASE}/api/rooms/${roomCode}/stream`, { headers: { ...bearer(guest.sessionToken), 'X-Player-Id': guest.playerId }, signal: line.signal });
+    return line;
+  };
+  (await listen()).abort(); // the phone of the guest is locked
+  for (let i = 0; i < 80 && (await view()).members[1].connected; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await view()).members[1].connected, false);
+  assert.equal((await send({ type: 'room:start' })).data.code, 'NEED_PLAYERS');
+  assert.equal((await view()).status, 'LOBBY');
+
+  const line = await listen();
+  await send({ type: 'room:start' });
+  assert.equal((await view()).status, 'PLAYING');
+  line.abort();
 });
 
 test('a match ends when everyone who still needs places has gone', async () => {
@@ -1258,7 +1301,61 @@ test("a crew holds twelve, and our own dailies record themselves", async () => {
   const [, quiz, auction] = dayIn((await asHugo('')).data.crews[0], today).games;
   assert.deepEqual([quiz.results[0].text, quiz.results[0].how, quiz.undoUntil], ['2/10', 'auto', undefined]);
   assert.deepEqual([auction.results[0].value, auction.results[0].how], [score, 'auto']);
+  const asFirst = crewCaller(friends[0], 'F0');
+  for (const game of ['mapple', 'meridian']) {
+    assert.equal((await asFirst('/result', { game, dayKey: today, score: '10' })).data.code, 'RECORDS_ITSELF', `nobody types in ${game}`);
+  }
   assert.equal((await asHugo('/undo', { game: 'mapple', dayKey: today })).data.code, 'TOO_LATE');
+});
+
+test('wrong invite codes are limited, for the one who guesses', async () => {
+  const [nosy, invited] = [await signInTestUser('nosy'), await signInTestUser('invited')];
+  const crew = (await crewCaller(await signInTestUser('hostess'), 'Hostess')('', { name: 'Quiet Ones' })).data.crews[0] as CrewView;
+  const from = (ip: string) => ({ 'X-Forwarded-For': `${ip}, 162.158.79.68, 10.226.0.196` });
+  const join = (user: { idToken: string }, code: string, ip: string) => call('/api/crew/join', { code }, { ...bearer(user.idToken), ...from(ip) });
+  const seen: number[] = [];
+  for (let i = 0; i < 25; i++) {
+    seen.push((await join(nosy, `WRNG${'ABCDEFGHJKMNPQRSTUVWXYZ23456'[i]}${'ABC'[i % 3]}22`, '198.51.100.30')).status);
+    await new Promise((r) => setTimeout(r, 60)); // slower than the limit for any request
+  }
+  assert.deepEqual([new Set(seen.slice(0, 20)), new Set(seen.slice(21))], [new Set([404]), new Set([429])], String(seen));
+  assert.equal((await join(invited, crew.code, '203.0.113.30')).data.crews[0].members.length, 2);
+});
+
+test('whoever left a crew or was removed can still erase their results there', async () => {
+  const [ada, gone, removed, stranger] = await Promise.all(['ada-erases', 'gone', 'removed', 'stranger'].map((name) => signInTestUser(name)));
+  const [asAda, asGone, asRemoved, asStranger] = [crewCaller(ada, 'Ada'), crewCaller(gone, 'Gone'), crewCaller(removed, 'Removed'), crewCaller(stranger, 'Stranger')];
+  const today = getUtcDayKey();
+  const [crew] = (await asAda('', { name: 'Leavers' })).data.crews as CrewView[];
+  const [mine, erase] = [{ crewId: crew.id }, { crewId: crew.id, eraseMine: true }];
+  for (const join of [asGone, asRemoved]) {
+    await join('/join', { code: crew.code });
+    await join('/result', { text: wordleOf(today, '4') });
+  }
+  await asAda('/result', { text: wordleOf(today, '3') });
+  const played = async () => dayIn((await asAda('')).data.crews[0], today).games[0].played;
+  assert.equal((await played()).length, 3);
+
+  await asGone('/leave', mine);
+  await asAda('/settings', { ...mine, remove: removed.uid });
+  assert.equal((await played()).length, 3, 'leaving keeps the results');
+  for (const crewId of [crew.id, 'no-such-crew', 'a/b', 7]) assert.equal((await asStranger('/leave', { crewId, eraseMine: true })).status, 404, String(crewId));
+  for (const theirs of [asGone, asRemoved]) assert.deepEqual((await theirs('/leave', erase)).data.crews, []);
+  assert.deepEqual(await played(), [ada.uid]);
+  const inside = JSON.stringify([(await db.doc(`crews/${crew.id}`).get()).data(), (await db.collection(`crews/${crew.id}/weeks`).get()).docs.map((d) => d.data())]);
+  assert.ok(inside.includes(ada.uid) && !inside.includes(gone.uid) && !inside.includes(removed.uid), 'nothing of them is left');
+});
+
+test('a whole crew can post in the same second', async () => {
+  const ledger = new FirestoreAdminLedger(db);
+  const crewId = crypto.randomUUID();
+  const post = (uid: string) =>
+    ledger.updateWeek(crewId, '2026-12-21', (week) => withResult(week, uid, { game: 'wordle', dayKey: '2026-12-24', value: 3, text: '4/6', grid: '' }, 'paste', 1));
+  const uids = Array.from({ length: 80 }, (_, i) => `friend-${i}`);
+  const saved = await Promise.allSettled(uids.map(post));
+  assert.equal(saved.filter((s) => s.status === 'rejected').length, 0);
+  const { '2026-12-21': week } = await new FirestoreAdminLedger(db).loadWeeks(crewId, ['2026-12-21']);
+  assert.equal(Object.keys(week.results['2026-12-24'].wordle!).length, 80, 'and nobody overwrites a friend');
 });
 
 /** A crew of two, with the calls of both. */

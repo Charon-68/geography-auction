@@ -7,9 +7,33 @@ import {
 import { regionCodes } from '../src/engine/mapple';
 import { searchCountries } from '../src/engine/countryNames';
 import { labelSpecs, placeLabels, wrapName } from '../src/utils/mapLabels';
+import { loadLearn, storeLearn } from '../src/utils/mappleSave';
 
 const DAY = 86_400_000;
 const NOW = 1_000 * DAY;
+
+test('a shared browser keeps apart what every account and the guests have learned', () => {
+  const kept = new Map<string, string>();
+  const localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+  Object.assign(globalThis, { window: { localStorage } });
+  const learn = (code: string, player?: string | null) => {
+    const record = loadLearn(player);
+    storeLearn({ ...record, place: gradeCard(record.place, code, true, NOW) }, player);
+  };
+  const known = (player?: string | null) => Object.keys(loadLearn(player).place).join();
+
+  learn('FR', 'ben');
+  assert.deepEqual([known('ben'), known(null), known('ann')], ['FR', '', '']);
+  learn('DE', null);
+  assert.deepEqual([known('ben'), known(null), known('ann')], ['FR', 'DE', 'DE'], 'a guest who signs in takes it along');
+  learn('IT', 'ann');
+  assert.deepEqual([known('ben'), known(null), known('ann')], ['FR', '', 'DE,IT']);
+  learn('ES'); // without a connection nobody knows who it is
+  assert.deepEqual([known(), known('ben'), known('ann')], ['DE,IT,ES', 'FR', 'DE,IT,ES'], 'so it goes to the last player');
+
+  kept.set('meridian_mapple_learn_v1', JSON.stringify({ ...loadLearn('ben'), uid: 'ben' })); // as it was stored until 2026-12-25
+  assert.deepEqual([known('ben'), known(null)], ['FR', '']);
+});
 
 test('a known country comes back after ever longer gaps, a missed one starts again', () => {
   let cards: Cards = {};

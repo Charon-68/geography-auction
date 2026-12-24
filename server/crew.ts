@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { Express, Request } from 'express';
 import {
-  crewView, daysToShow, FIRST_GAMES, GAMES, gamesOf, isCrewDayOpen, isGameOf, MAX_CREWS, MAX_MEMBERS, membersHere, nextChoiceWeek, pickerOf, readShares, typedResult, weekOf, weeksToLoad,
+  crewView, daysToShow, FIRST_GAMES, GAMES, gamesOf, isCrewDayOpen, isGameOf, isOwnGame, MAX_CREWS, MAX_MEMBERS, membersHere, nextChoiceWeek, pickerOf, readShares, typedResult, weekOf, weeksToLoad,
   withNight, withoutResult, withResult, withStamp, addDays,
   type Crew, type CrewWeek, type CrewView, type GameId, type Outcome, type Result, type SavedShare, type Share,
 } from '../src/engine/crew';
@@ -10,12 +10,14 @@ import { allWeeks, crewHistory } from '../src/engine/crewHistory';
 import { getUtcDayKey } from '../src/engine/daily';
 import { favoursOf, tasteView, withTaps, type TasteRules } from '../src/engine/taste';
 import type { DurableMatchLedger, VerifiedFirebaseUser } from './firebaseAdmin';
+import { cleanName } from './names';
 
 /** No letters or digits that look alike. */
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 8;
 const MAX_NAME = 30;
 const MAX_TEXT = 10_000;
+const UUID = /^[0-9a-f-]{36}$/;
 
 /** Something the player asked for that cannot be done, in words meant for them. */
 export class Refusal extends Error {
@@ -40,8 +42,10 @@ interface CrewDeps {
   /** The signed-in player, null for a guest, or 'invalid' for a token that does not check out. */
   whoIs: (req: Request) => Promise<VerifiedFirebaseUser | null | 'invalid'>;
   submittedName: (raw: unknown, accountName: string) => string;
+  isTooMany: (req: Request, what: string, max: number, windowMs: number, by?: number) => boolean;
 }
 interface Call {
+  req: Request;
   user: VerifiedFirebaseUser;
   body: Record<string, unknown>;
   now: number;
@@ -54,7 +58,7 @@ const isHere = (crew: Crew, uid: string) => membersHere(crew).some((m) => m.uid 
 const withoutMember = (crew: Crew, uid: string, today: string): Crew => ({ ...crew, members: crew.members.map((m) => (m.uid === uid ? { ...m, left: today } : m)) });
 
 function crewName(raw: unknown): string {
-  const name = typeof raw === 'string' ? raw.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) : '';
+  const name = cleanName(raw, MAX_NAME);
   if (!name) throw new Refusal(400, 'INVALID_NAME', 'Give your crew a name.');
   return name;
 }
@@ -81,7 +85,7 @@ export function crewNight(ledger: DurableMatchLedger, { crewId, crewName, today 
 }
 
 /** Friends' daily games on one board. Every route answers with the player's crews as they are allowed to see them. */
-export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDeps) {
+export function mountCrew(app: Express, { ledger, whoIs, submittedName, isTooMany }: CrewDeps) {
   const crewsOf = (uid: string) => ledger.crewsWhere('memberUids', uid);
 
   const viewsFor = async (uid: string, now: number): Promise<CrewView[]> => {
@@ -101,7 +105,7 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
         const user = await whoIs(req);
         if (!user || user === 'invalid') throw new Refusal(401, 'AUTH_REQUIRED', 'Sign in to open your crew.');
         const now = Date.now();
-        const answer = await act({ user, now, body: req.body && typeof req.body === 'object' ? req.body : {} });
+        const answer = await act({ req, user, now, body: req.body && typeof req.body === 'object' ? req.body : {} });
         res.json({ ok: true, ...answer, crews: await viewsFor(user.uid, now) });
       } catch (err) {
         if (err instanceof Refusal) {
@@ -178,10 +182,19 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
     await ledger.updateCrew(crew.id, () => crew);
   });
 
-  route('post', '/join', async ({ user, body, now }) => {
+  /** Throws for an address that keeps guessing: a crew that is not there costs a read each time. */
+  const find = async <T>(req: Request, read: () => Promise<T | null | undefined>): Promise<T> => {
+    if (isTooMany(req, 'wrong crew', 20, 60_000, 0)) throw new Refusal(429, 'RATE_LIMIT', 'Too many wrong codes. Wait a minute, then try again.');
+    const found = await read();
+    if (found) return found;
+    isTooMany(req, 'wrong crew', 20, 60_000);
+    throw notFound();
+  };
+
+  route('post', '/join', async ({ req, user, body, now }) => {
     const code = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
-    const [invited] = new RegExp(`^[${CODE_LETTERS}]{${CODE_LENGTH}}$`).test(code) ? await ledger.crewsWhere('code', code) : [];
-    if (!invited) throw notFound();
+    if (!new RegExp(`^[${CODE_LETTERS}]{${CODE_LENGTH}}$`).test(code)) throw notFound();
+    const invited = await find(req, async () => (await ledger.crewsWhere('code', code))[0]);
     if (isHere(invited, user.uid)) return;
     await refuseTooMany(user.uid);
     await ledger.updateCrew(invited.id, (crew) => {
@@ -199,6 +212,7 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
     let shares: Share[] = [];
     if (typeof text === 'string') shares = readShares(text.slice(0, MAX_TEXT), now);
     else if (typeof game === 'string' && Object.hasOwn(GAMES, game) && typeof dayKey === 'string' && typeof score === 'string') {
+      if (isOwnGame(game as GameId)) throw new Refusal(422, 'RECORDS_ITSELF', `${GAMES[game as GameId].name} enters your score by itself when you finish it.`);
       const typed = typedResult(game as GameId, score);
       if (typed) shares = [{ game: game as GameId, dayKey, ...typed, grid: '' }];
     }
@@ -288,17 +302,30 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
     return { history: crewHistory(crew, weeks, user.uid, dayOf({ body, now }), now) };
   });
 
-  route('post', '/leave', async ({ user, body, now }) => {
+  /** A crew that somebody left or was removed from, for as long as it still has their results. */
+  const formerCrew = (req: Request, uid: string, crewId: unknown): Promise<Crew> =>
+    find(req, async () => {
+      const crew = typeof crewId === 'string' && UUID.test(crewId) ? await ledger.updateCrew(crewId, () => null) : null;
+      return crew?.members.some((m) => m.uid === uid) ? crew : null;
+    });
+
+  route('post', '/leave', async ({ req, user, body, now }) => {
     const { crewId, eraseMine } = body;
+    const isMember = (await crewsOf(user.uid)).some((crew) => crew.id === crewId);
+    const erase = (crew: Crew): Crew => ({ ...crew, members: crew.members.filter((m) => m.uid !== user.uid), ...(crew.taste && { taste: withTaps(crew.taste, user.uid, null)! }) });
     if (eraseMine === true) {
-      const crew = await update(crewId, user.uid, () => null);
-      // Results first: if this stops halfway, the player is still a member and can try again.
+      const crew = isMember ? await update(crewId, user.uid, () => null) : await formerCrew(req, user.uid, crewId);
+      // Results first: if this stops halfway, the player is still on the list and can try again.
       const weeks: string[] = [];
       for (let week = crew.startedWeek; week <= nextChoiceWeek(now); week = addDays(week, 7)) weeks.push(week);
       await Promise.all(weeks.map((week) => ledger.updateWeek(crew.id, week, (stored) => withoutPlayer(stored, user.uid))));
+      if (!isMember) {
+        await ledger.updateCrew(crew.id, (stored) => stored && erase(stored));
+        return;
+      }
     }
     const left = await update(crewId, user.uid, (crew) => {
-      const rest: Crew = eraseMine === true ? { ...crew, members: crew.members.filter((m) => m.uid !== user.uid), ...(crew.taste && { taste: withTaps(crew.taste, user.uid, null)! }) } : withoutMember(crew, user.uid, getUtcDayKey(new Date(now)));
+      const rest: Crew = eraseMine === true ? erase(crew) : withoutMember(crew, user.uid, getUtcDayKey(new Date(now)));
       return { ...rest, ownerUid: crew.ownerUid === user.uid ? (membersHere(rest)[0]?.uid ?? '') : crew.ownerUid };
     });
     if (membersHere(left).length === 0) await ledger.deleteCrew(left.id);

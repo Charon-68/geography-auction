@@ -130,6 +130,22 @@ test('the keyboard presses the button it is on, and the clock stops behind a dia
   await context.close();
 });
 
+test('the bids of a sold lot scroll with the keyboard', async () => {
+  const { page, context } = await open();
+  await startMatch(page);
+  await page.getByRole('button', { name: 'Pass', exact: true }).waitFor();
+  for (let bid = 10; bid <= 100; bid += 10) {
+    await page.keyboard.press('1');
+    await page.getByText(`$${bid}`, { exact: true }).first().waitFor();
+  }
+  await page.keyboard.press('p');
+  const bids = page.getByRole('region', { name: 'Bids for this lot' });
+  await bids.focus({ timeout: 3000 });
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => document.activeElement!.scrollTop > 0, null, { timeout: 1500 });
+  await context.close();
+});
+
 test('on a phone, Bid and Pass are on the screen from the first second of a turn', async () => {
   const { page, context } = await open({ width: 390, height: 740 });
   await startMatch(page);

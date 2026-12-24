@@ -3,11 +3,13 @@ import { useAuth } from '../../contexts/AuthContext';
 import { gradeCard, mergeLearn, type LearnRecord, type Track } from '../../engine/learn';
 import { syncLearn } from '../../services/mapple';
 import { loadLearn, storeLearn } from '../../utils/mappleSave';
+import { useDailyPlayer } from '../DailyView';
 
 /** What the player knows, kept in this browser and, for a signed-in player, with the account. */
 export function useLearnRecord() {
   const { user } = useAuth();
-  const [record, setRecord] = useState<LearnRecord>(() => loadLearn(user?.uid));
+  const player = useDailyPlayer();
+  const [record, setRecord] = useState<LearnRecord>(() => loadLearn(player));
   const latest = useRef(record);
   /** Set by answers the account does not have yet. */
   const isAhead = useRef(false);
@@ -17,7 +19,7 @@ export function useLearnRecord() {
   const keep = (next: LearnRecord) => {
     latest.current = next;
     setRecord(next);
-    storeLearn(next, user?.uid);
+    storeLearn(next, player);
   };
 
   const sync = async () => {
@@ -30,9 +32,9 @@ export function useLearnRecord() {
   };
 
   useEffect(() => {
-    if (!user) return;
-    latest.current = loadLearn(user.uid);
+    latest.current = loadLearn(player);
     setRecord(latest.current);
+    if (!user) return;
     void sync();
     const send = () => {
       if (isAhead.current) void sync(); // this effect's own user, also when another one has just signed in
@@ -43,7 +45,7 @@ export function useLearnRecord() {
       document.removeEventListener('visibilitychange', onHide);
       send(); // the page is left in the middle of a round
     };
-  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user, player]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
     record,

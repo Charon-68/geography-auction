@@ -50,8 +50,8 @@ function PracticeButtons({ onPlay }: { onPlay: (play: DailyPlay) => void }) {
   );
 }
 
-/** Whose Daily to show. Without a connection to the sign-in service nobody knows, so it stays the last player's. */
-function useDailyPlayer(): DailyPlayer {
+/** Whose saved games to show. Without a connection to the sign-in service nobody knows, so it stays the last player's. */
+export function useDailyPlayer(): DailyPlayer {
   const { user, authReady, firebaseAvailable } = useAuth();
   return user?.uid ?? (authReady && firebaseAvailable ? null : undefined);
 }
