@@ -5,6 +5,7 @@ import {
   addDays, crewView, dayClosesAt, gamesOf, GAMES, isCrewDayOpen, nextChoiceWeek, pickerOf, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable, withNight, withoutResult, withResult,
   type Crew, type CrewWeek, type GameId, type Result,
 } from '../src/engine/crew';
+import { allWeeks, crewHistory } from '../src/engine/crewHistory';
 
 const at = (iso: string) => Date.parse(iso);
 const NOON = at('2026-12-24T10:00Z');
@@ -213,4 +214,43 @@ test('the first game night of a week counts double, later ones only for fun', ()
   assert.deepEqual(seasonTable(crew, ['2026-12-21'], { '2026-12-21': both }, NOON)[0].weeks, [6]);
   const full = Array.from({ length: 50 }).reduce<CrewWeek>((week) => withNight(week, night({ a: 1, b: 2 })) ?? week, empty);
   assert.equal(full.nights.length, 20, 'a week cannot be filled up without end');
+});
+
+/** A whole week in which everybody has the same value in every game, every day. */
+const wholeWeek = (monday: string, scores: Record<string, number>, days = 7): CrewWeek => ({
+  results: Object.fromEntries(Array.from({ length: days }, (_, i) => [addDays(monday, i), day(scores)])), nights: [],
+});
+
+test('records count finished seasons and weeks, and titles go to last week', () => {
+  // The wildcard stays Krillion, so that `day` fits every week.
+  const mondays = Array.from({ length: 5 }, (_, i) => addDays('2026-12-21', 7 * i));
+  const crew = crewOf(['a', 'b', 'c'], { wild: Object.fromEntries(mondays.map((week) => [week, 'krillion'])) });
+  const now = at('2027-01-18T12:00Z'); // the moment the fourth week closes
+  assert.deepEqual(allWeeks(crew, now), mondays);
+  const weeks: Record<string, CrewWeek> = Object.fromEntries(mondays.slice(0, 4).map((week, i) => [week, wholeWeek(week, i === 3 ? { a: 1, b: 9 } : { a: 9, b: 1 })]));
+  weeks[mondays[1]].nights = [{ at: NOON, name: 'Auction', scores: { a: 1, c: 1 } }, { at: NOON, name: 'Auction', scores: { b: 1, c: 2 } }];
+  const history = crewHistory(crew, weeks, 'a', '2027-01-18', now);
+  assert.deepEqual(history.records.map((r) => [r.uid, r.seasons, r.weeks, r.nights]), [['a', 1, 3, 1], ['b', 0, 1, 0], ['c', 0, 0, 2]]);
+  assert.deepEqual(history.seasons.map((s) => [s.number, s.weeks[0], s.rows.map((r) => [r.uid, r.points])]), [[1, '2026-12-21', [['a', 108], ['b', 75], ['c', 3]]]]);
+  assert.deepEqual(history.titles, { monday: mondays[3], crown: ['b'], points: 30, everyPort: ['b', 'a'], climber: ['b'], climb: 15 });
+
+  const before = crewHistory(crew, weeks, 'a', '2027-01-18', now - 1);
+  assert.deepEqual([before.seasons, before.titles!.monday, before.titles!.climber], [[], mondays[2], []], 'nothing is won before the week has closed');
+  assert.equal(crewHistory(crew, {}, 'a', '2026-12-24', NOON).titles, undefined);
+});
+
+test('a friend\u2019s page has their streak, averages and the score between you, without breaking a seal', () => {
+  const crew = crewOf(['a', 'b']);
+  const results: CrewWeek['results'] = { '2026-12-21': day({ a: 5, b: 3 }), '2026-12-22': day({ a: 5, b: 5 }), '2026-12-23': { wordle: { a: result(1), b: result(null) } } };
+  results['2026-12-24'] = { wordle: { b: result(6, { text: '1/6' }) }, maptap: { a: result(700), b: result(900, { text: '900' }) } };
+  const friend = (viewer: string, uid: string) => crewHistory(crew, { '2026-12-21': { results, nights: [] } }, viewer, '2026-12-24', NOON).friends.find((f) => f.uid === uid)!;
+  const b = friend('a', 'b');
+  assert.deepEqual([b.recent.length, b.recent.slice(-5).map((d) => d.played), b.streak], [14, [0, 3, 3, 1, 2], 4]);
+  assert.deepEqual(b.versus, { won: 4, lost: 1, tied: 3 }, 'a sealed game is left out');
+  assert.deepEqual(b.games[0], { game: 'wordle', played: 3, failed: 1, average: '3', best: 'secret-5' });
+  assert.deepEqual(b.games[1], { game: 'maptap', played: 3, failed: 0, average: '303', best: '900' });
+  assert.equal(friend('b', 'b').games[0].best, '1/6');
+  assert.equal(friend('b', 'b').versus, undefined);
+  assert.equal(friend('b', 'a').streak, 4);
+  assert.ok(!JSON.stringify(b).includes('1/6'), 'sealed');
 });

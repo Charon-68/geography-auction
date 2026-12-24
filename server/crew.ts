@@ -5,6 +5,7 @@ import {
   withNight, withoutResult, withResult, addDays,
   type Crew, type CrewWeek, type CrewView, type GameId, type Outcome, type Result, type SavedShare, type Share,
 } from '../src/engine/crew';
+import { allWeeks, crewHistory } from '../src/engine/crewHistory';
 import { getUtcDayKey } from '../src/engine/daily';
 import type { DurableMatchLedger, VerifiedFirebaseUser } from './firebaseAdmin';
 
@@ -232,6 +233,14 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
     });
   });
 
+  route('post', '/history', async ({ user, body, now }) => {
+    const crew = (await crewsOf(user.uid)).find((c) => c.id === body.crewId);
+    if (!crew) throw notFound();
+    // shortcut: reads every week since the crew began, about 50 a year; store a summary per season when crews are years old
+    const weeks = await ledger.loadWeeks(crew.id, allWeeks(crew, now));
+    return { history: crewHistory(crew, weeks, user.uid, dayOf({ body, now }), now) };
+  });
+
   route('post', '/leave', async ({ user, body, now }) => {
     const { crewId, eraseMine } = body;
     if (eraseMine === true) {
@@ -260,8 +269,9 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
         record: async (game, scores) => {
           try {
             const now = Date.now();
-            const members = membersHere((await ledger.updateCrew(crew.id, () => null)) ?? crew);
-            const theirs = Object.fromEntries(members.flatMap((m) => (Object.hasOwn(scores, m.uid) ? [[m.uid, scores[m.uid]]] : [])));
+            const current = await ledger.updateCrew(crew.id, () => null);
+            if (!current) return; // everybody has left, and the crew is gone
+            const theirs = Object.fromEntries(membersHere(current).flatMap((m) => (Object.hasOwn(scores, m.uid) ? [[m.uid, scores[m.uid]]] : [])));
             // A night belongs to the evening it began on, also when it ends after midnight.
             const week = [weekOf(dayOf({ body: { today }, now })), crew.startedWeek].sort()[1];
             await ledger.updateWeek(crew.id, week, (stored) => withNight(stored, { at: now, name: game, scores: theirs }));

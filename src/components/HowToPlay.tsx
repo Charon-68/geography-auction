@@ -66,7 +66,7 @@ const GUIDES = {
       { title: 'Earn points', text: 'One for playing, one for every friend you beat, half for a tie. A failed puzzle still earns the point for playing.' },
       { title: 'Meet for a game night', text: 'Open a room from the board and play an auction, Hot Potato or a Mapple race together. The first match of the week counts double.' },
     ],
-    tip: 'Your best five days of the week count, so two days off cost nothing. Your first result stands, but you can undo a wrong paste for ten minutes.',
+    tip: 'Tap a name in the table to see how that friend plays. Your best five days of the week count, so two days off cost nothing. Your first result stands, but you can undo a wrong paste for ten minutes.',
   },
 } satisfies Record<string, Guide>;
 

@@ -105,6 +105,16 @@ test('a crew from the first invitation to leaving it', async () => {
   await check(ada, 'week');
   await ada.getByRole('tab', { name: 'Season' }).click();
   await check(ada, 'season');
+  await ada.getByRole('tab', { name: 'Records' }).click();
+  await ada.getByText('The first titles are given out when this week closes.').waitFor();
+  await check(ada, 'records');
+  await ada.getByRole('button', { name: 'Ben' }).click();
+  const friend = ada.getByRole('dialog', { name: 'Ben' });
+  await friend.getByRole('img', { name: 'Played on 1 of the last 14 days' }).waitFor();
+  await friend.getByText('You beat Ben 0 times, Ben beat you once.').waitFor();
+  await friend.getByRole('row', { name: 'Wordle 1 4 4/6' }).waitFor();
+  await check(ada, 'friend');
+  await ada.keyboard.press('Escape');
   await ben.getByRole('tab', { name: 'Yesterday' }).click();
   await check(ben, 'yesterday');
 

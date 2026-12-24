@@ -1,8 +1,9 @@
 import type { User } from 'firebase/auth';
 import type { CrewView, SavedShare } from '../engine/crew';
+import type { CrewHistory } from '../engine/crewHistory';
 import { localDay } from '../utils/crewSave';
 
-export type CrewAnswer = { crews: CrewView[]; results?: SavedShare[] } | { code: string; message: string };
+export type CrewAnswer = { crews: CrewView[]; results?: SavedShare[]; history?: CrewHistory } | { code: string; message: string };
 
 /** Every call answers with the player's crews. Without `body` it only reads. `displayName` is the one from the profile, once that is known. */
 export async function callCrew(user: User, displayName: string | undefined, path = '', body?: object): Promise<CrewAnswer> {

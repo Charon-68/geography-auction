@@ -24,7 +24,7 @@ export function Field({ label, ...input }: { label: string; 'data-autofocus'?: b
   );
 }
 
-function CrewDialog({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+export function CrewDialog({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   return (
     <Modal open={open} onClose={onClose} label={title} className="max-w-md p-6">
       <div className="flex items-start justify-between gap-4">
