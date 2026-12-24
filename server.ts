@@ -51,6 +51,7 @@ import {
 import { createFirebaseServerRuntime, LEADERBOARD_SIZE, ReplayDetectedError } from './server/firebaseAdmin';
 import { crewNight, mountCrew, Refusal, type CrewNight } from './server/crew';
 import { mountMapple } from './server/mapple';
+import { cleanName } from './server/names';
 import { mountNotes } from './server/notes';
 import { withPreview } from './server/preview';
 import { SITE, SITEMAP, withAddress } from './server/address';
@@ -318,12 +319,6 @@ function mintMatchReceiptOnce(room: RoomRecord): SignedMatchReceipt | null {
 }
 
 const rooms = new Map<string, RoomRecord>();
-
-function sanitizeName(raw: unknown, fallback: string): string {
-  if (typeof raw !== 'string') return fallback;
-  const cleaned = raw.replace(/\s+/g, ' ').trim().slice(0, 22);
-  return cleaned || fallback;
-}
 
 function normalizeRoomCode(raw: unknown): string {
   if (typeof raw !== 'string') return '';
@@ -1353,7 +1348,7 @@ function joinRoomRecord(
   const seatIndex = room.members.reduce((max, m) => Math.max(max, m.seatIndex), -1) + 1;
   const member: InternalMember = {
     id: memberId,
-    name: sanitizeName(playerName, room.members.length ? `Player ${room.members.length + 1}` : 'Host'),
+    name: cleanName(playerName, 22) || (room.members.length ? `Player ${room.members.length + 1}` : 'Host'),
     color: pickAvailableColor(room.members),
     sessionToken,
     firebaseUid,
@@ -1790,9 +1785,7 @@ function authenticateHttpMember(
 
 /** The name a player asked to be listed under, or their account's. */
 function submittedName(raw: unknown, accountName: string): string {
-  const cleaned =
-    typeof raw === 'string' ? raw.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
-  return cleaned || accountName || 'Player';
+  return cleanName(raw, 40) || cleanName(accountName, 40) || 'Player';
 }
 
 async function startServer(): Promise<void> {

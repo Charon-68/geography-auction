@@ -560,6 +560,24 @@ test('an empty table stops, and carries on when somebody returns', async () => {
   assert.deepEqual([gameState!.phase, gameState!.lotNumber, gameState!.bidHistory.length], ['BIDDING', 1, 0]);
 });
 
+test('everybody in a room or a crew has a name that can be read', async () => {
+  const { data: host } = await call('/api/rooms/create', { playerName: '\u200B\u200B\u202E' });
+  const nameOf = async (playerName: string) => {
+    const { data } = await call('/api/rooms/join', { roomCode: host.roomCode, playerName });
+    const { members } = data.snapshot as RoomSnapshot;
+    return members[members.length - 1].name;
+  };
+  assert.equal((host.snapshot as RoomSnapshot).members[0].name, 'Host');
+  assert.equal(await nameOf('\u3164 \u2800\u200D'), 'Player 2', 'blank letters and lonely joiners');
+  assert.equal(await nameOf('Ann\u202E \u2066\n Lee\u00AD\uFEFF'), 'Ann Lee');
+  assert.equal(await nameOf('مریم\u200Cها 👩🏽\u200D🚀 ❤️'), 'مریم\u200Cها 👩🏽\u200D🚀 ❤️', 'joiners that a language or an emoji needs stay');
+
+  const asIda = crewCaller(await signInTestUser('ida'), '\u2063\u2063');
+  assert.equal((await asIda('', { name: '\u200B\u3164' })).data.code, 'INVALID_NAME');
+  const crew = (await asIda('', { name: 'Clear\u202E Names' })).data.crews[0] as CrewView;
+  assert.deepEqual([crew.name, crew.members[0].name], ['Clear Names', 'ida'], 'the name of the account instead');
+});
+
 test('a match starts only when two players are really there', async () => {
   const { data: host } = await call('/api/rooms/create', { playerName: 'Host' });
   const { roomCode } = host;

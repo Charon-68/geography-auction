@@ -10,6 +10,7 @@ import { allWeeks, crewHistory } from '../src/engine/crewHistory';
 import { getUtcDayKey } from '../src/engine/daily';
 import { favoursOf, tasteView, withTaps, type TasteRules } from '../src/engine/taste';
 import type { DurableMatchLedger, VerifiedFirebaseUser } from './firebaseAdmin';
+import { cleanName } from './names';
 
 /** No letters or digits that look alike. */
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -57,7 +58,7 @@ const isHere = (crew: Crew, uid: string) => membersHere(crew).some((m) => m.uid 
 const withoutMember = (crew: Crew, uid: string, today: string): Crew => ({ ...crew, members: crew.members.map((m) => (m.uid === uid ? { ...m, left: today } : m)) });
 
 function crewName(raw: unknown): string {
-  const name = typeof raw === 'string' ? raw.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) : '';
+  const name = cleanName(raw, MAX_NAME);
   if (!name) throw new Refusal(400, 'INVALID_NAME', 'Give your crew a name.');
   return name;
 }
