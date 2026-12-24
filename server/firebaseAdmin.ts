@@ -93,11 +93,17 @@ export interface DurableMatchLedger {
   updateWeek(crewId: string, monday: string, change: (week: CrewWeek) => CrewWeek | null): Promise<CrewWeek>;
 }
 
+/** The longest list anybody can ask for. Shorter ones are cut from it. */
+export const LEADERBOARD_SIZE = 50;
 const MAX_VERIFIED_MATCHES_MEM = 1000;
 const MAX_LEADERBOARD_ENTRIES_MEM = 500;
 const MAX_USED_KEYS_MEM = 5000;
-const LEADERBOARD_CACHE_TTL_MS = 60_000;
-/** Mapple has 35 boards. Only this server writes them, and a new score clears its board from the cache. */
+/**
+ * Only this server writes the leaderboards, and a new score clears its board from the cache. So these can be long, and have
+ * to be: the free database gives 50,000 reads a day.
+ */
+const LEADERBOARD_CACHE_TTL_MS = 10 * 60_000;
+/** Mapple has 35 boards. */
 const QUIZ_CACHE_TTL_MS = 60 * 60_000;
 const CREW_CACHE_TTL_MS = 60_000;
 const CREW_CACHE_SIZE = 500;
@@ -482,11 +488,8 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
   }
 
   async getLeaderboard(mode: 'all' | GameMode, maxItems: number): Promise<ServerLeaderboardEntry[]> {
-    const cacheKey = `${mode}:${maxItems}`;
-    const cached = this.lbCache.get(cacheKey);
-    if (cached && Date.now() < cached.expiresAt) {
-      return cached.items;
-    }
+    const cached = this.lbCache.get(mode);
+    if (cached && Date.now() < cached.expiresAt) return cached.items.slice(0, maxItems);
 
     let q = this.db
       .collection('leaderboard')
@@ -498,7 +501,7 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
     const snap = await q
       .orderBy('normalizedPct', 'desc')
       .orderBy('createdAtMs', 'asc')
-      .limit(maxItems)
+      .limit(LEADERBOARD_SIZE)
       .get();
 
     const items: ServerLeaderboardEntry[] = snap.docs.map((docSnap) => {
@@ -519,8 +522,8 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
       };
     });
 
-    this.lbCache.set(cacheKey, { expiresAt: Date.now() + LEADERBOARD_CACHE_TTL_MS, items });
-    return items;
+    this.lbCache.set(mode, { expiresAt: Date.now() + LEADERBOARD_CACHE_TTL_MS, items });
+    return items.slice(0, maxItems);
   }
 
   async getMyVerifiedMatches(ownerUid: string, maxItems: number): Promise<ServerVerifiedMatch[]> {

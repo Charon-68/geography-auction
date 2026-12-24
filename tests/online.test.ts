@@ -19,8 +19,11 @@ import type { LearnRecord } from '../src/engine/learn';
 import { nextPair } from '../src/engine/taste';
 import type { Notes } from '../src/types/notes';
 import type { RoomSettings, RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
+import { RoomStore } from '../server/roomStore';
 
 const PORT = 3987;
+/** Looks into the database the way the server does, past the rules. */
+const db = getFirestore(initializeApp({ projectId: PROJECT_ID }, 'looking inside'));
 const BASE = `http://127.0.0.1:${PORT}`;
 const RECEIPT_SECRET = crypto.randomBytes(32).toString('hex');
 // Throwaway key: the emulators need a well-formed service account but never check it.
@@ -604,7 +607,7 @@ test('a room whose host is gone gets another one, also after a restart', async (
   const waiting: string = lobby.roomCode;
   await stopServer();
   // As if both hosts had lost their connection a minute before the restart.
-  const saved = getFirestore(initializeApp({ projectId: PROJECT_ID }, 'saved rooms')).collection('savedRooms');
+  const saved = db.collection('savedRooms');
   for (const code of [match.roomCode, waiting]) {
     const doc = saved.doc(code);
     const room = JSON.parse(gunzipSync((await doc.get()).get('state') as Buffer).toString());
@@ -626,6 +629,53 @@ test('a room whose host is gone gets another one, also after a restart', async (
   await new Promise((r) => setTimeout(r, 100));
   const ben = (await call('/api/rooms/join', { roomCode: waiting, playerName: 'Ben' })).data as Seat;
   assert.ok(await hostIs(ben, waiting), 'and whoever comes to a lobby without its host can start it');
+});
+
+test('the leaderboard is read once, however long a list is asked for', async () => {
+  const names = async (limit: number) => (await call(`/api/leaderboard?mode=countries&limit=${limit}`)).data.items.map((r: { displayName: string }) => r.displayName);
+  const rows = db.collection('leaderboard');
+  const add = (displayName: string, normalizedPct: number) =>
+    rows.doc(`test-${displayName}`).set({ visibility: 'public', serverVerified: true, mode: 'countries', displayName, normalizedPct, createdAtMs: 1 });
+  try {
+    await Promise.all([add('First', 99), add('Second', 98), add('Third', 97)]);
+    assert.deepEqual(await names(2), ['First', 'Second']);
+    await add('Later', 100);
+    assert.deepEqual(await names(3), ['First', 'Second', 'Third'], 'another length is not another read');
+  } finally {
+    await Promise.all(['First', 'Second', 'Third', 'Later'].map((name) => rows.doc(`test-${name}`).delete()));
+  }
+});
+
+test('a room is saved every few seconds at most, and what is newer comes along later', async () => {
+  const { roomCode, host, send } = await startRoom();
+  const doc = db.collection('savedRooms').doc(roomCode);
+  const saves: string[] = [];
+  const stop = doc.onSnapshot((snap) => void saves.push(snap.exists ? JSON.parse(gunzipSync(snap.get('state') as Buffer).toString()).status : 'none'));
+  try {
+    for (let i = 0; i < 10; i++) {
+      await send(host, { type: 'room:backToLobby' });
+      await send(host, { type: 'room:start' });
+    }
+    await new Promise((r) => setTimeout(r, 500));
+    assert.ok(saves.length <= 3, `${saves.length} saves in a second`);
+    await new Promise((r) => setTimeout(r, 5000));
+    await send(host, { type: 'room:backToLobby' });
+    for (let i = 0; i < 20 && saves.at(-1) !== 'LOBBY'; i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(saves.at(-1), 'LOBBY');
+  } finally {
+    stop();
+  }
+});
+
+test('saving rooms has a budget, but the last save always goes through', async () => {
+  const store = new RoomStore(db, 2);
+  const code = `T${crypto.randomUUID()}`;
+  const kept = async () => JSON.parse(gunzipSync((await db.collection('savedRooms').doc(code).get()).get('state') as Buffer).toString()).lot;
+  for (const lot of [1, 2, 3, 4]) assert.equal(await store.save(code, { lot }, false), true, 'the room goes on either way');
+  assert.equal(await kept(), 2);
+  await store.save(code, { lot: 5 }, true);
+  assert.equal(await kept(), 5);
+  await store.forget(code);
 });
 
 test('during an update the new server takes a running room over from the old one', async () => {

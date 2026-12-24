@@ -49,7 +49,7 @@ import {
   type SoundCuePayload,
   type SyncedSoundEvent,
 } from './src/types/multiplayer';
-import { createFirebaseServerRuntime, ReplayDetectedError } from './server/firebaseAdmin';
+import { createFirebaseServerRuntime, LEADERBOARD_SIZE, ReplayDetectedError } from './server/firebaseAdmin';
 import { crewNight, mountCrew, Refusal, type CrewNight } from './server/crew';
 import { mountMapple } from './server/mapple';
 import { mountNotes } from './server/notes';
@@ -123,6 +123,7 @@ interface RoomRecord {
   lastActivityAt: number;
   /** What `keepRoom` saved last, and the saves still on their way. */
   savedStep: string;
+  savedAt: number;
   saving: Promise<void>;
 }
 
@@ -138,6 +139,7 @@ const RACE_COUNTDOWN_MS = 3_500;
 const RACE_LATE_MS = 2_000; // answers given in the last second are still on their way
 const TURN_DURATION_MS = 10_000;
 const LIMIT_BID_DELAY_MS = 700; // slow enough to follow as an auction
+const SAVE_GAP_MS = 5_000;
 const ABSENT_TURN_MS = 3_000; // nobody waits out a full clock for a player who has gone
 const STAMP_COOLDOWN_MS = 1500;
 const RECEIPT_TTL_MS = 15 * 60_000;
@@ -666,12 +668,14 @@ function broadcastRoom(room: RoomRecord, soundCue?: SoundCuePayload): void {
   for (const client of room.sseClients) {
     sendSse(client.res, messageFor(client.memberId));
   }
-  // Once a lot, not once a bid: the free database takes 20,000 writes a day.
+  // Once a lot, not once a bid, and never in a hurry: the free database takes 20,000 writes a day.
+  // What comes too soon is saved with the next message, or when the server stops.
   const phase = room.gameState?.phase ?? '';
   const isMidLot = ['REVEALING', 'BIDDING', 'SOLD_BANNER', 'UNSOLD_BANNER'].includes(phase);
   const step = [room.status, room.members.length, room.gameState?.lotNumber, isMidLot || phase, room.race?.startsAt, room.race?.over].join();
-  if (step !== room.savedStep) {
+  if (step !== room.savedStep && Date.now() - room.savedAt >= SAVE_GAP_MS) {
     room.savedStep = step;
+    room.savedAt = Date.now();
     keepRoom(room);
   }
 }
@@ -755,6 +759,7 @@ function reviveRoom(saved: ReturnType<typeof packRoom>): void {
     hostTransferTimer: null,
     sseClients: new Set(),
     lastActivityAt: Date.now(),
+    savedAt: 0,
     saving: Promise.resolve(),
   };
   rooms.set(room.code, room);
@@ -1381,6 +1386,7 @@ function createRoomRecord(
     sseClients: new Set(),
     lastActivityAt: Date.now(),
     savedStep: '',
+    savedAt: 0,
     saving: Promise.resolve(),
   };
 
@@ -2227,7 +2233,7 @@ async function startServer(): Promise<void> {
     res.setHeader('Cache-Control', 'public, max-age=15');
     const mode = req.query.mode === 'cities' || req.query.mode === 'countries' ? req.query.mode : 'all';
     const rawLimit = Number(req.query.limit ?? 20);
-    const maxItems = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, Math.round(rawLimit))) : 20;
+    const maxItems = Number.isFinite(rawLimit) ? Math.max(1, Math.min(LEADERBOARD_SIZE, Math.round(rawLimit))) : 20;
     try {
       const items = await firebaseRuntime.ledger.getLeaderboard(mode, maxItems);
       res.json({ ok: true, persistence: firebaseRuntime.ledger.mode, items });
