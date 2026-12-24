@@ -1,13 +1,11 @@
 // The built app in a real browser, as a guest. Needs Chrome; set CHROME_PATH if it is somewhere unusual.
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import { problems, violations } from './a11y';
 
 const BASE = 'http://127.0.0.1:3988';
-const AXE = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 
 let server: ChildProcess;
 let browser: Browser;
@@ -65,18 +63,6 @@ async function startMatch(page: Page, { computer = false } = {}): Promise<void> 
 
 const ourTurn = (page: Page) => page.getByRole('heading', { name: 'Your turn' });
 
-async function violations(page: Page): Promise<string[]> {
-  await page.waitForTimeout(600); // fades change contrast while they run
-  await page.evaluate(AXE);
-  return page.evaluate(async () => {
-    // @ts-expect-error axe is injected above
-    const { violations } = await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] });
-    return violations.flatMap((v: { id: string; nodes: { html: string; any: { message: string }[] }[] }) =>
-      v.nodes.map((n) => `${v.id}: ${n.html.slice(0, 160)} ${n.any[0]?.message ?? ''}`)
-    );
-  });
-}
-
 test('one person plays a whole match against the computer, through a refresh', async () => {
   const { page, context, errors } = await open();
   await startMatch(page, { computer: true });
@@ -131,11 +117,8 @@ test('the keyboard presses the button it is on, and the clock stops behind a dia
 for (const theme of ['light', 'dark'] as const) {
   test(`every screen is readable and fits a phone (${theme})`, async () => {
     const { page, context, errors } = await open({ theme, width: 390 });
-    const problems: string[] = [];
-    const check = async (screen: string) => {
-      problems.push(...(await violations(page)).map((v) => `${screen}: ${v}`));
-      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) problems.push(`${screen} scrolls sideways`);
-    };
+    const found: string[] = [];
+    const check = async (screen: string) => found.push(...(await problems(page, screen)));
     await check('start');
     await page.getByRole('button', { name: 'Open leaderboard' }).click();
     await check('ledger');
@@ -175,11 +158,15 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Back to Mapple' }).click();
     await page.getByRole('heading', { name: 'Mapple' }).waitFor();
     await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByRole('button', { name: /^Crew/ }).click();
+    await page.getByRole('heading', { name: 'Crew' }).waitFor();
+    await check('Crew as a guest');
+    await page.getByRole('button', { name: 'Back' }).click();
     await page.getByRole('tab', { name: 'Pass & Play' }).click();
     await startMatch(page);
     await page.getByRole('button', { name: 'Pass', exact: true }).waitFor();
     await check('auction desk');
-    assert.deepEqual(problems, []);
+    assert.deepEqual(found, []);
     assert.deepEqual(errors, []);
     await context.close();
   });

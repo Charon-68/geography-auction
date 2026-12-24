@@ -56,6 +56,17 @@ const GUIDES = {
     ],
     tip: 'Correct names count as soon as you type them. Short names such as UK, UAE and DRC work, and accents do not matter. Press Enter if you are unsure of the spelling.',
   },
+  crew: {
+    title: 'Crew',
+    goal: 'Play the same three daily games as your friends, for a four-week season.',
+    steps: [
+      { title: 'Play today\u2019s three', text: 'A word game, a map game and a wildcard that changes every Monday. Each opens on its own site.' },
+      { title: 'Paste your result', text: 'Tap the game\u2019s Share or Copy button, come back and press Paste. The board reads the game and the score. You can also type it.' },
+      { title: 'Break the seals', text: 'You see your friends\u2019 scores for a game once you have posted yours, or when the day has closed.' },
+      { title: 'Earn points', text: 'One for playing, one for every friend you beat, half for a tie. A failed puzzle still earns the point for playing.' },
+    ],
+    tip: 'Your best five days of the week count, so two days off cost nothing. Your first result stands, but you can undo a wrong paste for ten minutes.',
+  },
 } satisfies Record<string, Guide>;
 
 export type GuideId = keyof typeof GUIDES;

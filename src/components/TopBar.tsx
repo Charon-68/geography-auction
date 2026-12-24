@@ -20,7 +20,7 @@ interface TopBarProps {
   lotProgressText?: string;
   hideHeaderStart?: boolean;
   /** The page before this one, for pages that lead back without a question. */
-  backTo?: 'Meridian' | 'Mapple';
+  backTo?: 'Meridian' | 'Mapple' | 'Crew';
   restartLabel?: string;
   startLabel?: string;
   onStartFromHeader?: () => void;

@@ -1,0 +1,96 @@
+import { useState } from 'react';
+import type { CrewView, WeekRow } from '../../engine/crew';
+import { AtlasSegmented } from '../AtlasControls';
+import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
+import { listOf } from './useCrew';
+
+const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const CELL = 'py-2.5 text-center font-mono-tabular text-sm';
+
+/** The points of one day: solid when it counts, hollow when five better days push it out. */
+function DayCell({ points, counts }: { points: number; counts: boolean }) {
+  return (
+    <td className={CELL}>
+      {points > 0 ? (
+        <span
+          className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border-[1.5px] border-[#2E5A3E] sm:h-7 sm:w-7 dark:border-[#52A875] ${
+            counts ? 'bg-[#2E5A3E] text-[#FAF4E6] dark:bg-[#3E7C58]' : 'text-[#434B3E] dark:text-[#B8B09E]'
+          }`}
+        >
+          <span className="text-xs max-sm:sr-only">{points}</span>
+          {!counts && <span className="sr-only"> not counted</span>}
+        </span>
+      ) : (
+        <span className={MUTED} aria-label="none">
+          ·
+        </span>
+      )}
+    </td>
+  );
+}
+
+const winners = (rows: WeekRow[]) => rows.filter((r) => r.place === 1 && r.points > 0);
+
+export function CrewTable({ crew, me }: { crew: CrewView; me: string }) {
+  const [span, setSpan] = useState<'week' | 'season'>('week');
+  const { week, lastWeek, season } = crew;
+  const rows = span === 'week' ? week.rows : season.rows;
+  const best = lastWeek ? winners(lastWeek.rows) : [];
+  return (
+    <section className="atlas-plate max-w-3xl rounded-xl px-4 py-5 sm:px-6 sm:py-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className={`${HEADING} text-2xl`}>{span === 'week' ? `Week of ${formatDay(week.monday)}` : `Season ${season.number}`}</h2>
+        <AtlasSegmented
+          value={span}
+          onChange={setSpan}
+          options={[
+            { value: 'week', label: 'This week' },
+            { value: 'season', label: 'Season' },
+          ]}
+        />
+      </div>
+      <table className="mt-4 w-full">
+        <thead className={`text-xs ${MUTED}`}>
+          <tr>
+            <th scope="col" className="w-6 text-left font-medium"><span className="sr-only">Place</span></th>
+            <th scope="col" className="text-left font-medium">Friend</th>
+            {span === 'week'
+              ? DAY_LETTERS.map((letter, i) => (
+                  <th key={i} scope="col" className="w-5 font-medium sm:w-10">
+                    <span aria-hidden="true">{letter}</span>
+                    <span className="sr-only">{DAY_NAMES[i]}</span>
+                  </th>
+                ))
+              : season.weeks.map((monday, i) => (
+                  <th key={monday} scope="col" title={`Week of ${formatDay(monday)}`} className="w-10 font-medium sm:w-14">W{i + 1}</th>
+                ))}
+            <th scope="col" className="w-14 text-right font-medium">Points</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.uid} className={`atlas-rule-t ${row.uid === me ? 'bg-[#FFF5D6] dark:bg-[#2E2514]' : ''}`}>
+              <td className={`py-2.5 pl-1 font-mono-tabular text-sm ${MUTED}`}>{row.points > 0 && row.place}</td>
+              <th scope="row" className="max-w-0 truncate py-2.5 text-left font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
+                {row.uid === me ? 'You' : row.name}
+              </th>
+              {'days' in row
+                ? row.days.map((points, i) => <DayCell key={i} points={points} counts={row.counts[i]} />)
+                : row.weeks.map((points, i) => <td key={i} className={`${CELL} ${points ? '' : MUTED}`}>{points || '·'}</td>)}
+              <td className="py-2.5 pr-1 text-right font-mono-tabular text-base font-bold text-[#1F2922] dark:text-[#EAE3D2]">{row.points}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className={`mt-4 text-sm ${BODY}`}>
+        {span === 'week' ? 'Your best five days count. A day joins the table when it closes, or once everybody has played.' : `Four weeks, until ${formatDay(new Date(Date.parse(season.weeks[3]) + 6 * 86_400_000).toISOString())}. The next season starts by itself.`}
+      </p>
+      {best.length > 0 && (
+        <p className={`mt-1.5 text-sm ${BODY}`}>
+          Last week&rsquo;s winner: <strong className="text-[#1F2922] dark:text-[#EAE3D2]">{listOf(best.map((r) => (r.uid === me ? 'you' : r.name)))}</strong>, {best[0].points} points.
+        </p>
+      )}
+    </section>
+  );
+}

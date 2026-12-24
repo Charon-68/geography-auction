@@ -33,9 +33,11 @@ interface MappleDeps {
   /** The signed-in player, null for a guest, or 'invalid' for a token that does not check out. */
   whoIs: (req: Request) => Promise<VerifiedFirebaseUser | null | 'invalid'>;
   submittedName: (raw: unknown, accountName: string) => string;
+  /** Told about every daily result that counts, after it is saved. */
+  onDaily: (uid: string, dayKey: string, rightAnswers: number) => Promise<void>;
 }
 
-export function mountMapple(app: Express, { secret, ledger, whoIs, submittedName }: MappleDeps): void {
+export function mountMapple(app: Express, { secret, ledger, whoIs, submittedName, onDaily }: MappleDeps): void {
   const mac = (body: string) => crypto.createHmac('sha256', secret).update(`mapple.${body}`).digest();
   const seal = (payload: Ticket | Result): string => {
     const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
@@ -107,7 +109,9 @@ export function mountMapple(app: Express, { secret, ledger, whoIs, submittedName
     const { board, score, total, timeMs } = result;
     try {
       const displayName = submittedName(body.displayName, user.displayName);
-      res.json({ ok: true, entry: await ledger.saveQuizScore(board, user.uid, { displayName, score, total, timeMs }) });
+      const entry = await ledger.saveQuizScore(board, user.uid, { displayName, score, total, timeMs });
+      if (board.startsWith('daily_')) await onDaily(user.uid, board.slice('daily_'.length), entry.score);
+      res.json({ ok: true, entry });
     } catch (err) {
       console.error('Mapple persistence failed:', err instanceof Error ? err.message : 'unknown error');
       res.status(503).json({ ok: false, code: 'PERSISTENCE_UNAVAILABLE', message: 'Could not save your score right now.' });

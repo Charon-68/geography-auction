@@ -99,3 +99,14 @@ test('leaderboard and daily entries are closed to clients', async () => {
   await denied(getDocs(query(collection(anon, 'dailyEntries'), where('visibility', '==', 'public'))));
   await denied(getDocs(query(collection(anon, 'leaderboard'), where('visibility', '==', 'public'))));
 });
+
+test('crews and their results are closed to clients, members included', async () => {
+  const { uid, db } = await newUser('crew');
+  const crew = doc(db, 'crews', 'c1');
+  const week = doc(db, 'crews', 'c1', 'weeks', '2026-12-21');
+  for (const ref of [crew, week]) {
+    await denied(setDoc(ref, { memberUids: [uid], ownerUid: uid, results: {} }));
+    await denied(getDoc(ref));
+  }
+  await denied(getDocs(query(collection(db, 'crews'), where('memberUids', 'array-contains', uid))));
+});

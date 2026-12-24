@@ -3,6 +3,7 @@ import { TopBar } from './components/TopBar';
 import { SetupView } from './components/SetupView';
 import { DailyView, type DailyPlay } from './components/DailyView';
 import type { MapplePhase } from './components/mapple/MappleView';
+import type { GameId } from './engine/crew';
 import type { QuizRegion } from './engine/mapple';
 import { OnlineEntryCard, OnlineLobbyView } from './components/OnlineLobby';
 import { loadFlags } from './components/CountryFlag';
@@ -23,6 +24,7 @@ import { isTextField, openDialog, runShortcut } from './utils/shortcuts';
 import { audio, type SoundSettings } from './utils/sound';
 import { saveMatchRecord } from './utils/history';
 import { clearLocalMatch, isUnfinished, loadLocalMatch, storeLocalMatch } from './utils/localMatch';
+import { crewProgress } from './utils/crewSave';
 import { loadSettings, storeSettings } from './utils/settings';
 import { useMultiplayerRoom } from './hooks/useMultiplayerRoom';
 import { leaveSite, stayOnSite, usePages } from './hooks/usePages';
@@ -46,6 +48,9 @@ const MappleView = lazy(() => loadMapple().then((m) => ({ default: m.MappleView 
 const RaceView = lazy(() => loadMapple().then((m) => ({ default: m.RaceView })));
 const LearnView = lazy(() => loadMapple().then((m) => ({ default: m.LearnView })));
 
+const loadCrew = () => import('./components/crew/CrewView');
+const CrewView = lazy(() => loadCrew().then((m) => ({ default: m.CrewView })));
+
 function readRoomCodeFromUrl(): string {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -59,6 +64,8 @@ function readRoomCodeFromUrl(): string {
 /** The screens that can be opened from their address. */
 const DAILY_PAGES: Record<string, DailyPlay> = { '/daily': 'daily', '/practice/cities': 'cities', '/practice/countries': 'countries' };
 const LEARN_PAGE = '/mapple/learn';
+const CREW_PAGE = '/crew';
+const readJoinCode = () => (new URLSearchParams(window.location.search).get('join') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 const isMapplePage = (path: string) => path === '/mapple' || path.startsWith('/mapple/');
 
 /** Plays what a move sounds like, and keeps the step so it can be undone. */
@@ -99,6 +106,7 @@ export default function App() {
       loadFlags();
       void loadResults().catch(() => {}); // tried again when the results open
       void loadMapple().catch(() => {});
+      void loadCrew().catch(() => {});
     };
     if (document.readyState === 'complete') load();
     else window.addEventListener('load', load, { once: true });
@@ -113,6 +121,11 @@ export default function App() {
     const play = DAILY_PAGES[window.location.pathname];
     return play && !initialUrlRoom ? { play, round: 1 } : null;
   });
+  /** Stays open underneath when Mapple, the Daily or a room is opened from it, so that they lead back to it. */
+  const [crew, setCrew] = useState(() => window.location.pathname === CREW_PAGE && !initialUrlRoom);
+  /** The crew in the address the player came with, until they join or put it away. */
+  const [joinCode, setJoinCode] = useState(() => (crew ? readJoinCode() : ''));
+  const forgetJoinCode = useCallback(() => setJoinCode(''), []);
   /** Null while Mapple is closed. */
   const [mapple, setMapple] = useState<MapplePhase | 'learn' | null>(() =>
     !isMapplePage(window.location.pathname) || initialUrlRoom ? null : window.location.pathname === LEARN_PAGE ? 'learn' : 'home'
@@ -432,15 +445,16 @@ export default function App() {
   };
 
   const showMapple = !inOnlineRoom && mapple !== null;
+  const showCrew = !inOnlineRoom && crew && !showMapple && !showDaily;
 
   const leaveRoom = () => {
     mp.leaveRoom();
     setLinkRoom('');
   };
 
-  const isStart = !inOnlineRoom && !showMapple && !showDaily && state.phase === 'SETUP';
+  const isStart = !inOnlineRoom && !showMapple && !showDaily && !showCrew && state.phase === 'SETUP';
   /** Leaving now would lose something: a room, a running quiz, an auction or its results. The Daily saves itself. */
-  const asksFirst = inOnlineRoom || (showMapple ? mapple === 'playing' : !showDaily && !isStart);
+  const asksFirst = inOnlineRoom || (showMapple ? mapple === 'playing' : !showDaily && !showCrew && !isStart);
 
   const resetToSetup = () => {
     clearLocalMatch();
@@ -456,7 +470,10 @@ export default function App() {
     else if (showMapple && mapple === 'learn') setMapple('home');
     else if (showMapple) setMappleHome((n) => n + 1);
     else if (showDaily) setDaily(null);
-    else resetToSetup();
+    else if (showCrew) {
+      setCrew(false);
+      setJoinCode('');
+    } else resetToSetup();
   };
 
   const handleRequestRestart = () => {
@@ -492,12 +509,19 @@ export default function App() {
     setMapple('home');
   };
 
+  /** Our own dailies open here. The other games are links. */
+  const playForCrew = (game: GameId) => {
+    if (game === 'mapple') openMapple();
+    else handlePlayDaily('daily');
+  };
+
   const trail = [linkRoom ? `/?room=${linkRoom}` : '/'];
+  if (crew) trail.push(joinCode ? `${CREW_PAGE}?join=${joinCode}` : CREW_PAGE);
   if (mapple !== null) trail.push('/mapple');
   else if (daily) trail.push(daily.play === 'daily' ? '/daily' : `/practice/${daily.play}`);
   if (mp.snapshot) trail.push(`/?room=${mp.snapshot.roomCode}`);
   else if (showMapple && mapple !== 'home') trail.push(mapple === 'learn' ? LEARN_PAGE : '/mapple/play');
-  else if (!showMapple && !showDaily && !isStart) trail.push(state.phase === 'RESULTS' ? '/results' : '/play');
+  else if (!showMapple && !showDaily && !showCrew && !isStart) trail.push(state.phase === 'RESULTS' ? '/results' : '/play');
 
   usePages(
     trail,
@@ -508,7 +532,8 @@ export default function App() {
     },
     (path) => {
       if (path === LEARN_PAGE && (isStart || (showMapple && mapple === 'home'))) setMapple('learn');
-      else if (!isStart) return false;
+      else if (!isStart && !showCrew) return false;
+      else if (path === CREW_PAGE && isStart) setCrew(true);
       else if (path === '/mapple') openMapple();
       else if (DAILY_PAGES[path]) handlePlayDaily(DAILY_PAGES[path]);
       else return false;
@@ -520,7 +545,7 @@ export default function App() {
     stayOnSite();
   };
 
-  const section = mp.snapshot ? 'room' : trail[1] ?? '/';
+  const section = mp.snapshot ? 'room' : trail[crew ? 2 : 1] ?? (crew ? CREW_PAGE : '/');
   const isFirstSection = useRef(true);
   useEffect(() => {
     if (!isFirstSection.current) audio.playPage();
@@ -649,15 +674,15 @@ export default function App() {
 
       <div className="relative z-10 flex min-h-screen flex-col">
         <TopBar
-          phase={inOnlineLobby || mp.snapshot?.race || showDaily || showMapple ? 'REVEALING' : displayState.phase}
+          phase={inOnlineLobby || mp.snapshot?.race || showDaily || showMapple || showCrew ? 'REVEALING' : displayState.phase}
           mode={activeMode}
           theme={theme}
           soundEnabled={sound.soundEnabled}
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           onToggleSound={() => setSound((s) => ({ ...s, soundEnabled: !s.soundEnabled }))}
           onOpenSound={() => setSoundOpen(true)}
-          backTo={showMapple && mapple !== 'home' ? 'Mapple' : showMapple || showDaily ? 'Meridian' : undefined}
-          onOpenRules={showMapple || mp.snapshot?.settings.quiz ? undefined : () => setRulesOpen(true)}
+          backTo={showMapple && mapple !== 'home' ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : 'Meridian') : showCrew ? 'Meridian' : undefined}
+          onOpenRules={showMapple || showCrew || mp.snapshot?.settings.quiz ? undefined : () => setRulesOpen(true)}
           onOpenCloud={() => setCloudOpen(true)}
           onOpenShortcuts={() => setShortcutsOpen(true)}
           accountInitial={
@@ -666,7 +691,7 @@ export default function App() {
               : null
           }
           onRequestRestart={handleRequestRestart}
-          lotProgressText={showMapple ? 'Mapple' : showDaily ? (daily.play === 'daily' ? 'Daily' : 'Practice') : lotProgressText}
+          lotProgressText={showCrew ? 'Crew' : showMapple ? 'Mapple' : showDaily ? (daily.play === 'daily' ? 'Daily' : 'Practice') : lotProgressText}
           hideHeaderStart={!inOnlineRoom && playFormat !== 'local'}
           restartLabel={inOnlineRoom ? 'Leave Room' : 'New Game'}
           startLabel={hotPotato ? 'Start Game' : undefined}
@@ -720,6 +745,7 @@ export default function App() {
             <Suspense fallback={<LoadingNote>Loading the map…</LoadingNote>}>
               <MappleView
                 onPhase={setMapple}
+                startsDaily={crew}
                 region={mappleRegion}
                 onRegionChange={setMappleRegion}
                 onLearn={() => setMapple('learn')}
@@ -747,6 +773,10 @@ export default function App() {
               onExit={() => setDaily(null)}
               onOpenCloud={() => setCloudOpen(true)}
             />
+          ) : showCrew ? (
+            <Suspense fallback={<LoadingNote>Opening your crew…</LoadingNote>}>
+              <CrewView joinCode={joinCode} onJoinDone={forgetJoinCode} onPlayOwn={playForCrew} onOpenCloud={() => setCloudOpen(true)} />
+            </Suspense>
           ) : (
             <>
               {displayState.phase === 'SETUP' && (
@@ -779,6 +809,8 @@ export default function App() {
                   onStart={handleStartGame}
                   onPlayDaily={handlePlayDaily}
                   onOpenMapple={openMapple}
+                  onOpenCrew={() => setCrew(true)}
+                  crewNote={crewProgress(user?.uid) ?? 'Three daily games, one table with your friends.'}
                 />
               )}
 

@@ -1,0 +1,257 @@
+import crypto from 'node:crypto';
+import type { Express, Request } from 'express';
+import {
+  crewView, FIRST_GAMES, GAMES, gamesOf, isCrewDayOpen, isGameOf, MAX_CREWS, MAX_MEMBERS, membersHere, nextChoiceWeek, readShares, typedResult, weekOf, weeksToLoad,
+  withoutResult, withResult, addDays,
+  type Crew, type CrewWeek, type CrewView, type GameId, type Outcome, type Result, type SavedShare, type Share,
+} from '../src/engine/crew';
+import { getUtcDayKey } from '../src/engine/daily';
+import type { DurableMatchLedger, VerifiedFirebaseUser } from './firebaseAdmin';
+
+/** No letters or digits that look alike. */
+const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const CODE_LENGTH = 8;
+const MAX_NAME = 30;
+const MAX_TEXT = 10_000;
+
+/** Something the player asked for that cannot be done, in words meant for them. */
+class Refusal extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) {
+    super(message);
+  }
+}
+const notFound = () => new Refusal(404, 'CREW_NOT_FOUND', 'That crew was not found. Ask a friend for a new link.');
+
+interface CrewDeps {
+  ledger: DurableMatchLedger;
+  /** The signed-in player, null for a guest, or 'invalid' for a token that does not check out. */
+  whoIs: (req: Request) => Promise<VerifiedFirebaseUser | null | 'invalid'>;
+  submittedName: (raw: unknown, accountName: string) => string;
+}
+interface Call {
+  user: VerifiedFirebaseUser;
+  body: Record<string, unknown>;
+  now: number;
+}
+
+/** The date on the player's own calendar, which can be a day away from UTC. */
+const dayOf = ({ body, now }: Pick<Call, 'body' | 'now'>) => (isCrewDayOpen(body.today, now) ? body.today : getUtcDayKey(new Date(now)));
+const newCode = () => Array.from({ length: CODE_LENGTH }, () => CODE_LETTERS[crypto.randomInt(CODE_LETTERS.length)]).join('');
+const isHere = (crew: Crew, uid: string) => membersHere(crew).some((m) => m.uid === uid);
+const withoutMember = (crew: Crew, uid: string, today: string): Crew => ({ ...crew, members: crew.members.map((m) => (m.uid === uid ? { ...m, left: today } : m)) });
+
+function crewName(raw: unknown): string {
+  const name = typeof raw === 'string' ? raw.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) : '';
+  if (!name) throw new Refusal(400, 'INVALID_NAME', 'Give your crew a name.');
+  return name;
+}
+
+/** Friends' daily games on one board. Every route answers with the player's crews as they are allowed to see them. */
+export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDeps) {
+  const crewsOf = (uid: string) => ledger.crewsWhere('memberUids', uid);
+
+  const viewsFor = async (uid: string, now: number): Promise<CrewView[]> => {
+    const crews = await crewsOf(uid);
+    const joined = (crew: Crew) => crew.members.find((m) => m.uid === uid)!.joined;
+    return Promise.all(
+      [...crews]
+        .sort((a, b) => joined(a).localeCompare(joined(b)) || a.name.localeCompare(b.name))
+        .map(async (crew) => crewView(crew, await ledger.loadWeeks(crew.id, weeksToLoad(crew, now)), uid, now))
+    );
+  };
+
+  const route = (method: 'get' | 'post', path: string, act: (call: Call) => Promise<object | void>) =>
+    app[method](`/api/crew${path}`, async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        const user = await whoIs(req);
+        if (!user || user === 'invalid') throw new Refusal(401, 'AUTH_REQUIRED', 'Sign in to open your crew.');
+        const now = Date.now();
+        const answer = await act({ user, now, body: req.body && typeof req.body === 'object' ? req.body : {} });
+        res.json({ ok: true, ...answer, crews: await viewsFor(user.uid, now) });
+      } catch (err) {
+        if (err instanceof Refusal) {
+          res.status(err.status).json({ ok: false, code: err.code, message: err.message });
+          return;
+        }
+        console.error('Crew request failed:', err instanceof Error ? err.message : 'unknown error');
+        res.status(503).json({ ok: false, code: 'PERSISTENCE_UNAVAILABLE', message: 'Could not reach your crew right now. Try again in a moment.' });
+      }
+    });
+
+  /** Changes one crew of the player's. `change` may refuse. */
+  const update = async (crewId: unknown, uid: string, change: (crew: Crew) => Crew | null): Promise<Crew> => {
+    const mine = (await crewsOf(uid)).find((crew) => crew.id === crewId);
+    if (!mine) throw notFound();
+    const updated = await ledger.updateCrew(mine.id, (crew) => {
+      if (!crew || !isHere(crew, uid)) throw notFound();
+      return change(crew);
+    });
+    return updated!;
+  };
+
+  const refuseTooMany = async (uid: string) => {
+    if ((await crewsOf(uid)).length >= MAX_CREWS) throw new Refusal(409, 'TOO_MANY_CREWS', `You can be in ${MAX_CREWS} crews at a time.`);
+  };
+
+  /** Saves results into every crew of the player's that plays those games. */
+  const save = async (uid: string, shares: Share[], how: Result['how'], now: number): Promise<SavedShare[]> => {
+    const outcomes: Outcome[] = shares.map((share) => (isCrewDayOpen(share.dayKey, now) ? 'other' : 'closed'));
+    await Promise.all(
+      (await crewsOf(uid)).flatMap((crew) => {
+        const wanted = shares
+          .map((share, i) => ({ share, i, week: outcomes[i] === 'closed' ? '' : weekOf(share.dayKey) }))
+          .filter(({ share, week }) => week >= crew.startedWeek && gamesOf(crew, week).includes(share.game));
+        return [...new Set(wanted.map(({ week }) => week))].map(async (monday) => {
+          let added: number[] = [];
+          await ledger.updateWeek(crew.id, monday, (stored) => {
+            added = []; // a transaction may run more than once
+            let next = stored;
+            for (const { share, i, week } of wanted) {
+              const changed = week === monday && withResult(next, uid, share, how, now);
+              if (!changed) continue;
+              next = changed;
+              added.push(i);
+            }
+            return added.length > 0 ? next : null;
+          });
+          for (const { i, week } of wanted) {
+            if (week === monday && outcomes[i] !== 'saved') outcomes[i] = added.includes(i) ? 'saved' : 'already';
+          }
+        });
+      })
+    );
+    return shares.map(({ game, dayKey, text }, i) => ({ game, dayKey, text, outcome: outcomes[i] }));
+  };
+
+  route('get', '', async () => {});
+
+  route('post', '', async ({ user, body, now }) => {
+    const name = crewName(body.name);
+    await refuseTooMany(user.uid);
+    const today = dayOf({ body, now });
+    const startedWeek = weekOf(today);
+    const crew: Crew = {
+      id: crypto.randomUUID(),
+      code: newCode(),
+      name,
+      ownerUid: user.uid,
+      members: [{ uid: user.uid, name: submittedName(body.displayName, user.displayName), joined: today }],
+      lineup: { [startedWeek]: { word: FIRST_GAMES.word, map: FIRST_GAMES.map } },
+      wild: {},
+      startedWeek,
+    };
+    await ledger.updateCrew(crew.id, () => crew);
+  });
+
+  route('post', '/join', async ({ user, body, now }) => {
+    const code = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
+    const [invited] = new RegExp(`^[${CODE_LETTERS}]{${CODE_LENGTH}}$`).test(code) ? await ledger.crewsWhere('code', code) : [];
+    if (!invited) throw notFound();
+    if (isHere(invited, user.uid)) return;
+    await refuseTooMany(user.uid);
+    await ledger.updateCrew(invited.id, (crew) => {
+      if (!crew || crew.code !== code || membersHere(crew).length === 0) throw notFound();
+      if (isHere(crew, user.uid)) return null;
+      if (membersHere(crew).length >= MAX_MEMBERS) throw new Refusal(409, 'CREW_FULL', `This crew is full. ${MAX_MEMBERS} is the most it can hold.`);
+      const me = { uid: user.uid, name: submittedName(body.displayName, user.displayName), joined: dayOf({ body, now }) };
+      const wasHere = crew.members.some((m) => m.uid === user.uid);
+      return { ...crew, members: wasHere ? crew.members.map((m) => (m.uid === user.uid ? me : m)) : [...crew.members, me] };
+    });
+  });
+
+  route('post', '/result', async ({ user, body, now }) => {
+    const { game, dayKey, score, text } = body;
+    let shares: Share[] = [];
+    if (typeof text === 'string') shares = readShares(text.slice(0, MAX_TEXT), now);
+    else if (typeof game === 'string' && Object.hasOwn(GAMES, game) && typeof dayKey === 'string' && typeof score === 'string') {
+      const typed = typedResult(game as GameId, score);
+      if (typed) shares = [{ game: game as GameId, dayKey, ...typed, grid: '' }];
+    }
+    if (shares.length === 0) throw new Refusal(422, 'UNREADABLE', 'I can\u2019t read this one yet.');
+    const crews = await crewsOf(user.uid);
+    if (crews.length === 0) throw new Refusal(409, 'NO_CREW', 'Start or join a crew first.');
+    // The name a friend sees follows the one in the player's account. A page that does not know it yet sends none.
+    const name = submittedName(body.displayName, user.displayName);
+    for (const crew of crews) {
+      if (typeof body.displayName === 'string' && crew.members.some((m) => m.uid === user.uid && m.name !== name)) {
+        await update(crew.id, user.uid, (c) => ({ ...c, members: c.members.map((m) => (m.uid === user.uid ? { ...m, name } : m)) }));
+      }
+    }
+    return { results: await save(user.uid, shares, typeof text === 'string' ? 'paste' : 'typed', now) };
+  });
+
+  route('post', '/undo', async ({ user, body, now }) => {
+    const { game, dayKey } = body;
+    let isUndone = false;
+    if (typeof game === 'string' && Object.hasOwn(GAMES, game) && isCrewDayOpen(dayKey, now)) {
+      for (const crew of await crewsOf(user.uid)) {
+        await ledger.updateWeek(crew.id, weekOf(dayKey), (week) => {
+          const without = withoutResult(week, user.uid, game as GameId, dayKey, now);
+          isUndone ||= without !== null;
+          return without;
+        });
+      }
+    }
+    if (!isUndone) throw new Refusal(409, 'TOO_LATE', 'This result can no longer be taken back.');
+  });
+
+  route('post', '/settings', async ({ user, body, now }) => {
+    const { crewId, name, word, map, remove, newLink } = body;
+    await update(crewId, user.uid, (crew) => {
+      if (crew.ownerUid !== user.uid) throw new Refusal(403, 'NOT_ALLOWED', 'Only the owner can change that.');
+      let next = crew;
+      if (name !== undefined) next = { ...next, name: crewName(name) };
+      if (word !== undefined || map !== undefined) {
+        const week = nextChoiceWeek(now);
+        const [oldWord, oldMap] = gamesOf(crew, week);
+        const lineup = { word: word ?? oldWord, map: map ?? oldMap };
+        if (!isGameOf('word', lineup.word) || !isGameOf('map', lineup.map)) throw new Refusal(400, 'INVALID_GAME', 'That game cannot go there.');
+        next = { ...next, lineup: { ...next.lineup, [week]: { word: lineup.word, map: lineup.map } } };
+      }
+      if (remove !== undefined) {
+        if (typeof remove !== 'string' || remove === user.uid || !isHere(crew, remove)) throw new Refusal(400, 'INVALID_MEMBER', 'That friend is not in the crew.');
+        next = withoutMember(next, remove, getUtcDayKey(new Date(now)));
+      }
+      // Whoever was removed still has the old link.
+      return newLink === true || remove !== undefined ? { ...next, code: newCode() } : next;
+    });
+  });
+
+  route('post', '/leave', async ({ user, body, now }) => {
+    const { crewId, eraseMine } = body;
+    if (eraseMine === true) {
+      const crew = await update(crewId, user.uid, () => null);
+      // Results first: if this stops halfway, the player is still a member and can try again.
+      const weeks: string[] = [];
+      for (let week = crew.startedWeek; week <= nextChoiceWeek(now); week = addDays(week, 7)) weeks.push(week);
+      await Promise.all(weeks.map((week) => ledger.updateWeek(crew.id, week, (stored) => withoutPlayer(stored, user.uid))));
+    }
+    const left = await update(crewId, user.uid, (crew) => {
+      const rest: Crew = eraseMine === true ? { ...crew, members: crew.members.filter((m) => m.uid !== user.uid) } : withoutMember(crew, user.uid, getUtcDayKey(new Date(now)));
+      return { ...rest, ownerUid: crew.ownerUid === user.uid ? (membersHere(rest)[0]?.uid ?? '') : crew.ownerUid };
+    });
+    if (membersHere(left).length === 0) await ledger.deleteCrew(left.id);
+  });
+
+  return {
+    /** Enters a daily of our own that this server has just scored. A failure here must not touch the daily itself. */
+    async recordOwn(uid: string, share: Omit<Share, 'grid'>): Promise<void> {
+      try {
+        await save(uid, [{ ...share, grid: '' }], 'auto', Date.now());
+      } catch (err) {
+        console.error('Crew could not record a daily:', err instanceof Error ? err.message : 'unknown error');
+      }
+    },
+  };
+}
+
+/** A week without any trace of one player, or null if there is none. */
+function withoutPlayer(week: CrewWeek, uid: string): CrewWeek | null {
+  const drop = <T>(byUid: Record<string, T>) => Object.fromEntries(Object.entries(byUid).filter(([key]) => key !== uid));
+  const results = Object.fromEntries(
+    Object.entries(week.results).map(([day, games]) => [day, Object.fromEntries(Object.entries(games).map(([game, all]) => [game, drop(all)]))])
+  );
+  const nights = week.nights.map((night) => ({ ...night, scores: drop(night.scores) }));
+  return JSON.stringify({ results, nights }) === JSON.stringify({ results: week.results, nights: week.nights }) ? null : { results, nights };
+}
