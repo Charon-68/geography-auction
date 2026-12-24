@@ -100,6 +100,9 @@ const NEWER_GAME: Game = { name: 'A new game', slot: 'wild', about: 'Reload this
 export const gameInfo = (game: GameId): Game => (GAMES as Partial<Record<GameId, Game>>)[game] ?? NEWER_GAME;
 /** Our own games, which record themselves. Daily Auctionle was once called Meridian, and its results are stored under that name. */
 export const isOwnGame = (game: GameId) => game === 'mapple' || game === 'meridian';
+/** What a player can still post for a day. Our own games record themselves. */
+export const openGames = (day: DayView, uid: string): GameId[] =>
+  day.isClosed ? [] : day.games.filter((g) => !g.played.includes(uid) && !isOwnGame(g.game)).map((g) => g.game);
 export const isGameOf = (slot: Slot, raw: unknown): raw is GameId => GAME_IDS.some((id) => id === raw && GAMES[id].slot === slot);
 export const FIRST_GAMES = { word: 'wordle', map: 'maptap', wild: 'krillion' } as const satisfies Record<Slot, GameId>;
 

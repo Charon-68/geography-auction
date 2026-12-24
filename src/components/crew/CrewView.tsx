@@ -3,7 +3,7 @@ import { useReducedMotion } from 'framer-motion';
 import type { User } from 'firebase/auth';
 import { ArrowRight, Bell, Check, ClipboardPaste, Settings, UserPlus } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { addDays, gameInfo, MAX_CREWS, readShares, type CrewView as Board, type DayView, type GameId } from '../../engine/crew';
+import { addDays, gameInfo, MAX_CREWS, openGames, readShares, type CrewView as Board, type DayView, type GameId } from '../../engine/crew';
 import type { CrewHistory } from '../../engine/crewHistory';
 import type { RoomSettings } from '../../types/multiplayer';
 import type { PieceName } from '../../tabletop/pieces';
@@ -268,7 +268,7 @@ function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, nig
   const yesterday = crew.days.find((d) => d.dayKey === addDays(dayKey, -1));
   const friends = friendsOf(crew);
   const isAlone = friends.length === 1;
-  const toPost = (day?: DayView) => (day && !day.isClosed ? day.games.filter((g) => !g.played.includes(me)).map((g) => g.game) : []);
+  const toPost = (day?: DayView) => (day ? openGames(day, me) : []);
   /** The day a score without a date belongs to. */
   const openDay = [today, yesterday].find((day) => toPost(day).length > 0);
 

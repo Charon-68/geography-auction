@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  addDays, crewView, dayClosesAt, GAME_IDS, gameInfo, gamesOf, GAMES, isCrewDayOpen, isOwnGame, nextChoiceWeek, pickerOf, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable, withNight, withoutResult, withResult, withStamp,
+  addDays, crewView, dayClosesAt, GAME_IDS, gameInfo, gamesOf, GAMES, isCrewDayOpen, isOwnGame, nextChoiceWeek, openGames, pickerOf, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable, withNight, withoutResult, withResult, withStamp,
   type Crew, type CrewWeek, type GameId, type Result,
 } from '../src/engine/crew';
 import { allWeeks, crewHistory } from '../src/engine/crewHistory';
@@ -230,6 +230,15 @@ test('a wrong paste can be undone for ten minutes, a recorded game never', () =>
   assert.equal(undo({}, NOON + 1), NOON + 600_000);
   assert.equal(undo({}, NOON + 600_001), undefined);
   assert.equal(undo({ how: 'auto' }, NOON + 1), undefined);
+});
+
+test('what is left to post: open days only, and never a game that records itself', () => {
+  const crew = crewOf(['a', 'b'], { wild: { '2026-12-21': 'meridian' } });
+  const weeks = { '2026-12-21': { results: { '2026-12-24': { wordle: { a: result(3) } } }, nights: [] } };
+  const day = (now: number) => crewView(crew, weeks, 'a', now).days.find((d) => d.dayKey === '2026-12-24')!;
+  assert.deepEqual(day(NOON).games.map((g) => g.game), ['wordle', 'maptap', 'meridian']);
+  assert.deepEqual([openGames(day(NOON), 'a'), openGames(day(NOON), 'b')], [['maptap'], ['wordle', 'maptap']]);
+  assert.deepEqual(openGames(day(at('2026-12-25T12:00Z')), 'a'), []);
 });
 
 test('the first result stands, and undo removes only your own, in time', () => {

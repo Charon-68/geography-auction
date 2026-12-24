@@ -1282,6 +1282,10 @@ test("a crew holds twelve, and our own dailies record themselves", async () => {
   const [, quiz, auction] = dayIn((await asHugo('')).data.crews[0], today).games;
   assert.deepEqual([quiz.results[0].text, quiz.results[0].how, quiz.undoUntil], ['2/10', 'auto', undefined]);
   assert.deepEqual([auction.results[0].value, auction.results[0].how], [score, 'auto']);
+  const asFirst = crewCaller(friends[0], 'F0');
+  for (const game of ['mapple', 'meridian']) {
+    assert.equal((await asFirst('/result', { game, dayKey: today, score: '10' })).data.code, 'RECORDS_ITSELF', `nobody types in ${game}`);
+  }
   assert.equal((await asHugo('/undo', { game: 'mapple', dayKey: today })).data.code, 'TOO_LATE');
 });
 

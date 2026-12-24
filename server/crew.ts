@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { Express, Request } from 'express';
 import {
-  crewView, daysToShow, FIRST_GAMES, GAMES, gamesOf, isCrewDayOpen, isGameOf, MAX_CREWS, MAX_MEMBERS, membersHere, nextChoiceWeek, pickerOf, readShares, typedResult, weekOf, weeksToLoad,
+  crewView, daysToShow, FIRST_GAMES, GAMES, gamesOf, isCrewDayOpen, isGameOf, isOwnGame, MAX_CREWS, MAX_MEMBERS, membersHere, nextChoiceWeek, pickerOf, readShares, typedResult, weekOf, weeksToLoad,
   withNight, withoutResult, withResult, withStamp, addDays,
   type Crew, type CrewWeek, type CrewView, type GameId, type Outcome, type Result, type SavedShare, type Share,
 } from '../src/engine/crew';
@@ -211,6 +211,7 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName, isTooMan
     let shares: Share[] = [];
     if (typeof text === 'string') shares = readShares(text.slice(0, MAX_TEXT), now);
     else if (typeof game === 'string' && Object.hasOwn(GAMES, game) && typeof dayKey === 'string' && typeof score === 'string') {
+      if (isOwnGame(game as GameId)) throw new Refusal(422, 'RECORDS_ITSELF', `${GAMES[game as GameId].name} enters your score by itself when you finish it.`);
       const typed = typedResult(game as GameId, score);
       if (typed) shares = [{ game: game as GameId, dayKey, ...typed, grid: '' }];
     }
