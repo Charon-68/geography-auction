@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createNewGameState } from '../src/engine/auction';
+import { computeGameAnalytics, createNewGameState } from '../src/engine/auction';
 import { botMove, seatBots } from '../src/engine/bots';
 import { canUndo, grantFreePicks, nextLot, passTurn, placeBid, undoTurn, withUndo } from '../src/engine/turns';
 import type { AuctionGameState } from '../src/types/game';
-import { parseLocalMatch } from '../src/utils/localMatch';
+import { ownStanding, parseLocalMatch } from '../src/utils/localMatch';
 import { parseSettings } from '../src/utils/settings';
 
 function table(balances: number[], options: { picks?: number; hotPotato?: boolean; bots?: boolean[] } = {}): AuctionGameState {
@@ -154,4 +154,18 @@ test('stored settings fall back one by one', () => {
   assert.deepEqual([musicFrom({ music: 0.5 }), musicFrom({ music: 0 }), musicFrom({ musicVolume: 0.5 })], [0.1, 0, 0.5], 'only the old default moves');
   assert.deepEqual(parseSettings(JSON.stringify({ names: ['Ana', 'Bo'], bots: [true, true] })).bots, [false, false], 'somebody has to play');
   for (const junk of ['{', 'null', '[]', '7']) assert.deepEqual(parseSettings(junk), defaults);
+});
+
+test('an account gets the score of its own seat, also when a friend on the same device wins', () => {
+  const own = (bots: boolean[]) => {
+    const { deck, players } = table([100, 100, 100], { bots });
+    const [worst, middle, best] = [...deck].sort((a, b) => a.total - b.total);
+    const seats = players.map((p, i) => ({ ...p, cities: [{ city: [worst, best, middle][i], price: 10, lotNumber: i + 1, isFreeAutoAward: false, bidCount: 1 }] }));
+    const { standings } = computeGameAnalytics(seats, 1, 100);
+    assert.equal(standings[0].player.id, 'player-2');
+    return ownStanding(seats, standings).player.id;
+  };
+  assert.equal(own([false, false, false]), 'player-1');
+  assert.equal(own([true, false, false]), 'player-2', 'a computer in the first seat is nobody');
+  assert.equal(own([false, true, true]), 'player-1');
 });

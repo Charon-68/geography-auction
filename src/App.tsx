@@ -26,7 +26,7 @@ import { grantFreePicks, nextLot, passTurn, placeBid, undoTurn, withUndo } from 
 import { isTextField, openDialog, runShortcut } from './utils/shortcuts';
 import { audio, type SoundSettings } from './utils/sound';
 import { saveMatchRecord } from './utils/history';
-import { clearLocalMatch, isUnfinished, loadLocalMatch, storeLocalMatch } from './utils/localMatch';
+import { clearLocalMatch, isUnfinished, loadLocalMatch, ownStanding, storeLocalMatch } from './utils/localMatch';
 import { crewToday, localDay } from './utils/crewSave';
 import { countPlay } from './utils/notes';
 import { loadSettings, storeSettings } from './utils/settings';
@@ -457,8 +457,7 @@ export default function App() {
       mvpScore: analytics.mvpCity?.city.total ?? 0,
     });
 
-    // A computer player's score must not count for this account.
-    const mine = analytics.standings.find((s) => !s.player.bot) ?? champ;
+    const mine = ownStanding(state.players, analytics.standings);
     if (user) {
       void saveLocalMatchToCloud(user, {
         matchId: `loc_${Date.now()}_${user.uid.slice(0, 8)}`,

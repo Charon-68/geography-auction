@@ -1,4 +1,4 @@
-import type { AuctionGameState } from '../types/game';
+import type { AuctionGameState, Player, PlayerStanding } from '../types/game';
 
 /** The Pass & Play match in progress, kept in this browser so a refresh or a closed tab does not end it. */
 interface MatchSave {
@@ -10,6 +10,12 @@ const STORAGE_KEY = 'meridian_pass_and_play_v1';
 const MAX_AGE_MS = 7 * 86_400_000;
 
 export const isUnfinished = ({ phase }: AuctionGameState): boolean => phase !== 'SETUP' && phase !== 'RESULTS';
+
+/** The result that counts for the signed-in account: the first seat with a person in it. The others are friends. */
+export function ownStanding(players: Player[], standings: PlayerStanding[]): PlayerStanding {
+  const own = players.find((p) => !p.bot);
+  return standings.find((s) => s.player.id === own?.id) ?? standings[0];
+}
 
 export function parseLocalMatch(raw: string | null, now = Date.now()): AuctionGameState | null {
   try {
