@@ -3,29 +3,43 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Meridian</title>
+    <title>Huhdle</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta
       name="description"
       content="An illustrated world atlas and retro geographical board game. Bid on real cities and sovereign countries, collect territory across the map, and reveal hidden scores."
     />
+    <link rel="canonical" href="https://huhdle.onrender.com/" />
+    <meta name="google-site-verification" content="b19rFHkgrZR-KhGNrxrTw3H3L-awP7AH6ud2Sx4Se8s" />
     <meta name="theme-color" content="#F2E9D5" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Meridian" />
-    <meta property="og:title" content="Meridian: the geography auction game" />
+    <meta property="og:site_name" content="Huhdle" />
+    <meta property="og:title" content="Huhdle: geography games to play with friends" />
     <meta
       property="og:description"
       content="Outbid your friends for real cities and countries, then unseal their hidden scores. Free, in the browser, on one screen or online."
     />
-    <meta property="og:url" content="https://meridian-auction.onrender.com/" />
-    <meta property="og:image" content="https://meridian-auction.onrender.com/og.jpg" />
+    <meta property="og:url" content="https://huhdle.onrender.com/" />
+    <meta property="og:image" content="https://huhdle.onrender.com/og.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="An antique globe and brass compass beside the name Meridian" />
+    <meta property="og:image:alt" content="An antique globe and brass compass beside the name Huhdle" />
     <meta name="twitter:card" content="summary_large_image" />
     <script>
+      // The old address sends along, once, what this browser saved there (server/address.ts).
+      try {
+        const [, sent] = /^#moved=(.+)/.exec(location.hash) || [];
+        if (sent) {
+          history.replaceState(null, '', location.pathname + location.search);
+          if (document.referrer === 'https://meridian-auction.onrender.com/' && !localStorage.getItem('meridian_moved')) {
+            localStorage.setItem('meridian_moved', 'yes');
+            for (const [key, value] of Object.entries(JSON.parse(decodeURIComponent(sent))))
+              if (key.startsWith('meridian_') && localStorage.getItem(key) === null) localStorage.setItem(key, value);
+          }
+        }
+      } catch (e) {}
       try {
         if (localStorage.getItem('meridian_theme') === 'dark') {
           document.documentElement.classList.add('dark');
@@ -36,7 +50,7 @@
   </head>
   <body class="bg-[#F2E9D5] text-[#1F2922] dark:bg-[#0E141B] dark:text-[#EAE3D2] antialiased selection:bg-[#C6922C]/30 selection:text-[#1F2922] dark:selection:text-[#FAF4E6]">
     <div id="root"></div>
-    <noscript>Meridian is a game that runs in your browser, so it needs JavaScript.</noscript>
+    <noscript>Huhdle is a game that runs in your browser, so it needs JavaScript.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

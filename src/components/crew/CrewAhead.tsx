@@ -10,7 +10,7 @@ import { nameOf, nightLine, NoteLine, STRONG, Token } from './CrewParts';
 import type { Note } from './useCrew';
 
 const NIGHT_GAMES: { name: string; piece: PieceName; tile: string; settings: Partial<RoomSettings> }[] = [
-  { name: 'Auction', piece: 'gavel', tile: 'bg-[#EFCFC4] dark:bg-[#33292F]', settings: { hotPotato: false } },
+  { name: 'Auctionle', piece: 'gavel', tile: 'bg-[#EFCFC4] dark:bg-[#33292F]', settings: { hotPotato: false } },
   { name: 'Hot Potato', piece: 'potato', tile: 'bg-[#EBCB85] dark:bg-[#322D25]', settings: { hotPotato: true } },
   { name: 'Mapple race', piece: 'globe', tile: 'bg-[#C9D8BB] dark:bg-[#22302B]', settings: { quiz: { mode: 'find', region: 'world' } } },
 ];

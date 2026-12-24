@@ -69,7 +69,7 @@ function hero(t, fonts) {
   const route = path({ type: 'LineString', coordinates: LOTS.map((l) => l.at) });
   const drawn = animate([[0, 'stroke-dashoffset:1'], [UNSEAL - 1, 'stroke-dashoffset:1;opacity:1'], [UNSEAL + 1.4, 'stroke-dashoffset:0;opacity:1'], [LOOP - 0.8, 'stroke-dashoffset:0;opacity:1'], [LOOP - 0.5, 'stroke-dashoffset:0;opacity:0'], [LOOP, 'stroke-dashoffset:1;opacity:0']]);
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Meridian: three cities are auctioned on a world map, then their hidden scores are revealed">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Huhdle: three cities are auctioned on a world map, then their hidden scores are revealed">
 <style>${fonts}.d{font-family:Fraunces,Georgia,serif;font-weight:700}.s{font-family:"DM Sans",system-ui,sans-serif;font-weight:600}.m{font-family:"IBM Plex Mono",monospace;font-weight:600;font-size:15px}
 @media (prefers-reduced-motion:no-preference){${css.join('')}}</style>
 <defs><clipPath id="c"><rect width="${W}" height="${H}" rx="22"/></clipPath></defs>
@@ -79,7 +79,7 @@ function hero(t, fonts) {
 ${lots.map((l) => l.land).join('')}
 <path d="${route}" pathLength="1" fill="none" stroke="${t.brass}" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="1" class="${drawn}"/>
 ${lots.map((l) => l.tag).join('')}
-<text x="46" y="${H - 148}" class="d" font-size="96" letter-spacing="-3" fill="${t.ink}">Meridian</text>
+<text x="46" y="${H - 148}" class="d" font-size="96" letter-spacing="-3" fill="${t.ink}">Huhdle</text>
 <text x="52" y="${H - 104}" class="s" font-size="26" fill="${t.soft}">Everyone bids.</text><text x="52" y="${H - 70}" class="s" font-size="26" fill="${t.soft}">Nobody knows the score.</text>
 <rect x="52" y="${H - 44}" width="380" height="9" rx="4.5" fill="${t.ink}" opacity=".16"/><g transform="translate(52 ${H - 44})"><rect width="380" height="9" rx="4.5" fill="${t.red}" class="${clock}"/></g></g>
 <rect x="1.5" y="1.5" width="${W - 3}" height="${H - 3}" rx="21" fill="none" stroke="${t.ink}" stroke-width="3"/>

@@ -1,18 +1,18 @@
 <div align="center">
 
-<a href="https://meridian-auction.onrender.com">
+<a href="https://huhdle.onrender.com">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.svg" />
-    <img src="docs/readme/hero-light.svg" width="100%" alt="Meridian: everyone bids, nobody knows the score. Three cities are auctioned on a world map, then their hidden scores are revealed." />
+    <img src="docs/readme/hero-light.svg" width="100%" alt="Huhdle: everyone bids, nobody knows the score. Three cities are auctioned on a world map, then their hidden scores are revealed." />
   </picture>
 </a>
 
 <br /><br />
 
-**The auction game where the whole world is for sale.**<br />
+**Geography games to play with friends, and one where the whole world is for sale.**<br />
 You get $1000. Tokyo is up. Your friend just bid $400. Are they a genius or a fool?
 
-<a href="https://meridian-auction.onrender.com"><img src="docs/readme/play.svg" width="230" alt="Play now" /></a>
+<a href="https://huhdle.onrender.com"><img src="docs/readme/play.svg" width="230" alt="Play now" /></a>
 
 <sub>Free · no sign-up · no download · 1–8 players · first visit can take a minute while the server wakes up</sub>
 
@@ -54,7 +54,7 @@ Every place has a hidden score out of 100. Pick the higher one, then tap to chec
 <tr>
 <td width="50%" valign="top">
 <img src="docs/readme/auction.webp" alt="An auction in progress: a city, the highest bid, a clock and bid buttons" />
-<h3>🔨 Auction</h3>
+<h3>🔨 Auctionle</h3>
 <b>Outbid them. Regret it later.</b><br />
 Ten seconds a turn. Scores stay sealed until the last lot is sold.
 </td>
@@ -68,7 +68,7 @@ Pay to push it to the next player, or take it and live with it.
 <tr>
 <td width="50%" valign="top">
 <img src="docs/readme/daily.webp" alt="The Daily: choose your secret maximum for a place" />
-<h3>📅 Daily</h3>
+<h3>📅 Daily Auctionle</h3>
 <b>Same 12 places. Whole world. One try.</b><br />
 Set your secret maximum, beat the rivals, share your squares.
 </td>
@@ -134,6 +134,6 @@ React 19 and Vite in the browser, one Express server that owns every online room
 
 **Going once. Going twice.**
 
-<a href="https://meridian-auction.onrender.com"><b>Take a seat →</b></a>
+<a href="https://huhdle.onrender.com"><b>Take a seat →</b></a>
 
 </div>

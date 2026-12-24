@@ -12,7 +12,7 @@ interface Guide {
 
 const GUIDES = {
   auction: {
-    title: 'The auction',
+    title: 'Auctionle',
     goal: 'Collect the places with the highest total score.',
     steps: [
       { title: 'See the place', text: 'Its score out of 100 stays hidden until the end, so judge it from what you know.' },
@@ -34,7 +34,7 @@ const GUIDES = {
     tip: 'You must take some places anyway, so accept the decent ones and save your cash for the terrible ones. If you cannot afford the next push, the place is yours.',
   },
   daily: {
-    title: 'Daily Meridian',
+    title: 'Daily Auctionle',
     goal: `Collect ${DAILY_PICKS} places with a higher total score than your three rivals.`,
     steps: [
       { title: 'See the place', text: 'Its score out of 100 stays hidden until the end, so judge it from what you know.' },

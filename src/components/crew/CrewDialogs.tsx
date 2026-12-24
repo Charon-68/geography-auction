@@ -57,7 +57,7 @@ export function Invite({ crew }: { crew: CrewView }) {
         <AtlasButton
           variant="forest"
           className="flex-1"
-          onClick={() => void shareText(`Join ${crew.name} on Meridian. Three daily games, one table.\n${link}`).then((how) => how === 'copied' && showCopied())}
+          onClick={() => void shareText(`Join ${crew.name} on Huhdle. Three daily games, one table.\n${link}`).then((how) => how === 'copied' && showCopied())}
         >
           <Share2 className="h-4 w-4" />
           Share the invite

@@ -35,7 +35,7 @@ export function RulesModal({ guide, open, onClose }: RulesModalProps) {
       <div className="mt-4 space-y-6 text-sm text-[#434B3E] dark:text-[#B8B09E] leading-relaxed">
         <section>
           <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-2.5">
-            How the Auction Plays
+            How Auctionle Plays
           </h3>
           <ul className="space-y-2 list-disc pl-5 marker:text-[#A03D2A] dark:marker:text-[#D9A744]">
             <li>
@@ -131,7 +131,7 @@ export function RulesModal({ guide, open, onClose }: RulesModalProps) {
 
         <section className="pt-5 atlas-rule-t">
           <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-2.5">
-            Daily Meridian
+            Daily Auctionle
           </h3>
           <p>
             One shared set of lots per UTC day: win three of them against three bots. Set one secret maximum per

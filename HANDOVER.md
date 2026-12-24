@@ -1,5 +1,7 @@
 # Meridian — Engineering Handover (`HANDOVER.md`)
 
+> Since 2026-12-25 the site is called **Huhdle** and lives at https://huhdle.onrender.com, and its auction game is called **Auctionle**. This snapshot keeps the old names.
+
 > Snapshot from 2026-12-22. For current commands, status and rules see `CLAUDE.md` and `STATUS.md`.
 
 **Prepared for:** Ongoing development in Claude Code / Cowork  

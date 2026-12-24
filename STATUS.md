@@ -1,6 +1,11 @@
 # Status and roadmap
 
-Updated 2026-12-24.
+Updated 2026-12-25.
+
+## Names and addresses
+- Since 2026-12-25 the site is **Huhdle** (https://huhdle.onrender.com), the auction game is **Auctionle** and its daily **Daily Auctionle**. All of it was called Meridian before. Stored things keep the old name on purpose: `meridian_*` keys in browsers, the game id `meridian` in crews, the seed of the Daily, the cache name in `src/sw.js` and the Firebase project.
+- Two Render services run this repository. `huhdle` is the site. `meridian-auction` only sends people there: it knows itself by the host name Render gives it (`server/address.ts`; `MOVED_TO` does the same for any other old address). Its pages bring along, once, what the browser had saved, and its `/api` hands every call to the new server, so rooms live in one place. Google accounts have to sign in again. Keep that service for as long as old links are around.
+- For search engines: `public/robots.txt`, `/sitemap.xml` and a canonical link on every page, from the one list of pages in `server/address.ts`. The Search Console tag in `index.html` has to stay.
 
 ## Working (covered by `npm test` or checked by hand)
 - Pass & Play, online rooms, server-side turn clock, sealed scores
@@ -8,20 +13,20 @@ Updated 2026-12-24.
 - Firestore rules
 - Gameplay plan phase 1: private bid limits (now "Auto-bid for me"), stamps, QR invite, share result, cash per open slot, steadier fair value, one-line score insight
 - Gameplay plan phase 2: commissions (Heritage, Escape, Refuge; Classic is the default), and a reveal that saves each player's best lot for last. Commission matches are saved but not ranked.
-- Gameplay plan phase 3: Daily Meridian (same lots for everyone each UTC day, against three bots) with its own leaderboard and streak, and practice with random lots. Streaks count Daily only; Pass & Play no longer advances them.
+- Gameplay plan phase 3: Daily Auctionle (same lots for everyone each UTC day, against three bots) with its own leaderboard and streak, and practice with random lots. Streaks count Daily only; Pass & Play no longer advances them.
 - Gameplay plan phase 4: two online options the host can switch on, both off by default. Sealed lots (one in every six, settled by secret maximums) and field notes (one private factor per lot, Classic only). Built before any playtests, so whether they are fun is still open.
 - Scores shown out of 100 a place (stored out of 500 as before). Online, Bid and Pass stay in place and switch on for your turn, with the reason shown while you wait; Skip is Pass & Play only. Daily shows each sale and what everyone offered, then the reveal. The rules are the book in the menu bar everywhere: the short guide in Mapple and Crew, and the short guide followed by the full rules in the auction games.
 - Hot Potato, a second game for Pass & Play and online rooms: pay to push weak places away, or get stuck with them. Saved to history, not ranked. Rules, sources and simulation are in [its plan](docs/plans/2026-12-22-hot-potato-plan.md). Balanced with simple bots only, so whether it is fun is still open.
 - Mapple, a map and flag quiz opened from the start screen, its eight games in one grid with Start on the first phone screen: five games (name them all, find it, name it, name the flag, pick the flag), the world or one continent, against the clock. Untimed practice of the ones you missed, a daily of ten questions, races of 2 to 8 players in a normal room, and a leaderboard per game and region. Rules and sources are in [its plan](docs/plans/2026-12-23-mapple-plan.md). Three quick games (Neighbours, Odd one out, Order it) ask ten questions about the whole world in two minutes and give a reason after every answer; [their plan](docs/plans/2026-12-24-quick-games-plan.md) has the fairness rules.
 - Mapple Learn (`/mapple/learn`): a map to wander with only names or flags on it, search, country cards, a tour, and practice of places and flags that brings back what you know after 1 to 35 days. With an account, progress is the same on every device. Sources are in [its plan](docs/plans/2026-12-23-learn-map-plan.md).
-- Crew (`/crew`): up to twelve friends play the same three outside daily games (a word game, a map game, a wildcard that changes each Monday), picked from a list of 40, paste their results and share one table. Everybody sees every score at once, and the week is a race that moves with each result. Weeks count the best five days, seasons last four weeks. Meridian's own dailies enter themselves. Installed on Android, Meridian appears in a game's Share menu (`share_target`); not yet tried on a real phone. Friends take turns to choose the wildcard, and the week or season can be shared as text. A game night is a normal room opened from the Crew page (auction, Hot Potato or Mapple race); the server records it, and the first one of the week counts double. Records keep the seasons, weeks and nights everybody has won and give last week's three titles, and a tap on a name shows how that friend plays. Rules, sources and the four phases are in [its plan](docs/plans/2026-12-24-crew-plan.md).
+- Crew (`/crew`): up to twelve friends play the same three outside daily games (a word game, a map game, a wildcard that changes each Monday), picked from a list of 40, paste their results and share one table. Everybody sees every score at once, and the week is a race that moves with each result. Weeks count the best five days, seasons last four weeks. Our own dailies enter themselves. Installed on Android, Huhdle appears in a game's Share menu (`share_target`); not yet tried on a real phone. Friends take turns to choose the wildcard, and the week or season can be shared as text. A game night is a normal room opened from the Crew page (auction, Hot Potato or Mapple race); the server records it, and the first one of the week counts double. Records keep the seasons, weeks and nights everybody has won and give last week's three titles, and a tap on a name shows how that friend plays. Rules, sources and the four phases are in [its plan](docs/plans/2026-12-24-crew-plan.md).
 - Ten additions, in [their plan](docs/plans/2026-12-24-ten-ideas-plan.md):
   - TV mode (`/tv`): a laptop on a TV shows the room, the map, the bids and the scores, and phones in front of it only bid. Tried with browsers at 1280 × 720 and 1920 × 1080, not yet on a real TV.
   - Challenge links: a finished Mapple game becomes a link with the same questions, one try each, one table, and the score to beat in the chat preview.
   - The Daily ends with a near-perfect game for that day and the bid that cost most.
   - Crew: stamps on friends' results, "This or that" that turns the crew's taste into a commission for game nights, and the season as a picture to share.
   - Games go on after a deploy or a restart. Learn progress is kept with the account. `/notes` shows the owner what gets played and what breaks.
-- Start screen (`src/components/HomeView.tsx`): one panel with Auction, Mapple and Crew and all 40 games of Crew's list, each as a logo with its name, one tap each, for everybody and without an account. A crew's table still counts only its three of the week. The auction's setup has its own page, `/auction` (`SetupView.tsx`), and whoever arrives with a room code lands there on the join form. Behind the panel lies a table full of moving things (globe, gavel, country puzzles, hex island and more), drawn by our own code in `src/tabletop`. A round button at the bottom stops it for good, and it stands still for anyone whose device asks for less motion.
+- Start screen (`src/components/HomeView.tsx`): one panel with Auctionle, Mapple and Crew and all 40 games of Crew's list, each as a logo with its name, one tap each, for everybody and without an account. A crew's table still counts only its three of the week. The auction's setup has its own page, `/auction` (`SetupView.tsx`), and whoever arrives with a room code lands there on the join form. Behind the panel lies a table full of moving things (globe, gavel, country puzzles, hex island and more), drawn by our own code in `src/tabletop`. A round button at the bottom stops it for good, and it stands still for anyone whose device asks for less motion.
 - Real flags everywhere, in their legal proportions, from public-domain drawings (`src/assets/flags`).
 - Computer players in Pass & Play, for both games. With average knowledge a person wins about 25% of four-seat auctions and 21% of Hot Potato; with good knowledge about 35%; with none about 16% (simulated, not playtested).
 - An unfinished Pass & Play match, a closed tab's online seat, player names and settings are remembered in the browser.
@@ -34,13 +39,14 @@ Updated 2026-12-24.
 
 ## Before production is fully live
 - [x] `VITE_FIREBASE_*` variables are in the live build, but with quotes around them, which broke Google sign-in until `envValue` removed them (found 2026-12-23)
-- [x] Google provider enabled and `meridian-auction.onrender.com` authorized
+- [x] Google provider enabled and `meridian-auction.onrender.com` authorized; `huhdle.onrender.com` added by the owner on 2026-12-24
 - [x] `firestore.rules` and `firestore.indexes.json` deployed to `meridian-production-12b4a` on 2026-12-22. Indexes are built; `/api/leaderboard` answers 200.
 - [x] Phase 3 `firestore.rules` and `firestore.indexes.json` deployed on 2026-12-22. The index is built; `/api/daily/leaderboard` answers 200.
 - [x] Email/Password provider enabled (2026-12-23, from `firebase.json` with `firebase deploy --only auth`; that command can only switch providers on)
-- [ ] Set Render → Settings → Auto-Deploy to "After CI Checks Pass" (`render.yaml` only applies if the service is managed by a Blueprint)
-- [ ] Set `OWNER_UID` in Render to open `/notes` (the page shows the value to whoever is signed in)
-- [ ] On production: Google sign-in, a two-account match, leaderboard after a restart, match history
+- [ ] Set Render → Settings → Auto-Deploy to "After CI Checks Pass", on both services (`render.yaml` only applies if the service is managed by a Blueprint)
+- [ ] Set `OWNER_UID` in Render (service `huhdle`) to open `/notes` (the page shows the value to whoever is signed in)
+- [ ] Search Console: press Verify, submit `sitemap.xml`, ask for indexing of the main pages
+- [ ] On production: Google sign-in on the new address, a two-account match, leaderboard after a restart, match history
 
 ## Known limits
 - City and country scores ship in the browser bundle, so a determined player can look them up.
@@ -62,7 +68,7 @@ Updated 2026-12-24.
 See [the gameplay plan](docs/plans/2026-12-22-gameplay-plan.md). In order:
 1. Done: faster, livelier matches
 2. Done: commissions, optional three-factor scoring
-3. Done: Daily Meridian and practice against bots
+3. Done: Daily Auctionle and practice against bots
 4. Done: hidden information, off by default
 
 Next: play real matches with and without the phase 4 options, and of Hot Potato, before adding anything else.

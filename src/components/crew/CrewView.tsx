@@ -416,7 +416,7 @@ function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, nig
           {canInstall && (
             <section className="atlas-plate rounded-xl px-4 py-4 sm:px-5">
               <h2 className={`${HEADING} text-xl`}>Share straight from a game</h2>
-              <p className={`mt-1 text-sm ${BODY}`}>Install Meridian, and it appears in the Share menu of every game.</p>
+              <p className={`mt-1 text-sm ${BODY}`}>Install Huhdle, and it appears in the Share menu of every game.</p>
               <div className="mt-3 flex gap-2.5">
                 <AtlasButton variant="forest" size="sm" onClick={() => void answerInstall(true)}>
                   Install

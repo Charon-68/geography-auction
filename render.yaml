@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: meridian-auction
+    name: meridian-auction # the first address, which now forwards to huhdle.onrender.com (server/address.ts); a new name here would create another service
     runtime: node
     plan: free
     region: singapore

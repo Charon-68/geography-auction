@@ -54,6 +54,7 @@ import { crewNight, mountCrew, Refusal, type CrewNight } from './server/crew';
 import { mountMapple } from './server/mapple';
 import { mountNotes } from './server/notes';
 import { withPreview } from './server/preview';
+import { MOVED_TO, passOn, SITE, SITEMAP, withAddress, withForwarding } from './server/address';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -811,7 +812,7 @@ function refreshTeasers(room: RoomRecord): void {
     return;
   }
   const pool = [...gs.deck.slice(0, 6), ...gs.reserveDeck.slice(0, 6)].map((c) => c.name);
-  room.upcomingTeaserNames = pool.length > 0 ? pool : ['Atlas', 'Meridian', 'Mystery', 'Horizon'];
+  room.upcomingTeaserNames = pool.length > 0 ? pool : ['Atlas', 'Latitude', 'Mystery', 'Horizon'];
 }
 
 /** Puts a player's move on the table: starts the next clock, or shows how the lot ended. */
@@ -1946,7 +1947,7 @@ function executeRoomCommand(
       // Mint the HMAC receipt exactly ONCE when transitioning to RESULTS so signatures are immutable.
       room.currentMatchReceipt = mintMatchReceiptOnce(room);
       firebaseRuntime.notes.count(room.gameState.hotPotato ? 'onlinePotato' : 'online', 'finish');
-      recordNight(room, room.gameState.hotPotato ? 'Hot Potato' : 'Auction', room.currentMatchReceipt?.playerScores ?? {});
+      recordNight(room, room.gameState.hotPotato ? 'Hot Potato' : 'Auctionle', room.currentMatchReceipt?.playerScores ?? {});
       broadcastRoom(room, { type: 'victory' });
       return;
     }
@@ -1995,6 +1996,8 @@ async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  // The host's own check asks this server; everything else is for the one in charge.
+  if (MOVED_TO) app.use('/api', (req, res, next) => (req.path === '/health' ? next() : passOn(req, res, next)));
   app.use(express.json({ limit: '32kb' }));
 
   app.use((_req, res, next) => {
@@ -2588,8 +2591,11 @@ async function startServer(): Promise<void> {
     app.use('/api', (_req, res) => {
       res.status(404).json({ ok: false, code: 'NOT_FOUND', message: 'API route not found.' });
     });
+    const html = fs.readFileSync(path.join(staticRoot, 'index.html'), 'utf8');
+    const index = MOVED_TO ? withForwarding(html) : html;
     app.use(
       express.static(staticRoot, {
+        index: false, // pages are sent below
         maxAge: '1d',
         setHeaders: (res, filePath) => {
           if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
@@ -2607,13 +2613,15 @@ async function startServer(): Promise<void> {
     app.get('/c/:code', rateLimitMiddleware(10), async (req, res, next) => {
       const card = await describeChallenge(req, String(req.params.code)).catch(() => null);
       if (!card) return next();
-      const html = fs.readFileSync(path.join(staticRoot, 'index.html'), 'utf8');
       res.setHeader('Cache-Control', 'no-cache');
-      res.type('html').send(withPreview(html, { ...card, url: `${req.protocol}://${req.get('host')}${req.path}` }));
+      res.type('html').send(withPreview(withAddress(index, req.path), { ...card, url: SITE + req.path }));
     });
-    app.get('/{*path}', (_req, res) => {
+    app.get('/sitemap.xml', (_req, res) => {
+      res.type('xml').send(SITEMAP);
+    });
+    app.get('/{*path}', (req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(path.join(staticRoot, 'index.html'));
+      res.type('html').send(withAddress(index, req.path));
     });
   }
 
@@ -2715,8 +2723,10 @@ async function startServer(): Promise<void> {
   process.on('SIGINT', shutdown);
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Meridian server running on http://0.0.0.0:${PORT}`);
+    console.log(`Huhdle server running on http://0.0.0.0:${PORT}`);
     void firebaseRuntime.rooms.sweep().catch(() => {}); // next time, then
+    // Both servers sleep when nobody plays: whoever wakes this one is about to need the other.
+    if (MOVED_TO && process.env.RENDER) void fetch(`${MOVED_TO}/api/health`).catch(() => {});
   });
 }
 

@@ -78,7 +78,7 @@ export async function openApp(browser: Browser, at: string, email?: string, { wi
 
 export async function visitApp(page: Page, at: string): Promise<void> {
   await page.goto(APP + at);
-  await page.getByRole('button', { name: 'Enter Meridian' }).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Enter Huhdle' }).waitFor({ state: 'detached' });
 }
 
 export async function signIn(page: Page, email: string): Promise<void> {

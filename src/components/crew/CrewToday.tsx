@@ -179,7 +179,7 @@ function GameRow({ crew, day, isToday, me, isBusy, onPlayOwn, onType, onUndo, on
   const target = results.find((r) => r.uid === stamping);
   const isOwn = isOwnGame(game);
   const isOpen = !played.includes(me) && !day.isClosed;
-  // Meridian's own dailies change at midnight UTC, everybody else's at the player's own midnight.
+  // Our own dailies change at midnight UTC, everybody else's at the player's own midnight.
   const opensAt = isOwn && day.dayKey > getUtcDayKey(new Date(now)) ? Date.parse(day.dayKey) : null;
   const missing = friendsOf(crew).filter((m) => m.uid !== me && !played.includes(m.uid));
   const play = { 'aria-label': `Play ${name}`, 'aria-keyshortcuts': String(number) };

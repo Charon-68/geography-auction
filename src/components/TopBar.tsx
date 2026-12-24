@@ -1,6 +1,6 @@
 import { ArrowLeft, Keyboard, RotateCcw, SlidersHorizontal, Volume2, VolumeX, BookOpen, Moon, Sun, Cloud } from 'lucide-react';
 import type { GameMode, GamePhase } from '../types/game';
-import { MeridianMark } from './MeridianLogo';
+import { LogoMark } from './Logo';
 import { AtlasButton } from './AtlasControls';
 
 interface TopBarProps {
@@ -22,7 +22,7 @@ interface TopBarProps {
   /** The start screen, which has nothing to start, leave or look up. */
   isHome: boolean;
   /** The page before this one, for pages that lead back without a question. */
-  backTo?: 'Meridian' | 'Auction' | 'Mapple' | 'Crew';
+  backTo?: 'Huhdle' | 'Auctionle' | 'Mapple' | 'Crew';
   restartLabel?: string;
   onStartFromHeader?: () => void;
 }
@@ -59,7 +59,7 @@ export function TopBar({
         {backTo ? (
           <AtlasButton variant="paper" silent onClick={onRequestRestart} aria-label={`Back to ${backTo}`} className="shrink-0 pl-2.5!">
             <ArrowLeft className="h-4 w-4" />
-            <MeridianMark size={24} accent={markAccent} className={isSetup ? 'max-[350px]:hidden' : ''} />
+            <LogoMark size={24} accent={markAccent} className={isSetup ? 'max-[350px]:hidden' : ''} />
             <span className={isSetup ? 'max-sm:hidden' : onOpenRules ? 'max-[410px]:hidden' : ''}>
               <span className="max-sm:hidden">Back to </span>
               {backTo}
@@ -71,8 +71,8 @@ export function TopBar({
             onClick={isHome ? () => window.scrollTo({ top: 0, behavior: 'smooth' }) : onRequestRestart}
             className="inline-flex items-center gap-2.5 text-[#1F2922] dark:text-[#EAE3D2] transition-opacity hover:opacity-80 whitespace-nowrap shrink-0"
           >
-            <MeridianMark size={28} accent={markAccent} />
-            <span className="font-display-soft text-2xl font-bold tracking-tight max-sm:sr-only">Meridian</span>
+            <LogoMark size={28} accent={markAccent} />
+            <span className="font-display-soft text-2xl font-bold tracking-tight max-sm:sr-only">Huhdle</span>
           </button>
         )}
 

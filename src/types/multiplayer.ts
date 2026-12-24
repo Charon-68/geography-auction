@@ -347,7 +347,7 @@ export function maskCityForClient(city: City): City {
   };
 }
 
-/** A Daily Meridian result as everyone may see it. */
+/** A Daily Auctionle result as everyone may see it. */
 export interface DailyEntry {
   displayName: string;
   score: number;

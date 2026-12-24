@@ -5,7 +5,7 @@ const pages = createPages(window.history);
 window.history.scrollRestoration = 'manual'; // every page starts at its top
 let leaveTimer = 0;
 
-/** Stay on the site after "Leave Meridian?". */
+/** Stay on the site after "Leave Huhdle?". */
 export const stayOnSite = () => pages.stay();
 
 /** Goes back to the page before this site. `onStuck` runs if there is none. */

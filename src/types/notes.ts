@@ -1,11 +1,11 @@
 /** What is counted, and what it is called on the owner's page. Nothing says who played. */
 export const COUNTED = {
   visit: 'Visits',
-  local: 'Auction, one device',
+  local: 'Auctionle, one device',
   localPotato: 'Hot Potato, one device',
-  online: 'Auction, online',
+  online: 'Auctionle, online',
   onlinePotato: 'Hot Potato, online',
-  daily: 'Daily Meridian',
+  daily: 'Daily Auctionle',
   quiz: 'Mapple quiz',
   quizDaily: 'Mapple Daily',
   race: 'Mapple race',

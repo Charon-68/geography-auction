@@ -29,7 +29,7 @@ function Option({ piece, name, tile, look, onOpen, children }: OptionProps) {
       className={`atlas-tile group relative flex flex-col items-center justify-end rounded-xl px-1 pt-1.5 pb-2 lg:pb-2.5 ${tile}`}
     >
       <PieceArt piece={piece} look={look} className="h-[4.75rem] w-[4.75rem] transition-transform duration-200 group-hover:scale-105 lg:h-[6.25rem] lg:w-24" />
-      <span className={`${HEADING} text-lg leading-tight lg:text-xl`}>{name}</span>
+      <span className={`${HEADING} text-lg leading-tight max-[359px]:text-base lg:text-xl`}>{name}</span>
       {children}
     </button>
   );
@@ -43,7 +43,7 @@ interface HomeViewProps {
   onOpenAuction: () => void;
   onOpenMapple: () => void;
   onOpenCrew: () => void;
-  /** Opens one of Meridian's own daily games. */
+  /** Opens one of our own daily games. */
   onPlayOwn: (game: GameId) => void;
   night: boolean;
 }
@@ -65,7 +65,7 @@ export function HomeView({ resume, crewToday, onOpenAuction, onOpenMapple, onOpe
           </h1>
           <div className="mt-3 grid gap-4 sm:mt-4 lg:grid-cols-[9rem_1fr] lg:gap-5">
             <div className="grid grid-cols-3 gap-2 sm:gap-3 lg:grid-cols-1">
-              <Option piece="gavel" name="Auction" tile="bg-[#EFCFC4] dark:bg-[#33292F]" look={look} onOpen={onOpenAuction} />
+              <Option piece="gavel" name="Auctionle" tile="bg-[#EFCFC4] dark:bg-[#33292F]" look={look} onOpen={onOpenAuction} />
               <Option piece="globe" name="Mapple" tile="bg-[#EBCB85] dark:bg-[#322D25]" look={look} onOpen={onOpenMapple} />
               <Option piece="podium" name="Crew" tile="bg-[#C9D8BB] dark:bg-[#22302B]" look={look} onOpen={onOpenCrew}>
                 {crewToday && (

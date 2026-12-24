@@ -1,4 +1,4 @@
-# Meridian Security Specification (Zero-Cost Firebase Spark + Authoritative Render Backend)
+# Huhdle Security Specification (Zero-Cost Firebase Spark + Authoritative Render Backend)
 
 ## 1. Trust Boundary Architecture
 1. **Authoritative Render Backend (`server.ts` + `server/firebaseAdmin.ts`)**:
