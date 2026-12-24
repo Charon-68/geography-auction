@@ -168,8 +168,9 @@ test('a crew from the first invitation to leaving it', async () => {
   await ada.getByRole('heading', { name: 'The Atlas Club' }).waitFor();
 
   await ada.getByRole('button', { name: 'Crew settings' }).click();
-  await ada.getByRole('tab', { name: 'Connections' }).click();
+  await ada.getByLabel('Word game').selectOption({ label: 'Strands' });
   await ada.getByText('Games changed for next week.').waitFor();
+  assert.equal(await ada.getByLabel('Word game').inputValue(), 'strands');
   await check(ada, 'settings');
   await ada.getByRole('button', { name: 'Leave this crew' }).click();
   await ada.getByRole('button', { name: 'Leave', exact: true }).click();

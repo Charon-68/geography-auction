@@ -1,12 +1,12 @@
 import { useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Check, Copy, Share2, X } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronDown, Copy, Share2, X } from 'lucide-react';
 import { GAME_IDS, GAMES, gameInfo, isOwnGame, typedResult, type CrewView, type GameId, type Share, type Slot } from '../../engine/crew';
 import type { RoomSettings } from '../../types/multiplayer';
 import { localDay } from '../../utils/crewSave';
 import { copyText, shareText } from '../../utils/share';
 import { moveChoice } from '../../utils/shortcuts';
-import { AtlasButton, AtlasSegmented } from '../AtlasControls';
+import { AtlasButton } from '../AtlasControls';
 import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
 import { Modal } from '../Modal';
 import { friendsOf, NoteLine } from './CrewToday';
@@ -139,6 +139,19 @@ export function NightDialog({ open, isOpening, error, onClose, onStart }: NightD
   );
 }
 
+/** Opens a game, so nobody has to choose one unseen. Our own have nothing to open here. */
+function GameLink({ game, text, className = '' }: { game: GameId; text: string; className?: string }) {
+  const { name, url } = gameInfo(game);
+  const look = `font-semibold text-[#1F2922] dark:text-[#EAE3D2] ${className}`;
+  if (isOwnGame(game)) return <span className={look}>{name}</span>;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`Try ${name}, opens in a new tab`} className={`inline-flex items-center gap-1 underline decoration-[#BFA988] underline-offset-3 dark:decoration-[#39485A] ${look}`}>
+      {text}
+      <ArrowUpRight className="h-4 w-4 shrink-0" />
+    </a>
+  );
+}
+
 interface WildcardDialogProps {
   crew: CrewView;
   open: boolean;
@@ -152,20 +165,14 @@ export function WildcardDialog({ crew, open, isBusy, onClose, onChoose }: Wildca
   return (
     <CrewDialog open={open} onClose={onClose} title="Choose the next wildcard">
       <p className={`mt-2 text-base ${BODY}`}>
-        Everyone plays it from Monday, {formatDay(crew.next.week)}. If you do not choose, it is {gameInfo(current).name}.
+        Everyone plays it from Monday, {formatDay(crew.next.week)}. If you do not choose, it is {gameInfo(current).name}. Tap a name to try the game first.
       </p>
       <ul className="mt-4">
         {gamesFor('wild').map(({ value, label }) => (
           <li key={value} className="flex items-center gap-3 py-2.5 atlas-rule-b last:border-b-0!">
             <span className="min-w-0 flex-1">
-              <span className="block text-base font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{label}</span>
-              {isOwnGame(value) ? (
-                <span className={`text-sm ${MUTED}`}>Here on Meridian</span>
-              ) : (
-                <a href={gameInfo(value).url} target="_blank" rel="noopener noreferrer" className={`text-sm underline underline-offset-2 ${BODY}`}>
-                  Try it<span className="sr-only"> ({label}, opens in a new tab)</span>
-                </a>
-              )}
+              <GameLink game={value} text={label} className="text-base" />
+              <span className={`block text-sm ${BODY}`}>{gameInfo(value).about}</span>
             </span>
             <AtlasButton variant={value === current ? 'forest' : 'paper'} disabled={isBusy} onClick={() => onChoose(value)} aria-label={`Choose ${label}`}>
               Choose
@@ -252,7 +259,7 @@ function TypeForm({ games, isUnread, onType }: { games: GameId[]; isUnread: bool
           value={score}
           data-autofocus
           autoComplete="off"
-          inputMode={gameInfo(game).canFail ? 'text' : 'decimal'}
+          inputMode={gameInfo(game).canFail || gameInfo(game).isTime ? 'text' : 'decimal'}
           maxLength={12}
           aria-invalid={hasError}
           onChange={(e) => {
@@ -272,6 +279,29 @@ function TypeForm({ games, isUnread, onType }: { games: GameId[]; isUnread: bool
 }
 
 const gamesFor = (slot: Slot) => GAME_IDS.filter((id) => GAMES[id].slot === slot).map((id) => ({ value: id, label: GAMES[id].name }));
+
+function GameSelect({ label, slot, value, onChange }: { label: string; slot: Slot; value: GameId; onChange: (game: GameId) => void }) {
+  return (
+    <div className="mt-4">
+      <label className="block text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
+        {label}
+        <span className="relative mt-1.5 block">
+          <select value={value} onChange={(e) => onChange(e.target.value as GameId)} className={`h-12 cursor-pointer appearance-none pr-10 ${FIELD}`}>
+            {gamesFor(slot).map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2" />
+        </span>
+      </label>
+      <p className={`mt-1.5 text-sm ${BODY}`}>
+        {gameInfo(value).about}. {!isOwnGame(value) && <GameLink game={value} text={`Try ${gameInfo(value).name}`} />}
+      </p>
+    </div>
+  );
+}
 
 interface SettingsDialogProps {
   crew: CrewView;
@@ -318,8 +348,8 @@ export function SettingsDialog({ crew, me, open, isBusy, note, onClose, onChange
           <section className="mt-6 pt-5 atlas-rule-t">
             <h3 className={head}>Games from Monday, {formatDay(crew.next.week)}</h3>
             <p className={`mt-1 mb-3 text-sm ${BODY}`}>A week that has started keeps its games.</p>
-            <AtlasSegmented value={word} onChange={(next) => void onChange({ word: next }, 'Games changed for next week.')} options={gamesFor('word')} className="flex-wrap" />
-            <AtlasSegmented value={map} onChange={(next) => void onChange({ map: next }, 'Games changed for next week.')} options={gamesFor('map')} className="mt-2.5 flex-wrap" />
+            <GameSelect label="Word game" slot="word" value={word} onChange={(next) => void onChange({ word: next }, 'Games changed for next week.')} />
+            <GameSelect label="Map game" slot="map" value={map} onChange={(next) => void onChange({ map: next }, 'Games changed for next week.')} />
           </section>
         </>
       )}

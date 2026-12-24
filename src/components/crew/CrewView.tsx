@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import type { User } from 'firebase/auth';
 import { ArrowRight, Settings, UserPlus } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { addDays, gameInfo, MAX_CREWS, readShares, type CrewView as Board, type GameId } from '../../engine/crew';
+import { addDays, GAME_IDS, gameInfo, MAX_CREWS, readShares, type CrewView as Board, type GameId } from '../../engine/crew';
 import type { CrewHistory } from '../../engine/crewHistory';
 import type { RoomSettings } from '../../types/multiplayer';
 import { localDay } from '../../utils/crewSave';
@@ -61,7 +61,7 @@ function Welcome({ isInvited, onOpenCloud }: { isInvited: boolean; onOpenCloud: 
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} className="mx-auto max-w-xl">
       <h1 className={`${HEADING} text-4xl sm:text-5xl`}>{isInvited ? 'You are invited to a crew' : 'Crew'}</h1>
       <p className={`mt-3 text-lg leading-relaxed ${BODY}`}>
-        You and your friends play the same three daily games, such as Wordle and MapTap. Paste your results here, and one table keeps score for a four-week season.
+        You and your friends play the same three daily games, such as Wordle and MapTap, picked from {GAME_IDS.length}. Paste your results here, and one table keeps score for a four-week season.
       </p>
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <AtlasButton variant="forest" size="lg" onClick={onOpenCloud} aria-keyshortcuts="Enter" className="text-base">

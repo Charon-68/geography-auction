@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  addDays, crewView, dayClosesAt, gamesOf, GAMES, isCrewDayOpen, nextChoiceWeek, pickerOf, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable, withNight, withoutResult, withResult,
+  addDays, crewView, dayClosesAt, GAME_IDS, gameInfo, gamesOf, GAMES, isCrewDayOpen, isOwnGame, nextChoiceWeek, pickerOf, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable, withNight, withoutResult, withResult,
   type Crew, type CrewWeek, type GameId, type Result,
 } from '../src/engine/crew';
 import { allWeeks, crewHistory } from '../src/engine/crewHistory';
@@ -11,7 +11,10 @@ const at = (iso: string) => Date.parse(iso);
 const NOON = at('2026-12-24T10:00Z');
 const read = (text: string, now = NOON) => readShares(text, now).map(({ game, dayKey, value, text: shown }) => [game, dayKey, value, shown]);
 
-/** Copied from results players shared publicly in December 2026, except Wordle's and Connections', which are made up. */
+/**
+ * Real results of December 2026, except those marked. "Code" means put together from the code behind the game's own Share
+ * button; "made up" means written from memory.
+ */
 const SAMPLES: Record<string, [text: string, day: string, value: number | null, shown: string]> = {
   krillion: ['Krillion #162 🦐\n410\n\n🏮🐟🐟🦑🏮🦑🦑', '2026-12-24', 410, '410'],
   travle: ['#travle #1470 +0 (Perfect)\n✅✅✅\nhttps://travle.earth', '2026-12-23', 0, '+0'],
@@ -23,11 +26,43 @@ const SAMPLES: Record<string, [text: string, day: string, value: number | null, 
     "I got 12,619 on the FoodGuessr Daily!\n\nThat's 4,377 points above today's average! 🎉\n\n🌕🌕🌕🌕🌗 4,461 (Round 1)\n\nThursday, Dec 24, 2026",
     '2026-12-24', 12619, '12,619',
   ],
+  quordle: ['🙂 Daily Quordle 1795\n7️⃣8️⃣\n5️⃣9️⃣\nm-w.com/games/quordle/\n', '2026-12-24', -29, '29'],
+  octordle: ['Daily Octordle #1795\n7️⃣8️⃣\n9️⃣🔟\n🕚🕛\n🕐🟥\nScore: 84', '2026-12-24', -84, '84'],
+  contexto: ['I played contexto.me 12/24/2026 and got it in 45 guesses and 2 hints.\n\n🟩 5\n🟨 12\n🟥 28', '2026-12-24', -45, '45 guesses'], // giving up is real, this one is code
+  factmap: ['FactMap · Dec 24, 2026 🌍\n\n🔴 1\n🟠 414\n🟢 939\n🔴 256\n🪩 1000\n\n2,610 / 5,000 · Wanderer\nhttps://www.factmap.world/s/abc', '2026-12-24', 2610, '2,610'],
+  geonections: ['Geonections #472\nStreak: 21\n🟪🟪🟪🟪⭕️\n🟪🟪🟪🟪✅\n🟨🟨🟨🟨✅\n🟦🟦🟦🟦✅\n🟥🟥🟥🟥✅\nhttps://geonections.com', '2026-12-23', -1, '1 mistake'],
+  songless: ["I couldn't find the Top Hits song 💀 [Songless #483]\n\n⬜⬜⬜⬜⬜\n\nPlay Today's Game: https://less.gg/songless", '2026-12-24', null, 'X/5'],
+  moreless: ["More/Less #483 — 16/25\n\n🟩🟥🟩🟥🟩 Google Searches\n🟩🟩🟥🟩🟥 Spotify Streams\n\nPlay Today's Game: https://less.gg/moreless", '2026-12-24', 16, '16/25'],
+  framed: ['Framed #1749\n🎥 🟥 🟥 🟩 ⬛ ⬛ ⬛\n\nhttps://framed.wtf', '2026-12-24', -3, '3/6'],
+  guessthegame: ['#GuessTheGame #1685\n\n🎮 🟥 🟥 🟥 🟥 🟩 ⬜\n\n#RookieGuesser\nhttps://GuessThe.Game/p/1685', '2026-12-24', -5, '5/6'],
+  angle: ['#Angle #1647 X/4\n⬆️ 🟧⬜⬜⬜⬜\n⬆️ 🟧⬜⬜⬜⬜\n⬆️ 🟧⬜⬜⬜⬜\n⬆️ 🟧⬜⬜⬜⬜\nhttps://www.angle.wtf', '2026-12-24', null, 'X/4'],
+  enclose: ['https://enclose.horse Day 360\n🥇 Excellent! 🥇 98%', '2026-12-24', 98, '98%'],
+  wikiparty: ['WikiParty Daily 2026-12-23\n🟩🟩🟩 2:22 · 10 clicks\nhttps://wikiparty.org/archive/en/2026-12-23?t=142&n=10&f=3', '2026-12-23', -142, '2:22'],
+  // Code
+  strands: ['Strands #1026\n“Deck the halls”\n💡🔵🔵🟡\n🔵🔵🔵', '2026-12-24', -1, '1 hint'],
+  waffle: ['#waffle1798 3/5\n\n🟩🟩🟩🟩🟩\n🟩⭐🟩⭐🟩\n🟩🟩⭐🟩🟩\n🟩⬜🟩⬜🟩\n🟩🟩🟩🟩🟩\n\n🔥 streak: 4\nwafflegame.net', '2026-12-24', 3, '3/5'],
+  betweenle: ['Betweenle 1379 - 3/5:\n\n🏆🏆🏆\n\n⬇️⬇️⬆️ - ⬇️⬆️🟩 - ⬜⬜⬜', '2026-12-24', 3, '3/5'],
+  raddle: ['COLD → SNOW [86%]\nRaddle #668 • Dec 24, 2026\nhttps://raddle.quest/2026/12/24', '2026-12-24', 86, '86%'],
+  alphaguess: ['🧩 Puzzle #1249\n🤔 12 guesses\n⏱️ 2m 3s\n🔗 alphaguess.com/1249', '2026-12-24', -12, '12 guesses'],
+  worldle: ['#Worldle #1798 (24.12.2026) 4/6 (100%)\n🟩🟩🟩🟨⬛➡️\n🟩🟩🟩🟩🟩🎉\n🔥 3\nhttps://worldle.teuteuf.fr', '2026-12-24', -4, '4/6'],
+  globle: ['🌎 Dec 24, 2026 🌍\n🔥 1 | Avg. Guesses: 8\n🟨🟧🟥🟩 = 4\n\nhttps://globle-game.com\n#globle', '2026-12-24', -4, '4 guesses'],
+  globlecapitals: ['🌎 Dec 24, 2026 🌍\n🔥 1 | Avg. Guesses: 8\n🟨🟧🟥🟩 = 9\n\nhttps://globle-capitals.com\n#globle #capitals', '2026-12-24', -9, '9 guesses'],
+  flagle: ['#Flagle #1767 (24.12.2026) X/6\n🟥🟩🟥\n🟥🟥🟥\nhttps://www.flagle.io', '2026-12-24', null, 'X/6'],
+  tradle: ['#Tradle #1754 2/6\n🟩🟩🟩🟨⬜\n🟩🟩🟩🟩🟩\nhttps://games.oec.world/en/tradle', '2026-12-24', -2, '2/6'],
+  whentaken: ['#WhenTaken #1031 (24.12.2026)\n\nI scored 865/1000 (💡x2) 🏆\n\n1️⃣📍3.8K km - 🗓️ 12 yrs - 🥉111/200', '2026-12-24', 865, '865'],
+  bandle: ['Bandle #1590 3/6\n⬛🟥🟩⬜⬜⬜\nFound: 9/10 (90%)\n#Bandle #Heardle\nhttps://bandle.app/', '2026-12-24', -3, '3/6'],
+  cluesbysam: ['I solved the daily #CluesBySam, Dec 24th 2026 (Easy), in 05:23!\n🟩🟩🟨🟩\nhttps://cluesbysam.com', '2026-12-24', -323, '5:23'],
+  scrandle: ['🟥🟩🟥🟥🟩🟥🟥🟥🟥🟥 2/10 | 2026-12-24 | https://scrandle.com', '2026-12-24', 2, '2/10'],
+  catfishing: ['catfishing.net\n#914 - 7.5/10\n🐈🐈🥚🐈🐟\n🐈🐈🐈🐟🐈', '2026-12-24', 7.5, '7.5/10'],
+  chronophoto: ["I got a score of 4210 on today's Chronophoto: 24 Dec 2026\nRound 1: 1000✅\nRound 2: 0❌\nhttps://www.chronophoto.app/?mode=daily", '2026-12-24', 4210, '4,210'],
+  // Made up
+  nerdle: ['nerdlegame 1800 4/6\n\n⬛🟪⬛⬛⬛🟪⬛⬛\n🟩🟩🟩🟩🟩🟩🟩🟩', '2026-12-24', -4, '4/6'],
   wordle: ['Wordle 2,014 4/6*\n\n⬛🟨⬛⬛⬛\n🟩🟩🟩🟩🟩', '2026-12-24', 3, '4/6'],
   connections: ['Connections\nPuzzle #1292\n🟨🟨🟨🟨\n🟩🟦🟩🟩\n🟩🟩🟩🟩\n🟦🟦🟦🟦\n🟪🟪🟪🟪', '2026-12-24', 3, '1 mistake'],
 };
 
-test('reads every game from a real shared text, alone or in one pile', () => {
+test('reads every game from its shared text, alone or in one pile', () => {
+  assert.deepEqual(Object.keys(SAMPLES).sort(), GAME_IDS.filter((id) => !isOwnGame(id)).sort(), 'one sample a game');
   for (const [game, [text, ...expected]] of Object.entries(SAMPLES)) assert.deepEqual(read(text), [[game, ...expected]], game);
   const pile = read(Object.values(SAMPLES).map(([text]) => text).join('\n\n'));
   assert.deepEqual(pile.map(([game]) => game).sort(), Object.keys(SAMPLES).sort());
@@ -43,6 +78,24 @@ test('reads other ways to write the same result', () => {
   assert.equal(read('Wordle 2 014 4/6')[0][1], '2026-12-24');
   assert.ok((read('#travle #1471 +0')[0][2] as number) > (read('#travle #1471 +1')[0][2] as number));
   assert.deepEqual(read('Connections\r\nPuzzle #1292\r\n🟨🟨🟨🟩\r\n🟨🟨🟨🟩\r\n🟨🟨🟨🟪\r\n🟨🟨🟨🟦')[0], ['connections', '2026-12-24', null, 'Failed']);
+  // Lost, given up, or not finished
+  for (const [text, game] of [
+    ['🙂 Daily Quordle 1795\n7️⃣8️⃣\n🟥🟥', 'quordle'], ['I played contexto.me 12/24/2026 but I gave up in 0 guesses.\n\n 0', 'contexto'],
+    ['🧩 Puzzle #1249\n👎 Gave up after 3 guesses', 'alphaguess'], ['#waffle1798 X/5\n\n🟩⬛🟩', 'waffle'], ['#Worldle #1798 (24.12.2026) X/6 (92%)', 'worldle'],
+    ['#Tradle #1754 X/6', 'tradle'], ['Bandle #1590 x/6\n⬛⬛⬛⬛⬛⬛', 'bandle'], ['Framed #1749\n🎥 🟥 🟥 🟥 🟥 🟥 🟥', 'framed'], ['nerdlegame 1800 X/6', 'nerdle'],
+    ['Geonections #473\n🟪🟪🟪🟨\n🟪🟪🟪🟪✅\n🟨🟨🟨🟦', 'geonections'], ['WikiParty Daily 2026-12-24\n🟩🟩⬜ 9:59 · 40 clicks', 'wikiparty'],
+  ]) assert.deepEqual(read(text).map(([id, day, value]) => [id, day, value]), [[game, '2026-12-24', null]], text);
+  assert.deepEqual(read('I found the Top Hits song in 0.5 seconds 🥳 [Songless #483]')[0], ['songless', '2026-12-24', -2, '2/5']);
+  assert.deepEqual(read('COLD → SNOW [💯]\nRaddle #668 • Dec 24, 2026')[0].slice(2), [100, '100%']);
+  assert.deepEqual(read('Strands #1026\n“Deck the halls”\n🔵🔵🔵🟡')[0].slice(2), [0, '0 hints']);
+  assert.deepEqual(read('#Angle #1647 1/4\n🎉 🟩🟩🟩🟩🟩')[0].slice(2), [-1, '1/4']);
+  assert.deepEqual(read('#CluesBySam - Dec 24th 2026 (Hard)\nLess than 17 minutes\n🟩🟩🟩🟩')[0].slice(1), ['2026-12-24', -1020, '17:00']);
+  // Other games of the same sites, and texts that would be read wrongly
+  for (const text of [
+    '😎 Daily Chill 1795\n7️⃣8️⃣\n5️⃣9️⃣', 'Daily Sequence Octordle #1795\nScore: 84', 'Framed - Titleshot #200\n🎥 🟩', '#WhenTaken 🎬 #90 (24.12.2026)\n\nI scored 865/1000 🎟️',
+    '🧩 Hard #219\n🤔 12 guesses', 'mini nerdlegame 1800 4/6', '🟥🟩🟥🟥🟩🟥🟥🟥🟥🟥 2/10 | Practice | https://scrandle.com', 'I found the Rock song in 0.5 seconds 🥳 [Songless #483]',
+    'Geonections Easy #473\n🟪🟪🟪🟪✅', 'Strands #1026\n“A special day”\n🎄🎄🎁⭐', 'I solved the daily #CluesBySam, Dec 24th 2026 (Easy)!\n🟩🟩',
+  ]) assert.deepEqual(read(text), [], text);
   // New Year, and a date that can be read both ways
   assert.equal(read('www.maptap.gg December 31\nFinal score: 900', at('2027-01-01T05:00Z'))[0][1], '2026-12-31');
   assert.equal(read('GeoGuessr Daily · 01/12/2027 · 9 🥉', at('2027-01-12T05:00Z'))[0][1], '2027-01-12');
@@ -63,12 +116,14 @@ test('a score can be typed for every game', () => {
     ['wordle', '4', 3, '4/6'], ['wordle', ' x/6', null, 'X/6'], ['wordle', '3/6', 4, '3/6'], ['connections', '0', 4, 'Perfect'],
     ['connections', '2', 2, '2 mistakes'], ['connections', 'X', null, 'Failed'], ['travle', '+2', -2, '+2'], ['travle', '0', 0, '+0'],
     ['geoguessr', '24.609', 24609, '24,609'], ['maptap', '929', 929, '929'], ['meridian', '214', 1070, '214'],
-    ['meridian', '214.6', 1073, '214.6'], ['mapple', '7', 7, '7/10'],
+    ['meridian', '214.6', 1073, '214.6'], ['mapple', '7', 7, '7/10'], ['framed', '3/6', -3, '3/6'], ['framed', 'X', null, 'X/6'], ['strands', '0', 0, '0 hints'],
+    ['globle', '1', -1, '1 guess'], ['catfishing', '7,5', 7.5, '7.5/10'], ['catfishing', '10/10', 10, '10/10'], ['raddle', '86%', 86, '86%'], ['whentaken', '865/1000', 865, '865'],
+    ['cluesbysam', '5:23', -323, '5:23'], ['wikiparty', '61:05', -3665, '61:05'], ['wikiparty', 'x', null, 'Failed'],
   ];
   for (const [game, raw, value, text] of typed) assert.deepEqual(typedResult(game, raw), { value, text }, `${game} ${raw}`);
-  const bad: [GameId, string][] = [['wordle', '7'], ['wordle', '0'], ['connections', '4'], ['maptap', 'X'], ['maptap', '1001'], ['maptap', '-5'], ['maptap', ''], ['geoguessr', '1e4'], ['krillion', '9'.repeat(30)]];
+  const bad: [GameId, string][] = [['wordle', '7'], ['wordle', '0'], ['connections', '4'], ['maptap', 'X'], ['maptap', '1001'], ['maptap', '-5'], ['maptap', ''], ['geoguessr', '1e4'], ['krillion', '9'.repeat(30)], ['cluesbysam', '5'], ['cluesbysam', '5:99'], ['cluesbysam', '0:00'], ['framed', '7'], ['quordle', '9']];
   for (const [game, raw] of bad) assert.equal(typedResult(game, raw), null, `${game} ${raw}`);
-  for (const [id, game] of Object.entries(GAMES)) assert.ok(game.ask && game.url && typedResult(id as GameId, '3'), id);
+  for (const [id, game] of Object.entries(GAMES)) assert.ok(game.ask && game.about && game.url && ['3', '20', '40', '3:00'].some((raw) => typedResult(id as GameId, raw)), id);
 });
 
 test('a day opens when it starts somewhere on Earth and closes when it has ended everywhere', () => {
@@ -105,9 +160,11 @@ test('the games of a week follow the line-up, and the wildcard changes every Mon
   assert.deepEqual(gamesOf(crew, '2026-12-21'), GAMES3, 'the first wildcard is Krillion');
   assert.deepEqual(gamesOf(crew, '2026-12-28').slice(0, 2), ['wordle', 'maptap']);
   assert.deepEqual(gamesOf(crew, '2027-01-04').slice(0, 2), ['connections', 'travle']);
-  const wilds = [0, 7, 14, 21, 28].map((n) => gamesOf(crew, new Date(at('2026-12-21') + n * 864e5).toISOString().slice(0, 10))[2]);
-  assert.equal(new Set(wilds).size, 5, `no repeats until all five were played: ${wilds}`);
+  const all = GAME_IDS.filter((id) => GAMES[id].slot === 'wild');
+  const wilds = all.map((_, i) => gamesOf(crew, addDays('2026-12-21', i * 7))[2]);
+  assert.deepEqual([...wilds].sort(), [...all].sort(), 'no repeats until all of them were played');
   assert.equal(gamesOf(crewOf(['a'], { wild: { '2026-12-28': 'farflung' } }), '2026-12-28')[2], 'farflung');
+  assert.equal(gameInfo('added-later' as GameId).name, 'A new game', 'an old page does not break on it');
   // Monday opens on Sunday at 10:00 UTC. From then on, that week's games stay as they are.
   assert.equal(nextChoiceWeek(at('2026-12-27T09:59Z')), '2026-12-28');
   assert.equal(nextChoiceWeek(at('2026-12-27T10:00Z')), '2027-01-04');
@@ -249,6 +306,9 @@ test('a friend\u2019s page has their streak, averages and the score between you,
   assert.deepEqual(b.versus, { won: 4, lost: 1, tied: 3 }, 'a sealed game is left out');
   assert.deepEqual(b.games[0], { game: 'wordle', played: 3, failed: 1, average: '3', best: 'secret-5' });
   assert.deepEqual(b.games[1], { game: 'maptap', played: 3, failed: 0, average: '303', best: '900' });
+  const own = { a: { ...result(-300), text: '5:00' }, b: result(1) };
+  const timed = crewHistory(crew, { '2026-12-21': { results: { '2026-12-21': { cluesbysam: own }, '2026-12-22': { cluesbysam: { a: result(-323) } }, '2026-12-23': { travle: { a: result(0) }, framed: { a: result(-4) } } }, nights: [] } }, 'a', '2026-12-24', NOON);
+  assert.deepEqual(timed.friends.find((f) => f.uid === 'a')!.games.map((g) => [g.game, g.average]), [['cluesbysam', '5:12'], ['travle', '0'], ['framed', '4']]);
   assert.equal(friend('b', 'b').games[0].best, '1/6');
   assert.equal(friend('b', 'b').versus, undefined);
   assert.equal(friend('b', 'a').streak, 4);
