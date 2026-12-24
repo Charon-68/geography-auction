@@ -174,6 +174,21 @@
     cursor: pointer;
   }
 
+  /* A phone has no hover, so every control answers the finger itself. `.atlas-btn` sinks into its shadow instead. */
+  :is(button, a):not(.atlas-btn, :disabled, [aria-disabled="true"]):active {
+    scale: 0.97;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
   button:disabled {
     cursor: not-allowed;
   }
@@ -223,6 +238,41 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Everything changes colour at once with the theme, not each surface at its own speed. */
+.is-switching-theme,
+.is-switching-theme * {
+  transition: none !important;
+}
+
+/* A note about waiting. It stays away from waits too short to read about. */
+.atlas-late {
+  animation: atlas-fade-in 200ms ease-out 400ms both;
+}
+
+@keyframes atlas-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A fold-out opens smoothly where the browser can do it (Chrome, Edge, Android). Elsewhere it opens at once. */
+@supports (interpolate-size: allow-keywords) {
+  details {
+    interpolate-size: allow-keywords;
+  }
+  details::details-content {
+    height: 0;
+    overflow: clip;
+    overflow-clip-margin: 6px;
+    transition:
+      height 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      content-visibility 220ms allow-discrete;
+  }
+  details[open]::details-content {
+    height: auto;
+  }
 }
 
 /* Subtle SVG fractal paper grain pinned over the canvas without hurting legibility */

@@ -20,9 +20,17 @@ function Field({ label, ...input }: { label: string } & InputHTMLAttributes<HTML
   );
 }
 
+/** Next to the button that was pressed, and it moves, so nobody presses again without seeing it. */
+export const AuthError = ({ text }: { text: string | null }) =>
+  text && (
+    <p role="alert" className="atlas-stamp-shake rounded-lg border border-[#B84A35]/40 bg-[#B84A35]/10 px-3.5 py-2.5 text-sm font-semibold text-[#A03D2A] dark:text-[#E5836B]">
+      {text}
+    </p>
+  );
+
 /** Google or email, for a player who is not signed in with a confirmed address. */
 export function SignIn() {
-  const { unconfirmed, authBusy, signInWithGoogle, signInWithEmail, createAccount, sendPasswordReset, clearAuthError } = useAuth();
+  const { unconfirmed, authBusy, authError, signInWithGoogle, signInWithEmail, createAccount, sendPasswordReset, clearAuthError } = useAuth();
   const [mode, setMode] = useState<Mode>('in');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -77,6 +85,7 @@ export function SignIn() {
             autoComplete={mode === 'new' ? 'new-password' : 'current-password'}
             onChange={(e) => setPassword(e.target.value)}
           />
+          <AuthError text={authError} />
           <div className="flex flex-wrap items-center gap-x-5 gap-y-3 pt-1">
             <AtlasButton type="submit" variant="forest" disabled={authBusy}>
               {authBusy ? 'One moment…' : mode === 'in' ? 'Sign in' : 'Create account'}
@@ -97,7 +106,7 @@ export function SignIn() {
 }
 
 function ConfirmEmail() {
-  const { unconfirmed, authBusy, sendConfirmation, checkConfirmation, signOutUser } = useAuth();
+  const { unconfirmed, authBusy, authError, sendConfirmation, checkConfirmation, signOutUser } = useAuth();
   const [note, setNote] = useState('');
   return (
     <>
@@ -132,6 +141,7 @@ function ConfirmEmail() {
         </button>
       </div>
       <p role="status" className={`mt-3 ${BODY}`}>{note}</p>
+      <AuthError text={authError} />
     </>
   );
 }

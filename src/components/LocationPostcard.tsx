@@ -39,11 +39,12 @@ export function LocationPostcard({
   className = '',
 }: LocationPostcardProps) {
   const [photo, setPhoto] = useState<LocationPhotoData | null>(null);
-  const [imgFailed, setImgFailed] = useState(false);
+  /** The flag stays until the whole photo is here, so there is never an empty frame. */
+  const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
-    setImgFailed(false);
+    setIsLoaded(false);
     setPhoto(null);
 
     fetchLocationPhoto(name, country, kind, controller.signal)
@@ -62,7 +63,7 @@ export function LocationPostcard({
   }, [name, country, kind]);
 
   const coordsText = formatCoords(photo?.lat, photo?.lon);
-  const hasUsablePhoto = Boolean(photo?.url && !imgFailed);
+  const hasUsablePhoto = isLoaded && photo !== null;
   const subLabel = kind === 'country' ? region || '' : [country, region].filter(Boolean).join(' · ');
 
   return (
@@ -70,27 +71,27 @@ export function LocationPostcard({
       <div
         className={`relative w-full overflow-hidden rounded-[3px] border border-[#383226]/45 dark:border-[#2E3B4A] bg-[#2A332C] dark:bg-[#0D1926] ${aspectClass}`}
       >
-        {hasUsablePhoto && photo ? (
-          <>
+        {/* Country Flag softly dimmed in the background */}
+        <div className="absolute inset-0 overflow-hidden bg-[#1F2922] dark:bg-[#0E141B]">
+          <CountryFlag
+            country={country}
+            isoCode={isoCode}
+            className="h-full w-full scale-105 opacity-72"
+            isBackdrop
+          />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[#1F2922]/36 dark:bg-[#0E141B]/42" />
+        </div>
+        {photo?.url && (
+          <div key={photo.url} className={`absolute inset-0 transition-opacity duration-300 ${isLoaded ? '' : 'opacity-0'}`}>
             <img
               src={photo.url}
               alt={`${name}${kind === 'city' ? `, ${country}` : ''}`}
               referrerPolicy="no-referrer"
-              onError={() => setImgFailed(true)}
-              className="h-full w-full object-cover atlas-photo-print transition-opacity duration-500"
+              onLoad={() => setIsLoaded(true)}
+              onError={() => setPhoto(null)}
+              className="h-full w-full object-cover atlas-photo-print"
             />
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 atlas-photo-grain" />
-          </>
-        ) : (
-          /* Country Flag softly dimmed in the background */
-          <div className="relative h-full w-full overflow-hidden bg-[#1F2922] dark:bg-[#0E141B]">
-            <CountryFlag
-              country={country}
-              isoCode={isoCode}
-              className="h-full w-full scale-105 opacity-72"
-              isBackdrop
-            />
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[#1F2922]/36 dark:bg-[#0E141B]/42" />
           </div>
         )}
 

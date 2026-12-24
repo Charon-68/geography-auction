@@ -51,7 +51,7 @@ export function CrewView(props: CrewViewProps) {
 }
 
 const Loading = ({ children = 'Opening your crew…' }: { children?: string }) => (
-  <p role="status" className={`py-24 text-center text-sm ${BODY}`}>
+  <p role="status" className={`atlas-late py-24 text-center text-sm ${BODY}`}>
     {children}
   </p>
 );

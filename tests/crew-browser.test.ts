@@ -45,7 +45,16 @@ test('a crew from the first invitation to leaving it', async () => {
   const { page: ada, errors: adaErrors, context: adaContext } = await openApp(browser, '/');
   await ada.getByRole('button', { name: /^Crew/ }).click();
   await ada.getByRole('button', { name: 'Sign in to start' }).click();
-  await signIn(ada, await newAccount('Ada'));
+  const adaEmail = await newAccount('Ada');
+  await ada.getByLabel('Email').fill(adaEmail);
+  await ada.getByLabel('Password').fill('not the password');
+  await ada.keyboard.press('Enter');
+  const refusal = ada.getByRole('alert');
+  await refusal.waitFor();
+  await ada.waitForTimeout(400);
+  assert.ok(await refusal.evaluate((el) => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight), 'a wrong password is said next to the button');
+  await check(ada, 'wrong password');
+  await signIn(ada, adaEmail);
   await ada.getByLabel('Name of the crew').fill('The Atlas Club');
   await check(ada, 'start a crew');
   await ada.getByRole('button', { name: 'Start', exact: true }).click();
