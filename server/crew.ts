@@ -25,7 +25,10 @@ const notFound = () => new Refusal(404, 'CREW_NOT_FOUND', 'That crew was not fou
 
 /** A room that plays for a crew. */
 export interface CrewNight {
+  crewId: string;
   crewName: string;
+  /** The day it was opened on, as the browser named it. */
+  today: unknown;
   /** Enters a finished match, with what each player is ranked by, by uid. Only the crew's members count. */
   record: (game: string, scores: Record<string, number>) => Promise<void>;
 }
@@ -52,6 +55,27 @@ function crewName(raw: unknown): string {
   const name = typeof raw === 'string' ? raw.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) : '';
   if (!name) throw new Refusal(400, 'INVALID_NAME', 'Give your crew a name.');
   return name;
+}
+
+export function crewNight(ledger: DurableMatchLedger, { crewId, crewName, today }: Pick<CrewNight, 'crewId' | 'crewName' | 'today'>): CrewNight {
+  return {
+    crewId,
+    crewName,
+    today,
+    record: async (game, scores) => {
+      try {
+        const now = Date.now();
+        const crew = await ledger.updateCrew(crewId, () => null);
+        if (!crew) return; // everybody has left, and the crew is gone
+        const theirs = Object.fromEntries(membersHere(crew).flatMap((m) => (Object.hasOwn(scores, m.uid) ? [[m.uid, scores[m.uid]]] : [])));
+        // A night belongs to the evening it began on, also when it ends after midnight.
+        const week = [weekOf(dayOf({ body: { today }, now })), crew.startedWeek].sort()[1];
+        await ledger.updateWeek(crewId, week, (stored) => withNight(stored, { at: now, name: game, scores: theirs }));
+      } catch (err) {
+        console.error('Crew could not record a game night:', err instanceof Error ? err.message : 'unknown error');
+      }
+    },
+  };
 }
 
 /** Friends' daily games on one board. Every route answers with the player's crews as they are allowed to see them. */
@@ -264,22 +288,7 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
       const { crewId, today } = (request ?? {}) as Record<string, unknown>;
       const crew = (await crewsOf(uid)).find((c) => c.id === crewId);
       if (!crew) throw notFound();
-      return {
-        crewName: crew.name,
-        record: async (game, scores) => {
-          try {
-            const now = Date.now();
-            const current = await ledger.updateCrew(crew.id, () => null);
-            if (!current) return; // everybody has left, and the crew is gone
-            const theirs = Object.fromEntries(membersHere(current).flatMap((m) => (Object.hasOwn(scores, m.uid) ? [[m.uid, scores[m.uid]]] : [])));
-            // A night belongs to the evening it began on, also when it ends after midnight.
-            const week = [weekOf(dayOf({ body: { today }, now })), crew.startedWeek].sort()[1];
-            await ledger.updateWeek(crew.id, week, (stored) => withNight(stored, { at: now, name: game, scores: theirs }));
-          } catch (err) {
-            console.error('Crew could not record a game night:', err instanceof Error ? err.message : 'unknown error');
-          }
-        },
-      };
+      return crewNight(ledger, { crewId: crew.id, crewName: crew.name, today });
     },
 
     /** Enters a daily of our own that this server has just scored. A failure here must not touch the daily itself. */

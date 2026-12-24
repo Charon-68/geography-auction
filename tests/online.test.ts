@@ -25,13 +25,13 @@ const { privateKey } = crypto.generateKeyPairSync('rsa', {
 
 let server: ChildProcess;
 
-async function startServer(): Promise<void> {
-  server = spawn(process.execPath, ['dist/server.mjs'], {
+async function spawnServer(port = PORT): Promise<ChildProcess> {
+  const child = spawn(process.execPath, ['dist/server.mjs'], {
     stdio: ['ignore', 'ignore', 'inherit'],
     env: {
       ...process.env,
       NODE_ENV: 'production',
-      PORT: String(PORT),
+      PORT: String(port),
       RECEIPT_SECRET,
       FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({
         project_id: PROJECT_ID,
@@ -42,7 +42,7 @@ async function startServer(): Promise<void> {
   });
   for (let i = 0; i < 100; i++) {
     try {
-      if ((await fetch(`${BASE}/api/health`)).ok) return;
+      if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return child;
     } catch {
       // not listening yet
     }
@@ -51,15 +51,19 @@ async function startServer(): Promise<void> {
   throw new Error('server did not start');
 }
 
-async function stopServer(): Promise<void> {
-  const exited = new Promise((r) => server.once('exit', r));
-  server.kill('SIGTERM');
+async function startServer(): Promise<void> {
+  server = await spawnServer();
+}
+
+async function stopServer(child = server): Promise<void> {
+  const exited = new Promise((r) => child.once('exit', r));
+  child.kill('SIGTERM');
   await exited;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function call(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; data: any }> {
-  const res = await fetch(BASE + path, {
+async function call(path: string, body?: unknown, headers: Record<string, string> = {}, base = BASE): Promise<{ status: number; data: any }> {
+  const res = await fetch(base + path, {
     method: body === undefined ? 'GET' : 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -83,7 +87,7 @@ function sign(receipt: SignedMatchReceipt): SignedMatchReceipt {
 }
 
 before(startServer);
-after(stopServer);
+after(() => stopServer());
 
 test('serves the app but not the server bundle', async () => {
   const index = await fetch(`${BASE}/`);
@@ -108,7 +112,13 @@ test('serves the app but not the server bundle', async () => {
 
 type TestUser = Awaited<ReturnType<typeof signInTestUser>>;
 /** Two signed-in players bid through a whole match. */
-async function playSignedMatch(names: [string, string], commission: RoomSettings['commission'], hotPotato = false, openNight?: (host: TestUser, guest: TestUser) => Promise<object>) {
+async function playSignedMatch(
+  names: [string, string],
+  commission: RoomSettings['commission'],
+  hotPotato = false,
+  openNight?: (host: TestUser, guest: TestUser) => Promise<object>,
+  midway?: () => Promise<void>
+) {
   const [alice, bob] = [await signInTestUser(names[0]), await signInTestUser(names[1])];
 
   const created = await call(
@@ -136,6 +146,7 @@ async function playSignedMatch(names: [string, string], commission: RoomSettings
   let sawBidding = false;
   for (let step = 0; snap.gameState?.phase !== 'RESULTS'; step++) {
     assert.ok(step < 100, 'match did not finish');
+    if (step === 5) await midway?.();
     await new Promise((r) => setTimeout(r, 30)); // stay under the per-IP rate limit
     const gs = snap.gameState!;
     if (gs.phase === 'REVEALING') snap = await act(host, { type: 'auction:revealComplete' });
@@ -484,6 +495,60 @@ test('an empty table stops, and carries on when somebody returns', async () => {
   assert.deepEqual([gameState!.phase, gameState!.lotNumber, gameState!.bidHistory.length], ['BIDDING', 1, 0]);
 });
 
+test('a match goes on after the server was restarted', async () => {
+  const { roomCode, host, guest, send, view, until } = await startRoom();
+  await until('BIDDING');
+  const buyer = (await view(host)).gameState!.activePlayerId === host.playerId ? host : guest;
+  await send(buyer, { type: 'auction:bid', amount: 30 });
+  await send(buyer === host ? guest : host, { type: 'auction:pass' });
+  await send(host, { type: 'auction:nextLot' });
+  await until('BIDDING');
+  await send(guest, { type: 'auction:setLimit', limit: 20 });
+  const before = await view(host);
+
+  await stopServer();
+  await startServer();
+  const [after, again] = await Promise.all([view(host), view(host)]); // both ask at once, and the room comes back once
+  assert.ok(after.rev! > before.rev!, 'browsers ignore a snapshot that looks older than theirs');
+  assert.equal(after.gameState!.lotNumber, 2);
+  assert.equal(after.gameState!.currentCity!.id, before.gameState!.currentCity!.id);
+  assert.deepEqual(after.gameState!.players, before.gameState!.players);
+  assert.deepEqual(after.members, before.members);
+  assert.equal(again.gameState!.lotNumber, 2);
+  assert.equal((await view(guest)).myLimit, 20, 'a private limit is still there');
+  assert.equal(after.myLimit, null, 'and still private');
+
+  const done = await until('SOLD_BANNER');
+  assert.equal(done.gameState!.lotNumber, 2, 'the clock runs again');
+  const stranger = await call(`/api/rooms/${roomCode}/state`, undefined, { ...bearer('x'.repeat(48)), 'X-Player-Id': host.playerId });
+  assert.equal(stranger.status, 401, 'a seat still needs its own key');
+  assert.equal((await call('/api/rooms/join', { roomCode: 'ZZZZ', playerName: 'X' })).status, 404);
+});
+
+test('during an update the new server takes a running room over from the old one', async () => {
+  const { roomCode, host, guest, view, until } = await startRoom({ citiesPerPlayer: 3 });
+  await until('BIDDING');
+  const active = (await view(host)).gameState!.activePlayerId === host.playerId ? host : guest;
+  const other = active === host ? guest : host;
+  const next = await spawnServer(PORT + 7);
+  const newBase = `http://127.0.0.1:${PORT + 7}`;
+  const act = (seat: Seat, message: object) => call('/api/rooms/action', { roomCode, playerId: seat.playerId, message }, bearer(seat.sessionToken), newBase);
+  try {
+    // Not saved yet, so only the old server knows about this bid.
+    await call('/api/rooms/action', { roomCode, playerId: active.playerId, message: { type: 'auction:bid', amount: 40 } }, bearer(active.sessionToken));
+    const stream = await fetch(`${BASE}/api/rooms/${roomCode}/stream`, { headers: { ...bearer(other.sessionToken), 'X-Player-Id': other.playerId } });
+    const closed = stream.text();
+    const taken = await act(other, { type: 'auction:pass' });
+    assert.equal(taken.status, 200, JSON.stringify(taken.data));
+    const { lastSold } = (taken.data.snapshot as RoomSnapshot).gameState!;
+    assert.deepEqual([lastSold?.playerId, lastSold?.price], [active.playerId, 40], 'the bid came along');
+    await closed; // the old server hangs up, so that the browser asks the new one
+  } finally {
+    await stopServer(next);
+  }
+  assert.equal((await view(host)).gameState!.soldCount, 1, 'and the old address finds it again');
+});
+
 test('a rematch leaves out players who are gone', async () => {
   const created = await call('/api/rooms/create', { playerName: 'Host', settings: { citiesPerPlayer: 2, startingBudget: 100 } });
   const roomCode: string = created.data.roomCode;
@@ -828,6 +893,9 @@ test('a game night is recorded by the server, once, for the crew it was opened f
   const { alice, bob, host, guest, snap } = await playSignedMatch(['nina', 'omar'], 'classic', true, async (nina, omar) => {
     two = await crewOfTwo(nina, omar);
     return { crewId: two.crew.id, today: getUtcDayKey() };
+  }, async () => {
+    await stopServer(); // an update in the middle of the evening
+    await startServer();
   });
   assert.equal(snap.crewName, 'Night Owls');
   await new Promise((r) => setTimeout(r, 300));

@@ -48,7 +48,7 @@ import {
   type SyncedSoundEvent,
 } from './src/types/multiplayer';
 import { createFirebaseServerRuntime, ReplayDetectedError } from './server/firebaseAdmin';
-import { mountCrew, Refusal, type CrewNight } from './server/crew';
+import { crewNight, mountCrew, Refusal, type CrewNight } from './server/crew';
 import { mountMapple } from './server/mapple';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -62,6 +62,10 @@ const MIN_PLAYERS = 2;
 const HOST_FAILOVER_MS = 18_000;
 const EMPTY_ROOM_TTL_MS = 15 * 60_000;
 const MAX_ROOM_IDLE_MS = 3 * 60 * 60_000;
+/** How long everybody has to come back after the server was replaced. */
+const COMEBACK_MS = 15_000;
+/** Added to the revision of a room that comes back: browsers ignore snapshots older than the one they have. */
+const REVIVED_AHEAD = 1000;
 const AUTO_ROULETTE_DELAYS = [95, 105, 120, 140, 165, 200, 245, 300, 370, 460];
 
 interface InternalMember {
@@ -108,6 +112,9 @@ interface RoomRecord {
   hostTransferTimer: NodeJS.Timeout | null;
   sseClients: Set<{ memberId: string; res: express.Response }>;
   lastActivityAt: number;
+  /** What `keepRoom` saved last, and the saves still on their way. */
+  savedStep: string;
+  saving: Promise<void>;
 }
 
 interface RaceRecord {
@@ -486,11 +493,15 @@ function startRace(room: RoomRecord): void {
   const endsAt = startsAt + raceQuiz(room.settings.quiz!, seed).limitMs!;
   room.race = { seed, startsAt, endsAt, over: false, runs: new Map() };
   room.status = 'PLAYING';
+  scheduleRaceEnd(room, endsAt);
+  broadcastRoom(room, { type: 'reveal' });
+}
+
+function scheduleRaceEnd(room: RoomRecord, endsAt: number): void {
   scheduleRoomTimer(room, endsAt + RACE_LATE_MS - Date.now(), () => {
     finishRace(room);
     broadcastRoom(room, { type: 'victory' });
   });
-  broadcastRoom(room, { type: 'reveal' });
 }
 
 /** Hands a finished match to the crew this room plays for. `ranking` is by seat. */
@@ -611,6 +622,124 @@ function broadcastRoom(room: RoomRecord, soundCue?: SoundCuePayload): void {
   for (const client of room.sseClients) {
     sendSse(client.res, messageFor(client.memberId));
   }
+  // Once a lot, not once a bid: the free database takes 20,000 writes a day.
+  const phase = room.gameState?.phase ?? '';
+  const isMidLot = ['REVEALING', 'BIDDING', 'SOLD_BANNER', 'UNSOLD_BANNER'].includes(phase);
+  const step = [room.status, room.members.length, room.gameState?.lotNumber, isMidLot || phase, room.race?.startsAt, room.race?.over].join();
+  if (step !== room.savedStep) {
+    room.savedStep = step;
+    keepRoom(room);
+  }
+}
+
+/** The room as it is stored: everything but the connections and the timers. */
+function packRoom({ members, bidLimits, fieldNotes, race, crewNight: night, timers: _timers, hostTransferTimer: _transfer, sseClients: _clients, saving: _saving, ...rest }: RoomRecord) {
+  return {
+    ...rest,
+    members: members.map(({ socket: _socket, sseCount: _count, disconnectTimer: _timer, ...member }) => member),
+    bidLimits: [...bidLimits],
+    fieldNotes: [...fieldNotes],
+    race: race && { ...race, runs: [...race.runs] },
+    crewNight: night && { crewId: night.crewId, crewName: night.crewName, today: night.today },
+  };
+}
+
+/** Saves one after the other. If another server has the room by now, this one lets go of it. */
+function keepRoom(room: RoomRecord, isLast = false): void {
+  firebaseRuntime.rooms.watch(handOver);
+  room.saving = room.saving
+    .then(() => firebaseRuntime.rooms.save(room.code, packRoom(room), isLast))
+    .then(
+      (isOurs) => {
+        if (!isOurs) dropRoom(room);
+      },
+      (err) => console.warn('Could not save a room:', err instanceof Error ? err.message : 'unknown error')
+    );
+}
+
+/** Ends the room on this server. Its browsers then ask again, and reach whichever server has it. */
+function dropRoom(room: RoomRecord): void {
+  clearRoomTimers(room);
+  if (room.hostTransferTimer) clearTimeout(room.hostTransferTimer);
+  for (const m of room.members) if (m.disconnectTimer) clearTimeout(m.disconnectTimer);
+  for (const client of room.sseClients) {
+    try {
+      client.res.end();
+    } catch {
+      // ignore
+    }
+  }
+  room.sseClients.clear();
+  if (rooms.get(room.code) === room) rooms.delete(room.code);
+}
+
+/** For good: nobody is coming back. */
+function closeRoom(room: RoomRecord): void {
+  dropRoom(room);
+  room.saving = room.saving.then(() => firebaseRuntime.rooms.forget(room.code)).catch(() => {}); // the sweep gets it later
+}
+
+/** Gives a room up as it is at this moment, for the server that asked for it or the one that starts next. */
+function handOver(code: string): Promise<void> | undefined {
+  const room = rooms.get(code);
+  if (!room) return undefined;
+  dropRoom(room);
+  keepRoom(room, true);
+  return room.saving;
+}
+
+/** Carries on with a room that another server had. */
+function reviveRoom(saved: ReturnType<typeof packRoom>): void {
+  const room: RoomRecord = {
+    ...saved,
+    rev: saved.rev + REVIVED_AHEAD,
+    soundSeq: saved.soundSeq + REVIVED_AHEAD,
+    members: saved.members.map((m) => ({ ...m, socket: null, sseCount: 0, disconnectTimer: null })),
+    bidLimits: new Map(saved.bidLimits),
+    fieldNotes: new Map(saved.fieldNotes),
+    race: saved.race && { ...saved.race, runs: new Map(saved.race.runs) },
+    crewNight: saved.crewNight && crewNight(firebaseRuntime.ledger, saved.crewNight),
+    timers: new Set(),
+    turnDeadlineAt: null,
+    hostTransferTimer: null,
+    sseClients: new Set(),
+    lastActivityAt: Date.now(),
+    saving: Promise.resolve(),
+  };
+  rooms.set(room.code, room);
+  firebaseRuntime.rooms.watch(handOver);
+  // Everybody lost the line at once, so nobody is treated as away before they had time to come back.
+  for (const m of room.members) if (m.connected) scheduleMemberOffline(room, m, COMEBACK_MS);
+  if (room.race && !room.race.over) return scheduleRaceEnd(room, room.race.endsAt);
+  switch (room.gameState?.phase) {
+    case 'REVEALING':
+      return startRevealingPhaseTimer(room);
+    case 'BIDDING':
+      return startTurnTimer(room);
+    case 'SOLD_BANNER':
+    case 'UNSOLD_BANNER':
+      return scheduleRoomTimer(room, 2500, () => advanceRoom(room));
+    case 'AUTO_AWARD':
+      return scheduleAutoAwardChoreography(room);
+    case 'REVEAL_CEREMONY':
+      room.revealSync = { ...room.revealSync!, activeRevealId: null, beat: 'idle' };
+      if (room.revealSync.autoPlay) scheduleRoomTimer(room, 800, () => triggerRevealNextItem(room, true));
+  }
+}
+
+const finding = new Map<string, Promise<void>>();
+/** Looks for a room this server does not know, which can be one from before an update. */
+function findRoom(code: string): Promise<void> {
+  const search =
+    finding.get(code) ??
+    firebaseRuntime.rooms
+      .take(code)
+      .then((saved) => {
+        if (saved && !rooms.has(code)) reviveRoom(saved as ReturnType<typeof packRoom>);
+      })
+      .finally(() => finding.delete(code));
+  finding.set(code, search);
+  return search;
 }
 
 function getRevealSequence(gs: AuctionGameState) {
@@ -1114,8 +1243,7 @@ function detachSocketFromRoom(ws: WebSocket, explicitLeave: boolean): void {
     if (room.status === 'LOBBY') {
       room.members.splice(idx, 1);
       if (room.members.length === 0) {
-        clearRoomTimers(room);
-        rooms.delete(room.code);
+        closeRoom(room);
         return;
       }
       if (room.hostId === memberId) {
@@ -1215,9 +1343,12 @@ function createRoomRecord(
     hostTransferTimer: null,
     sseClients: new Set(),
     lastActivityAt: Date.now(),
+    savedStep: '',
+    saving: Promise.resolve(),
   };
 
   rooms.set(code, room);
+  keepRoom(room);
   return { ok: true, room, host };
 }
 
@@ -1298,9 +1429,7 @@ function removeMemberFromRoomExplicit(room: RoomRecord, memberId: string): void 
   if (room.status === 'LOBBY') {
     room.members.splice(idx, 1);
     if (room.members.length === 0) {
-      clearRoomTimers(room);
-      if (room.hostTransferTimer) clearTimeout(room.hostTransferTimer);
-      rooms.delete(room.code);
+      closeRoom(room);
       return;
     }
     if (room.hostId === memberId) {
@@ -1338,7 +1467,7 @@ function markMemberConnected(room: RoomRecord, member: InternalMember): void {
   }
 }
 
-function scheduleMemberOffline(room: RoomRecord, member: InternalMember): void {
+function scheduleMemberOffline(room: RoomRecord, member: InternalMember, graceMs = 4_500): void {
   if (member.sseCount > 0 || (member.socket && member.socket.readyState === WebSocket.OPEN)) return;
   if (member.disconnectTimer) return;
   member.disconnectTimer = setTimeout(() => {
@@ -1351,7 +1480,7 @@ function scheduleMemberOffline(room: RoomRecord, member: InternalMember): void {
       promoteNextHostIfNeeded(room, false);
     }
     broadcastRoom(room);
-  }, 4_500);
+  }, graceMs);
 }
 
 function handleMessage(ws: WebSocket, raw: unknown): void {
@@ -1861,17 +1990,19 @@ async function startServer(): Promise<void> {
   });
 
   const ipRateBuckets = new Map<string, { windowStart: number; count: number }>();
-  const rateLimitMiddleware = (maxPerSec: number): express.RequestHandler => (req, res, next) => {
-    const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    const key = `${req.baseUrl}:${ip}`;
+  const isTooMany = (req: express.Request, what: string, max: number, windowMs: number): boolean => {
+    const key = `${what}:${req.ip || req.socket.remoteAddress || 'unknown'}`;
     const now = Date.now();
     let bucket = ipRateBuckets.get(key);
-    if (!bucket || now - bucket.windowStart > 1000) {
+    if (!bucket || now - bucket.windowStart > windowMs) {
       bucket = { windowStart: now, count: 0 };
       ipRateBuckets.set(key, bucket);
     }
     bucket.count += 1;
-    if (bucket.count > maxPerSec) {
+    return bucket.count > max;
+  };
+  const rateLimitMiddleware = (maxPerSec: number): express.RequestHandler => (req, res, next) => {
+    if (isTooMany(req, req.baseUrl, maxPerSec, 1000)) {
       res.status(429).json({ ok: false, code: 'RATE_LIMIT', message: 'Too many requests.' });
       return;
     }
@@ -2185,6 +2316,22 @@ async function startServer(): Promise<void> {
         message: 'Could not load verified matches right now.',
       });
     }
+  });
+
+  // The room may be one from before an update: fetch it before the routes below look for it. A code that leads nowhere
+  // costs a read, so one address gets only so many tries.
+  app.use('/api/rooms', (req, res, next) => {
+    const code = normalizeRoomCode(req.body?.roomCode ?? /^\/(\w{4})\/(state|stream)$/.exec(req.path)?.[1]);
+    if (code.length !== 4 || rooms.has(code)) return next();
+    const busy = () => res.status(503).json({ ok: false, code: 'TRY_AGAIN', message: 'The server has just restarted. Try again in a moment.' });
+    if (shuttingDown || (!finding.has(code) && isTooMany(req, 'find', 20, 60_000))) return busy();
+    findRoom(code).then(
+      () => next(),
+      (err) => {
+        console.warn('Could not look for a room:', err instanceof Error ? err.message : 'unknown error');
+        busy();
+      }
+    );
   });
 
   // Binds an authenticated Firebase UID to an active room seat strictly prior to RESULTS.
@@ -2515,25 +2662,10 @@ async function startServer(): Promise<void> {
         ipRateBuckets.delete(ip);
       }
     }
-    for (const [code, room] of rooms) {
+    for (const room of rooms.values()) {
       const anyConnected = room.members.some((m) => m.connected);
       const idleMs = now - room.lastActivityAt;
-      if ((!anyConnected && idleMs > EMPTY_ROOM_TTL_MS) || idleMs > MAX_ROOM_IDLE_MS) {
-        clearRoomTimers(room);
-        if (room.hostTransferTimer) clearTimeout(room.hostTransferTimer);
-        for (const m of room.members) {
-          if (m.disconnectTimer) clearTimeout(m.disconnectTimer);
-        }
-        for (const client of room.sseClients) {
-          try {
-            client.res.end();
-          } catch {
-            // ignore
-          }
-        }
-        room.sseClients.clear();
-        rooms.delete(code);
-      }
+      if ((!anyConnected && idleMs > EMPTY_ROOM_TTL_MS) || idleMs > MAX_ROOM_IDLE_MS) closeRoom(room);
     }
   }, 5 * 60_000);
 
@@ -2543,31 +2675,17 @@ async function startServer(): Promise<void> {
   });
 
   let shuttingDown = false;
-  const shutdown = () => {
+  const shutdown = async () => {
     if (shuttingDown) return;
     shuttingDown = true;
     clearInterval(heartbeatInterval);
     clearInterval(cleanupInterval);
-    for (const room of rooms.values()) {
-      clearRoomTimers(room);
-      if (room.hostTransferTimer) clearTimeout(room.hostTransferTimer);
-      for (const m of room.members) {
-        if (m.disconnectTimer) clearTimeout(m.disconnectTimer);
-      }
-      for (const client of room.sseClients) {
-        try {
-          client.res.end();
-        } catch {
-          // ignore
-        }
-      }
-      room.sseClients.clear();
-    }
+    setTimeout(() => process.exit(0), 10_000).unref(); // the host allows 30 seconds
     wss.close();
+    await Promise.all([...rooms.keys()].map(handOver));
     server.close(() => {
       process.exit(0);
     });
-    setTimeout(() => process.exit(0), 5_000).unref();
   };
 
   process.on('SIGTERM', shutdown);
@@ -2575,6 +2693,7 @@ async function startServer(): Promise<void> {
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Meridian server running on http://0.0.0.0:${PORT}`);
+    void firebaseRuntime.rooms.sweep().catch(() => {}); // next time, then
   });
 }
 
