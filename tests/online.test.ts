@@ -19,8 +19,11 @@ import type { LearnRecord } from '../src/engine/learn';
 import { nextPair } from '../src/engine/taste';
 import type { Notes } from '../src/types/notes';
 import type { RoomSettings, RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
+import { RoomStore } from '../server/roomStore';
 
 const PORT = 3987;
+/** Looks into the database the way the server does, past the rules. */
+const db = getFirestore(initializeApp({ projectId: PROJECT_ID }, 'looking inside'));
 const BASE = `http://127.0.0.1:${PORT}`;
 const RECEIPT_SECRET = crypto.randomBytes(32).toString('hex');
 // Throwaway key: the emulators need a well-formed service account but never check it.
@@ -295,6 +298,7 @@ function dailyLimits(dayKey: string) {
 
 test('the server scores a daily from its limits, once per player per day', async () => {
   const [erin, frank] = [await signInTestUser('erin'), await signInTestUser('frank')];
+  const ours = [erin, frank].map(({ uid }) => `Player ${uid.slice(-8)}`); // other tests save a daily at the same time
   const today = getUtcDayKey();
   const { limits, score, rank } = dailyLimits(today);
   const submit = (idToken: string, body: object) => call('/api/daily/submit', body, bearer(idToken));
@@ -310,10 +314,10 @@ test('the server scores a daily from its limits, once per player per day', async
     assert.equal((await submit(erin.idToken, { dayKey, limits: dailyLimits(dayKey).limits })).data.code, 'DAY_CLOSED', dayKey);
   }
 
-  const first = await submit(erin.idToken, { dayKey: today, limits, displayName: 'Erin', score: 1500 });
+  const first = await submit(erin.idToken, { dayKey: today, limits, displayName: ours[0], score: 1500 });
   assert.equal(first.status, 200, JSON.stringify(first.data));
-  assert.deepEqual(first.data.entry, { displayName: 'Erin', score, rank, streak: 1 });
-  const race = await Promise.all([1, 2].map(() => submit(frank.idToken, { dayKey: today, limits })));
+  assert.deepEqual(first.data.entry, { displayName: ours[0], score, rank, streak: 1 });
+  const race = await Promise.all([1, 2].map(() => submit(frank.idToken, { dayKey: today, limits, displayName: ours[1] })));
   assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
 
   const again = await submit(erin.idToken, { dayKey: today, limits, displayName: 'Other' });
@@ -322,7 +326,7 @@ test('the server scores a daily from its limits, once per player per day', async
 
   const board = await call(`/api/daily/leaderboard?day=${today}`);
   assert.equal(board.status, 200);
-  assert.equal(board.data.items.length, 2);
+  assert.equal(board.data.items.filter((i: { displayName: string }) => ours.includes(i.displayName)).length, 2);
   assert.deepEqual(Object.keys(board.data.items[0]).sort(), ['displayName', 'rank', 'score', 'streak']);
   assert.ok(!JSON.stringify(board.data).includes(erin.uid));
   for (const day of ['', 'x', '2020-01-01']) assert.equal((await call(`/api/daily/leaderboard?day=${day}`)).status, 400, day);
@@ -500,6 +504,39 @@ test('a limit never extends the clock, and a manual move or leaving clears it', 
   assert.equal((await until('SOLD_BANNER')).gameState!.lastSold!.price, 10);
 });
 
+test('every visitor has limits of their own, also behind the addresses that Render adds', async () => {
+  // What Render sends: the visitor, then Cloudflare and Render itself. Anything before that the visitor made up.
+  const join = async (roomCode: string, ip: string, madeUp = '192.0.2.1') =>
+    (await call('/api/rooms/join', { roomCode, playerName: 'Guest' }, { 'X-Forwarded-For': `${madeUp}, ${ip}, 162.158.79.68, 10.226.0.196` })).status;
+  const tried: number[] = [];
+  for (let i = 0; i < 21; i++) tried.push(await join(`ZZ${String.fromCharCode(65 + i)}Z`, '198.51.100.7', `192.0.2.${i}`));
+  assert.deepEqual([tried[0], tried.at(-1)], [404, 503], 'guessing codes is limited, whatever the visitor says');
+  assert.equal(await join('ZZZZ', '203.0.113.9'), 404, 'somebody else may still mistype one');
+});
+
+test('one visitor keeps twenty rooms open at most, and others can still open theirs', async () => {
+  const open = (ip: string) => call('/api/rooms/create', { playerName: 'Host' }, { 'X-Forwarded-For': `${ip}, 162.158.79.68, 10.226.0.196` });
+  const [mine, theirs] = ['198.51.100.20', '203.0.113.20'];
+  const made = [];
+  for (let i = 0; i < 20; i++) made.push(await open(mine));
+  assert.deepEqual([...new Set(made.map((r) => r.status))], [200]);
+  const refused = await open(mine);
+  assert.deepEqual([refused.status, refused.data.code], [503, 'TOO_MANY_ROOMS']);
+  assert.equal((await open(theirs)).status, 200);
+  const [{ data }] = made;
+  await call('/api/rooms/action', { roomCode: data.roomCode, playerId: data.playerId, message: { type: 'room:leave' } }, bearer(data.sessionToken));
+  assert.equal((await open(mine)).status, 200, 'a closed room makes space');
+});
+
+test('rooms have one way in, the one with limits', async () => {
+  const answer = await new Promise((resolve) => {
+    const socket = new WebSocket(`${BASE.replace('http', 'ws')}/ws`);
+    socket.onopen = () => (socket.close(), resolve('open'));
+    socket.onerror = () => resolve('closed');
+  });
+  assert.equal(answer, 'closed');
+});
+
 test('a player who left gets a short clock, and a full one on returning', async () => {
   const { roomCode, host, guest, send, view, until } = await startRoom();
   await send(host, { type: 'auction:revealComplete' });
@@ -521,6 +558,41 @@ test('an empty table stops, and carries on when somebody returns', async () => {
   const back = await call('/api/rooms/rejoin', { roomCode, ...guest });
   const { gameState } = back.data.snapshot as RoomSnapshot;
   assert.deepEqual([gameState!.phase, gameState!.lotNumber, gameState!.bidHistory.length], ['BIDDING', 1, 0]);
+});
+
+test('a match ends when everyone who still needs places has gone', async () => {
+  const { data: host } = await call('/api/rooms/create', { playerName: 'Host', settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100 } });
+  const { roomCode } = host;
+  const guests: Seat[] = [];
+  for (const playerName of ['Ann', 'Ben']) guests.push((await call('/api/rooms/join', { roomCode, playerName })).data);
+  const send = async (seat: Seat, message: object): Promise<RoomSnapshot> =>
+    (await call('/api/rooms/action', { roomCode, playerId: seat.playerId, message }, bearer(seat.sessionToken))).data.snapshot;
+  const view = async (): Promise<RoomSnapshot> =>
+    (await call(`/api/rooms/${roomCode}/state`, undefined, { ...bearer(host.sessionToken), 'X-Player-Id': host.playerId })).data.snapshot;
+  await send(host, { type: 'room:start' });
+
+  const isFull = ({ gameState }: RoomSnapshot) => gameState!.players.find((p) => p.id === host.playerId)!.cities.length === 2;
+  let snap = await view();
+  for (let i = 0; i < 300 && !isFull(snap); i++) {
+    const { phase, activePlayerId } = snap.gameState!;
+    if (phase === 'REVEALING') await send(host, { type: 'auction:revealComplete' });
+    else if (phase !== 'BIDDING') await send(host, { type: 'auction:nextLot' });
+    else if (activePlayerId === host.playerId) await send(host, { type: 'auction:bid', amount: 10 });
+    else await send(guests.find((g) => g.playerId === activePlayerId)!, { type: 'auction:pass' });
+    await new Promise((r) => setTimeout(r, 50));
+    snap = await view();
+  }
+  assert.ok(isFull(snap));
+  for (const guest of guests) await send(guest, { type: 'room:leave' });
+
+  const { lotNumber } = snap.gameState!;
+  for (let i = 0; i < 200 && snap.gameState!.phase !== 'AUTO_AWARD' && snap.gameState!.lotNumber < lotNumber + 2; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    snap = await view();
+  }
+  const { phase, autoAwardQueue } = snap.gameState!;
+  assert.equal(phase, 'AUTO_AWARD');
+  assert.ok(guests.some((g) => g.playerId === autoAwardQueue!.playerId));
 });
 
 test('a match goes on after the server was restarted', async () => {
@@ -559,7 +631,7 @@ test('a room whose host is gone gets another one, also after a restart', async (
   const waiting: string = lobby.roomCode;
   await stopServer();
   // As if both hosts had lost their connection a minute before the restart.
-  const saved = getFirestore(initializeApp({ projectId: PROJECT_ID }, 'saved rooms')).collection('savedRooms');
+  const saved = db.collection('savedRooms');
   for (const code of [match.roomCode, waiting]) {
     const doc = saved.doc(code);
     const room = JSON.parse(gunzipSync((await doc.get()).get('state') as Buffer).toString());
@@ -581,6 +653,53 @@ test('a room whose host is gone gets another one, also after a restart', async (
   await new Promise((r) => setTimeout(r, 100));
   const ben = (await call('/api/rooms/join', { roomCode: waiting, playerName: 'Ben' })).data as Seat;
   assert.ok(await hostIs(ben, waiting), 'and whoever comes to a lobby without its host can start it');
+});
+
+test('the leaderboard is read once, however long a list is asked for', async () => {
+  const names = async (limit: number) => (await call(`/api/leaderboard?mode=countries&limit=${limit}`)).data.items.map((r: { displayName: string }) => r.displayName);
+  const rows = db.collection('leaderboard');
+  const add = (displayName: string, normalizedPct: number) =>
+    rows.doc(`test-${displayName}`).set({ visibility: 'public', serverVerified: true, mode: 'countries', displayName, normalizedPct, createdAtMs: 1 });
+  try {
+    await Promise.all([add('First', 99), add('Second', 98), add('Third', 97)]);
+    assert.deepEqual(await names(2), ['First', 'Second']);
+    await add('Later', 100);
+    assert.deepEqual(await names(3), ['First', 'Second', 'Third'], 'another length is not another read');
+  } finally {
+    await Promise.all(['First', 'Second', 'Third', 'Later'].map((name) => rows.doc(`test-${name}`).delete()));
+  }
+});
+
+test('a room is saved every few seconds at most, and what is newer comes along later', async () => {
+  const { roomCode, host, send } = await startRoom();
+  const doc = db.collection('savedRooms').doc(roomCode);
+  const saves: string[] = [];
+  const stop = doc.onSnapshot((snap) => void saves.push(snap.exists ? JSON.parse(gunzipSync(snap.get('state') as Buffer).toString()).status : 'none'));
+  try {
+    for (let i = 0; i < 10; i++) {
+      await send(host, { type: 'room:backToLobby' });
+      await send(host, { type: 'room:start' });
+    }
+    await new Promise((r) => setTimeout(r, 500));
+    assert.ok(saves.length <= 3, `${saves.length} saves in a second`);
+    await new Promise((r) => setTimeout(r, 5000));
+    await send(host, { type: 'room:backToLobby' });
+    for (let i = 0; i < 20 && saves.at(-1) !== 'LOBBY'; i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(saves.at(-1), 'LOBBY');
+  } finally {
+    stop();
+  }
+});
+
+test('saving rooms has a budget, but the last save always goes through', async () => {
+  const store = new RoomStore(db, 2);
+  const code = `T${crypto.randomUUID()}`;
+  const kept = async () => JSON.parse(gunzipSync((await db.collection('savedRooms').doc(code).get()).get('state') as Buffer).toString()).lot;
+  for (const lot of [1, 2, 3, 4]) assert.equal(await store.save(code, { lot }, false), true, 'the room goes on either way');
+  assert.equal(await kept(), 2);
+  await store.save(code, { lot: 5 }, true);
+  assert.equal(await kept(), 5);
+  await store.forget(code);
 });
 
 test('during an update the new server takes a running room over from the old one', async () => {

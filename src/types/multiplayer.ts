@@ -211,22 +211,6 @@ export interface StoredRoomSession {
 // Client -> Server commands
 export type ClientMessage =
   | {
-      type: 'room:create';
-      playerName: string;
-      settings?: Partial<RoomSettings>;
-    }
-  | {
-      type: 'room:join';
-      roomCode: string;
-      playerName: string;
-    }
-  | {
-      type: 'room:rejoin';
-      roomCode: string;
-      playerId: string;
-      sessionToken: string;
-    }
-  | {
       type: 'room:leave';
     }
   | {
@@ -306,20 +290,10 @@ export type ClientMessage =
     }
   | {
       type: 'reveal:finish';
-    }
-  | {
-      type: 'ping';
     };
 
 // Server -> Client events
 export type ServerMessage =
-  | {
-      type: 'room:joined';
-      roomCode: string;
-      playerId: string;
-      sessionToken: string;
-      snapshot: RoomSnapshot;
-    }
   | {
       type: 'room:state';
       snapshot: RoomSnapshot;
@@ -327,14 +301,6 @@ export type ServerMessage =
   | {
       type: 'room:left';
       reason?: string;
-    }
-  | {
-      type: 'room:error';
-      code: string;
-      message: string;
-    }
-  | {
-      type: 'pong';
     };
 
 export function maskCityForClient(city: City): City {

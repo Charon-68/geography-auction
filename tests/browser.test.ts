@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { GAME_IDS, GAMES, isOwnGame } from '../src/engine/crew';
-import { quizForBoard } from '../src/engine/mapple';
+import { QUIZ_REGIONS, quizForBoard, REGION_LABELS } from '../src/engine/mapple';
 import { problems, violations } from './a11y';
 
 /** Another port lets parts of this file run side by side (--test-name-pattern). */
@@ -97,6 +97,11 @@ test('one person plays a whole match against the computer, through a refresh', a
   await page.keyboard.press('Space');
   await page.getByRole('region', { name: 'Final standings' }).waitFor();
   assert.deepEqual(await violations(page), []);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.waitForTimeout(300); // the page draws itself again first
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, 'the results fit a phone; their tables scroll by themselves');
+  }
   assert.equal(await page.evaluate(() => localStorage.getItem('meridian_pass_and_play_v1')), null, 'a finished match is not offered again');
   assert.deepEqual(errors, []);
   await context.close();
@@ -394,6 +399,28 @@ for (const [game, reason] of [['Neighbours', / touches .+\./], ['Odd one out', /
     await context.close();
   });
 }
+
+test('on a phone, the zoom buttons cover no country', async () => {
+  const { page, context, errors } = await open({ width: 320, height: 568 });
+  for (const region of QUIZ_REGIONS) {
+    await visit(page, '/mapple');
+    await page.getByRole('radio', { name: 'Find it' }).click();
+    await page.getByRole('main').getByRole('tab', { name: REGION_LABELS[region], exact: true }).click();
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    const covered = await page.getByRole('button', { name: 'Zoom in' }).evaluate(async (button) => {
+      while (!document.querySelector('[data-code]')) await new Promise(requestAnimationFrame);
+      const box = button.parentElement!.getBoundingClientRect();
+      const parts = [...document.querySelectorAll('[data-code]')].map((el) => {
+        const { left, right, top, bottom } = el.getBoundingClientRect();
+        return { code: el.getAttribute('data-code'), isUnder: left > box.left && right < box.right && top > box.top && bottom < box.bottom };
+      });
+      return parts.filter((p) => p.isUnder && parts.every((q) => q.code !== p.code || q.isUnder)).map((p) => p.code);
+    });
+    assert.deepEqual(covered, [], region);
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+});
 
 test('Order it: drag, tap and keys place a card, and a card let go outside the list costs nothing', async () => {
   const { page, context, errors, check, fits } = await openQuickGame('Order it');

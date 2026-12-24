@@ -6,6 +6,9 @@ import type { Firestore } from 'firebase-admin/firestore';
 const KEEP_MS = 3 * 60 * 60_000;
 const HANDOVER_TRIES = 12;
 const HANDOVER_STEP_MS = 250;
+/** Of the 20,000 writes a day that the free database allows, rooms get half: this many at once, and this many more an hour. */
+const SAVES = 5000;
+const SAVES_PER_HOUR = 200;
 
 /**
  * Running rooms, kept so that a new server can carry on with them. During an update the old and the new server run side by
@@ -15,12 +18,13 @@ const HANDOVER_STEP_MS = 250;
 export class RoomStore {
   private readonly me = crypto.randomUUID();
   private isWatching = false;
+  private countedAt = Date.now();
 
-  constructor(private readonly db: Firestore | null) {}
+  constructor(private readonly db: Firestore | null, private savesLeft = SAVES) {}
 
-  /** Answers false once another server holds the room. The last save lets go of it. */
+  /** Answers false once another server holds the room. The last save lets go of it, and is the only one without a budget. */
   async save(code: string, room: object, isLast: boolean): Promise<boolean> {
-    if (!this.db) return true;
+    if (!this.db || !(this.maySave() || isLast)) return true;
     const ref = this.db.collection('savedRooms').doc(code);
     return this.db.runTransaction(async (tx) => {
       const holder = (await tx.get(ref)).get('holder');
@@ -28,6 +32,15 @@ export class RoomStore {
       tx.set(ref, { state: gzipSync(JSON.stringify(room)), savedAt: Date.now(), ...(isLast ? { holder: null, wantedBy: null } : { holder: this.me }) }, { merge: true });
       return true;
     });
+  }
+
+  private maySave(): boolean {
+    const hours = (Date.now() - this.countedAt) / 3_600_000;
+    this.countedAt = Date.now();
+    this.savesLeft = Math.min(SAVES, this.savesLeft + hours * SAVES_PER_HOUR);
+    if (this.savesLeft < 1) return false;
+    this.savesLeft--;
+    return true;
   }
 
   /** Takes a room over, from a server that is gone or from one that is still running. Null if there is no such room. */

@@ -5,6 +5,8 @@ import {
   createSeededRng, dailyMode, dailySeed, dailyStandings, getUtcDayKey, isLimitList, isOpenDay, maxLimit, playDaily, playersAfterLot, resolveSealedLot,
   DAILY_LOTS, DAILY_PICKS, DAILY_RIVALS, type DailyState,
 } from '../src/engine/daily';
+import type { DailyEntry } from '../src/types/multiplayer';
+import { liveDailyStreak, loadDaily, storeDaily } from '../src/utils/dailySave';
 import { reviewDaily } from '../src/engine/bestDaily';
 import { formatPoints } from '../src/engine/auction';
 import { buildDailyShareText } from '../src/utils/share';
@@ -138,4 +140,30 @@ test('the share text shows the result without naming a lot', () => {
   assert.ok(text.includes(day(1)) && text.includes(`${formatPoints(mine.totalScore)} / 300`), text);
   assert.equal(text.match(/🟩|🟨|🟥/gu)?.length, DAILY_PICKS);
   for (const { city } of state.players.flatMap((p) => p.cities)) assert.ok(!text.includes(city.name), city.name);
+});
+
+test('a shared browser keeps one Daily for every account and one for guests', () => {
+  const kept = new Map<string, string>();
+  const localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+  Object.assign(globalThis, { window: { localStorage } });
+  const dayKey = getUtcDayKey();
+  const entry = { streak: 3 } as DailyEntry;
+
+  storeDaily({ dayKey, limits: [100, 0], uid: 'ben', entry });
+  assert.deepEqual([loadDaily(null).limits, loadDaily('ann').limits], [[], []], 'a guest and another account can play');
+  storeDaily({ ...loadDaily('ann'), limits: [50] });
+  assert.deepEqual([loadDaily('ben').entry, liveDailyStreak('ben')], [entry, 3], 'and take nothing from the first one');
+  assert.deepEqual([loadDaily('ann').limits, loadDaily(null).limits], [[50], []]);
+  assert.deepEqual(loadDaily().limits, [50], 'until sign-in has loaded, the last player is the likely one');
+
+  storeDaily({ ...loadDaily(null), limits: [70] });
+  assert.deepEqual(loadDaily('ann').limits, [50]);
+  storeDaily(loadDaily('cleo'));
+  assert.deepEqual([loadDaily('cleo').limits, loadDaily(null).limits, loadDaily('dan').limits], [[70], [], []], 'a guest who signs in takes the game along, once');
+
+  // Stored by the version before this one: a single save, without a name until it was finished.
+  kept.set('meridian_daily_v1', JSON.stringify({ dayKey, limits: [30, 40] }));
+  assert.deepEqual([loadDaily('ann').limits, loadDaily(null).limits], [[30, 40], [30, 40]]);
+  kept.set('meridian_daily_v1', JSON.stringify({ dayKey, limits: [30, 40], uid: 'ben', entry }));
+  assert.deepEqual([loadDaily('ben').entry, loadDaily('ann').limits], [entry, []]);
 });

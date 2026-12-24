@@ -223,7 +223,7 @@ interface MapCanvasProps {
 }
 
 export function MapCanvas({
-  map, label, inPlay, marks, onTap, onHover, pointing = false, roams = false, pulse = true, className = '', zoomClassName = 'right-2 bottom-2', children,
+  map, label, inPlay, marks, onTap, onHover, pointing = false, roams = false, pulse = true, className = '', zoomClassName = 'left-2 bottom-2', children,
 }: MapCanvasProps) {
   const { boxRef, size, drawn, view, viewRef, maxZoom, moveTo, zoomAt } = map;
   const pointers = useRef(new Map<number, { x: number; y: number }>());

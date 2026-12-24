@@ -37,6 +37,9 @@ Updated 2026-12-25.
 - Background music written by the browser as you play, sounds in the same key, a short tune for every place, and vibration on Android. Sliders and switches sit behind the button next to the mute button.
 - Sign-in with Google or with email (new account, confirmation link, forgotten password), tested against the Auth emulator.
 
+## Bug hunt of 2026-12-25
+Ten fixes, each with a test that failed before: the results page fits a phone; an auction ends when everybody who still needs places has gone; Pass & Play saves an account's own score; the map's zoom buttons cover no country; Botswana and Zambia are not asked as neighbours; every visitor has limits of their own; one visitor cannot use up the free database or all rooms (`/ws` is gone); one Daily per account on a shared browser; 20 places got the right photo (Saly has none on Wikipedia and shows Senegal).
+
 ## Before production is fully live
 - [x] `VITE_FIREBASE_*` variables are in the live build, but with quotes around them, which broke Google sign-in until `envValue` removed them (found 2026-12-23)
 - [x] Google provider enabled and `huhdle.onrender.com` authorized (added by the owner on 2026-12-24)
@@ -50,12 +53,12 @@ Updated 2026-12-25.
 
 ## Known limits
 - City and country scores ship in the browser bundle, so a determined player can look them up.
-- Someone with two accounts can farm the leaderboard, or practise the Daily on one and score on the other.
+- Someone with two accounts can farm the leaderboard, or practise the Daily on one (or signed out) and score on the other.
 - Changing city or country scores, or the bots, changes the Daily being played that day. Results already saved stay as they are.
 - The live Daily streak is remembered per browser: on a new device it appears after that day's match is saved.
 - Mapple answers can be looked up or scripted. The server only refuses runs faster than 0.4 seconds per right answer, and a guest can replay the Mapple daily in another browser before signing in to save one.
 - Crew believes what is pasted or typed (typed results say so): it is for friends, not for strangers. The readers know the share text of nine outside games, and a site that changes its text needs a new reader (`GAMES` and `readShares` in `src/engine/crew.ts`); typing always works.
-- A server that crashes loses the lot being played: the room comes back as it was when that lot began. Without Firestore (local development) a restart ends live games.
+- A server that crashes loses the lot being played: the room comes back as it was when that lot began, or the one before if lots went by within seconds. Without Firestore (local development) a restart ends live games.
 - Whoever has a room's code can watch it as a TV. They see what every player sees, and phones in the room turn into paddles until somebody presses "Show everything here".
 - Render Free sleeps when idle, so the first visit can take up to a minute.
 - The first download is 290 kB of script (gzipped) plus fonts. Flags, charts, Mapple's map and Google sign-in follow in the background.
