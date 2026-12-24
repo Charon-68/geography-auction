@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { gameInfo, type CrewView, type GameId, type SavedShare } from '../../engine/crew';
+import type { CrewHistory } from '../../engine/crewHistory';
 import { callCrew, type CrewAnswer } from '../../services/crew';
 import { loadCrews, loadUnsent, localDay, storeCrews, storeUnsent } from '../../utils/crewSave';
 import { audio } from '../../utils/sound';
@@ -89,6 +90,15 @@ export function useCrew(user: User, displayName: string | undefined) {
     [call, user.uid]
   );
 
+  /** The history of one crew, or why it could not be read. */
+  const loadHistory = useCallback(
+    async (crewId: string): Promise<CrewHistory | string> => {
+      const answer = await call('/history', { crewId });
+      return 'crews' in answer ? answer.history! : answer.message;
+    },
+    [call]
+  );
+
   const refresh = useCallback(async () => {
     const answer = await call();
     setIsLoading(false);
@@ -114,6 +124,6 @@ export function useCrew(user: User, displayName: string | undefined) {
     };
   }, [refresh]);
 
-  return { crews, isLoading, isBusy, note, setNote, act, send, refresh };
+  return { crews, isLoading, isBusy, note, setNote, act, send, loadHistory, refresh };
 }
 export type CrewActions = ReturnType<typeof useCrew>;

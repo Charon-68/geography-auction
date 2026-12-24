@@ -46,7 +46,7 @@ export const MAX_MEMBERS = 12;
 export const MAX_CREWS = 3;
 export const UNDO_MS = 10 * 60_000;
 const COUNTED_DAYS = 5;
-const SEASON_WEEKS = 4;
+export const SEASON_WEEKS = 4;
 
 export interface Result {
   /** Higher is better; null is a failed puzzle. */
@@ -119,8 +119,10 @@ export function isCrewDayOpen(dayKey: unknown, now: number): dayKey is string {
 
 /** The Monday of a day's week. */
 export const weekOf = (dayKey: string) => addDays(dayKey, -((new Date(dayKey).getUTCDay() + 6) % 7));
+/** Whether no more results can come in for a week. */
+export const isWeekClosed = (week: string, now: number) => now >= dayClosesAt(addDays(week, 6));
 const thisWeek = (now: number) => weekOf(getUtcDayKey(new Date(now)));
-const daysOf = (week: string) => Array.from({ length: 7 }, (_, i) => addDays(week, i));
+export const daysOf = (week: string) => Array.from({ length: 7 }, (_, i) => addDays(week, i));
 const weeksBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / (7 * DAY_MS));
 
 /** The first week whose games can still change: none of its days has started anywhere. */
@@ -400,7 +402,7 @@ export interface CrewView {
   next: { week: string; games: GameId[]; pickerUid?: string };
 }
 
-function nightView({ at, name, scores }: Night): NightView {
+export function nightView({ at, name, scores }: Night): NightView {
   const best = Math.max(...Object.values(scores));
   return { at, name, winners: Object.keys(scores).filter((uid) => scores[uid] === best) };
 }

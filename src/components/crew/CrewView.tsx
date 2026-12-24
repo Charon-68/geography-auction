@@ -4,12 +4,14 @@ import type { User } from 'firebase/auth';
 import { ArrowRight, Settings, UserPlus } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { addDays, gameInfo, MAX_CREWS, readShares, type CrewView as Board, type GameId } from '../../engine/crew';
+import type { CrewHistory } from '../../engine/crewHistory';
 import type { RoomSettings } from '../../types/multiplayer';
 import { localDay } from '../../utils/crewSave';
 import { AtlasButton, AtlasSegmented } from '../AtlasControls';
 import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
 import { HowToPlay } from '../HowToPlay';
 import { Field, InviteDialog, NightDialog, PasteDialog, SettingsDialog, SharedDialog, TypeDialog, WildcardDialog } from './CrewDialogs';
+import { FriendDialog } from './CrewHistory';
 import { CrewTable } from './CrewTable';
 import { CrewDay, friendsOf } from './CrewToday';
 import { useCrew, type CrewActions } from './useCrew';
@@ -234,6 +236,18 @@ function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, nig
   const day = tab === 'table' ? undefined : days[tab];
   const isAlone = friendsOf(crew).length === 1;
 
+  // Read when somebody asks for it, and again each time; the last answer stays on screen meanwhile.
+  const [history, setHistory] = useState<CrewHistory | string | null>(null);
+  const [friend, setFriend] = useState<string | null>(null);
+  const readHistory = () => {
+    setHistory((old) => (typeof old === 'string' ? null : old));
+    void actions.loadHistory(crew.id).then((next) => setHistory((old) => (typeof next === 'string' && old !== null ? old : next)));
+  };
+  const openFriend = (uid: string) => {
+    setFriend(uid);
+    readHistory();
+  };
+
   const toType = day?.games.filter((g) => !g.played.includes(me)).map((g) => g.game) ?? [];
   const paste = (text: string) => {
     const isReadable = readShares(text, Date.now()).length > 0;
@@ -291,7 +305,7 @@ function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, nig
       </div>
 
       {tab === 'table' ? (
-        <CrewTable crew={crew} me={me} />
+        <CrewTable {...{ crew, me, history }} onHistory={readHistory} onFriend={openFriend} />
       ) : day ? (
         <CrewDay
           key={day.dayKey}
@@ -310,6 +324,7 @@ function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, nig
 
       <HowToPlay guide="crew" className="mt-8 sm:hidden!" />
 
+      <FriendDialog {...{ crew, me, history }} uid={friend} onRetry={readHistory} onClose={() => setFriend(null)} />
       <InviteDialog crew={crew} open={dialog === 'invite'} onClose={close} />
       <PasteDialog open={dialog === 'paste'} onClose={close} onPaste={paste} />
       <SharedDialog

@@ -116,7 +116,7 @@ test('the keyboard presses the button it is on, and the clock stops behind a dia
 
 for (const theme of ['light', 'dark'] as const) {
   test(`every screen is readable and fits a phone (${theme})`, async () => {
-    const { page, context, errors } = await open({ theme, width: 390 });
+    const { page, context, errors } = await open({ theme, width: 360 });
     const found: string[] = [];
     const check = async (screen: string) => found.push(...(await problems(page, screen)));
     await check('start');

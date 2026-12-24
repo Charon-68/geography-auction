@@ -7,6 +7,7 @@ import { PROJECT_ID, signInTestUser } from './emulator';
 import { revealOrder } from '../src/engine/auction';
 import { dailyMode, dailySeed, dailyStandings, getUtcDayKey, playDaily } from '../src/engine/daily';
 import { addDays, weekOf, type CrewView } from '../src/engine/crew';
+import type { CrewHistory } from '../src/engine/crewHistory';
 import { dailyBoard, quizForBoard, raceQuiz, type QuizPick } from '../src/engine/mapple';
 import { CITIES } from '../src/data/cities';
 import { FACTORS } from '../src/types/game';
@@ -864,4 +865,23 @@ test('a race counts for a crew: only its members score, and strangers cannot ope
   const { nights, rows } = await week();
   assert.deepEqual(nights.map((n) => [n.name, n.winners]), [['Mapple race', [ada.uid]]], 'as many right, but sooner');
   assert.deepEqual(rows.map((r) => [r.uid, r.night, r.points]), [[ada.uid, 4, 4], [ben.uid, 2, 2]]);
+});
+
+test('the history of a crew is for its members, and keeps the seals', async () => {
+  const [ada, ben, eve] = [await signInTestUser('ada'), await signInTestUser('ben'), await signInTestUser('eve')];
+  const { crew, asAda, asBen } = await crewOfTwo(ada, ben);
+  const today = getUtcDayKey();
+  await asBen('/result', { text: wordleOf(today, '2') });
+  const ask = async (as: typeof asAda) => (await as('/history', { crewId: crew.id, today })).data;
+  assert.equal((await ask(crewCaller(eve, 'Eve'))).code, 'CREW_NOT_FOUND');
+  assert.equal((await call('/api/crew/history', { crewId: crew.id })).status, 401);
+
+  const sealed = await ask(asAda);
+  assert.ok(!JSON.stringify(sealed).includes('2/6'), 'Ada has not played yet');
+  const bens = (answer: { history: CrewHistory }) => answer.history.friends.find((f) => f.uid === ben.uid)!;
+  assert.deepEqual([bens(sealed).streak, bens(sealed).games, bens(sealed).versus], [1, [], { won: 0, lost: 0, tied: 0 }]);
+  await asAda('/result', { text: wordleOf(today, '5') });
+  const open = await ask(asAda);
+  assert.deepEqual([bens(open).games, bens(open).versus], [[{ game: 'wordle', played: 1, failed: 0, average: '2', best: '2/6' }], { won: 0, lost: 1, tied: 0 }]);
+  assert.deepEqual(open.history.records.map((r: { name: string }) => r.name), ['Ada', 'Ben']);
 });

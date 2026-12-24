@@ -22,7 +22,7 @@ export function NoteLine({ note }: { note: Note | null }) {
 
 /** Members in the crew now. */
 export const friendsOf = (crew: CrewView) => crew.members.filter((m) => !m.left);
-const nameOf = (crew: CrewView, uid: string, me: string) => (uid === me ? 'You' : crew.members.find((m) => m.uid === uid)?.name ?? 'Someone');
+export const nameOf = (crew: CrewView, uid: string, me: string) => (uid === me ? 'You' : crew.members.find((m) => m.uid === uid)?.name ?? 'Someone');
 
 /** The edge of a wax seal: nearly round, as if pressed by hand. */
 const WAX = `M${Array.from({ length: 48 }, (_, i) => {

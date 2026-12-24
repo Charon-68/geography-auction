@@ -53,7 +53,7 @@ export function TopBar({
 
   return (
     <header className="sticky top-0 z-40 h-16 w-full atlas-header">
-      <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6 lg:px-10">
+      <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4 max-[380px]:gap-2 sm:gap-8 px-4 sm:px-6 lg:px-10">
         {/* Zone 1: Single-line brand mark */}
         {backTo ? (
           <AtlasButton variant="paper" silent onClick={onRequestRestart} aria-label={`Back to ${backTo}`} className="shrink-0 pl-2.5!">
@@ -101,7 +101,7 @@ export function TopBar({
         )}
 
         {/* Zone 3: Account + Theme + Audio controls + primary action */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 max-[380px]:gap-0 sm:gap-2 shrink-0">
           <AtlasButton
             variant="ghost"
             size="sm"
