@@ -1,316 +1,210 @@
-import { useEffect, useRef, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowUpRight, ChevronDown, ClipboardPaste, Pencil, Undo2 } from 'lucide-react';
-import { gameInfo, isOwnGame, type CrewView, type DayView, type GameId, type GameView, type NightView, type Slot } from '../../engine/crew';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { ArrowUpRight, Check, Play, Undo2 } from 'lucide-react';
+import { gameInfo, isOwnGame, typedResult, type CrewView, type DayView, type GameId, type GameView } from '../../engine/crew';
 import { getUtcDayKey } from '../../engine/daily';
-import { answerInstall, useInstallOffer } from '../../utils/install';
-import { shareText } from '../../utils/share';
 import { AtlasButton } from '../AtlasControls';
-import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
-import { listOf, type Note } from './useCrew';
+import { Logo } from '../DailyGames';
+import { BODY, HEADING, MUTED } from '../DailyView';
+import { FIELD } from './CrewDialogs';
+import { colorOf, friendsOf, nameOf, STRONG, Token } from './CrewParts';
 
-const SLOT_LABELS: Record<Slot, string> = { word: 'Word game', map: 'Map game', wild: 'Wildcard this week' };
 const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
-export function NoteLine({ note }: { note: Note | null }) {
+/** One friend's result: a card in their colour, with the grid they shared. */
+function ResultCard({ crew, me, result, isBest, onFriend }: { crew: CrewView; me: string; result: GameView['results'][number]; isBest: boolean; onFriend: (uid: string) => void }) {
+  const { uid, text, grid, how, points } = result;
+  const isStill = useReducedMotion();
+  const name = nameOf(crew, uid, me);
+  const color = colorOf(crew, uid);
   return (
-    <p role="status" className={`text-sm font-semibold ${note?.isGood ? 'text-[#2E5A3E] dark:text-[#6EC292]' : 'text-[#A03D2A] dark:text-[#E5836B]'} ${note ? 'mb-3' : ''}`}>
-      {note?.text}
-    </p>
-  );
-}
-
-/** Members in the crew now. */
-export const friendsOf = (crew: CrewView) => crew.members.filter((m) => !m.left);
-export const nameOf = (crew: CrewView, uid: string, me: string) => (uid === me ? 'You' : crew.members.find((m) => m.uid === uid)?.name ?? 'Someone');
-
-/** The edge of a wax seal: nearly round, as if pressed by hand. */
-const WAX = `M${Array.from({ length: 48 }, (_, i) => {
-  const a = (i / 48) * 2 * Math.PI;
-  const r = 15.7 + 1.1 * Math.sin(5 * a) + 0.7 * Math.cos(3 * a + 1);
-  return `${(18 + r * Math.cos(a)).toFixed(1)} ${(18 + r * Math.sin(a)).toFixed(1)}`;
-}).join('L')}Z`;
-
-/** A friend has played, but their score stays closed. */
-function Seal({ name }: { name: string }) {
-  return (
-    <span aria-hidden="true" className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center">
-      <svg viewBox="0 0 36 36" className="absolute inset-0 text-[#B84A35] dark:text-[#B94D37]">
-        <path d={WAX} fill="currentColor" />
-        <circle cx="18" cy="18" r="11.5" fill="none" stroke="#FAF4E6" strokeOpacity="0.5" />
-      </svg>
-      <span className="relative font-display-soft text-sm font-bold text-[#FAF4E6]">{[...name][0]?.toUpperCase()}</span>
-    </span>
-  );
-}
-
-function SealedScores({ names, isFirst }: { names: string[]; isFirst: boolean }) {
-  if (names.length === 0) return <p className={`mt-2 text-sm ${MUTED}`}>Nobody has played yet. Go first.</p>;
-  return (
-    <div className="mt-3 flex items-center gap-3">
-      <div className="flex -space-x-1.5">
-        {names.slice(0, 5).map((name, i) => (
-          <Seal key={i} name={name} />
-        ))}
-      </div>
-      <p className={`text-sm ${BODY}`}>
-        <strong className="text-[#1F2922] dark:text-[#EAE3D2]">{listOf(names)}</strong> {names.length === 1 ? 'has' : 'have'} played.
-        {isFirst && ' Post yours to break the seal.'}
-      </p>
-    </div>
-  );
-}
-
-function Scores({ crew, view, me }: { crew: CrewView; view: GameView; me: string }) {
-  // Seals break only in front of the player, not each time the page opens.
-  const wasSealed = useRef(!view.results).current;
-  const isReduced = useReducedMotion();
-  return (
-    <ol className="mt-3">
-      {view.results!.map((r, i) => {
-        const name = nameOf(crew, r.uid, me);
-        const line = (
-          <span className="flex min-w-0 flex-1 items-baseline gap-3">
-            <span className={`w-4 font-mono-tabular text-sm ${MUTED}`}>{r.place}</span>
-            <span className="min-w-0 flex-1 truncate font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-              {name}
-              {r.grid && <ChevronDown aria-hidden="true" className={`ml-1 inline h-4 w-4 transition-transform group-open:rotate-180 ${MUTED}`} />}
-            </span>
-            {r.how === 'typed' && <span className={`text-xs ${MUTED}`}>typed</span>}
-            <span className="font-mono-tabular font-bold text-[#1F2922] dark:text-[#EAE3D2]">{r.text}</span>
-            <span className={`w-10 text-right font-mono-tabular text-sm ${MUTED}`}>
-              <span className="sr-only">earns </span>+{r.points}
-            </span>
-          </span>
-        );
-        return (
-          <motion.li
-            key={r.uid}
-            initial={wasSealed && !isReduced ? { opacity: 0, scale: 0.96 } : false}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.28, delay: i * 0.08 }}
-            className={`-mx-2 rounded-md px-2 py-1.5 text-base ${r.uid === me ? 'bg-[#FFF5D6] dark:bg-[#2E2514]' : ''}`}
+    <motion.li
+      layout={isStill ? false : 'position'}
+      initial={isStill ? false : { opacity: 0, scale: 1.35, rotate: -7 }}
+      animate={{ opacity: 1, scale: 1, rotate: 0 }}
+      exit={{ opacity: 0, scale: 0.8 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+      className="max-w-full"
+    >
+      <button
+        type="button"
+        onClick={() => onFriend(uid)}
+        style={{ backgroundColor: `color-mix(in srgb, ${color} 13%, var(--atlas-paper))`, borderColor: `color-mix(in srgb, ${color} 55%, var(--atlas-paper))` }}
+        className="flex h-full max-w-full min-w-[5.75rem] flex-col rounded-lg border-[1.5px] px-2 pt-1.5 pb-2 text-left transition-transform hover:-translate-y-0.5 motion-reduce:transition-none"
+      >
+        <span className="flex w-full items-center gap-1.5">
+          <Token crew={crew} uid={uid} className="h-6 w-6 text-[0.6875rem]" />
+          <span className={`max-w-[6.5rem] min-w-0 flex-1 truncate text-xs ${STRONG}`}>{name}</span>
+          <span
+            title={isBest ? 'Best score' : undefined}
+            className={`rounded px-1 font-mono-tabular text-xs font-semibold ${isBest ? 'bg-[#E2B857] text-[#161F29] dark:bg-[#D9A744]' : 'text-[#434B3E] dark:text-[#B8B09E]'}`}
           >
-            {r.grid ? (
-              <details className="group">
-                <summary className="flex cursor-pointer list-none items-center rounded [&::-webkit-details-marker]:hidden" title="Show the grid">
-                  {line}
-                </summary>
-                <p role="img" aria-label={`The grid ${name === 'You' ? 'you' : name} shared`} className="py-2 pl-7 text-sm leading-tight whitespace-pre-line">
-                  {r.grid}
-                </p>
-              </details>
-            ) : (
-              <div className="flex">{line}</div>
-            )}
-          </motion.li>
-        );
-      })}
-    </ol>
+            +{points}
+          </span>
+        </span>
+        <span className={`mt-1 block font-mono-tabular text-lg leading-tight font-bold text-[#1F2922] dark:text-[#EAE3D2]`}>
+          {text}
+          {how === 'typed' && <span className="ml-1.5 font-sans text-xs font-medium text-[#434B3E] dark:text-[#B8B09E]">typed</span>}
+        </span>
+        {grid && (
+          <span role="img" aria-label={`The grid ${name === 'You' ? 'you' : name} shared`} className="mt-1 block w-full overflow-hidden text-[0.6875rem] leading-[1.2] whitespace-pre">
+            {grid}
+          </span>
+        )}
+      </button>
+    </motion.li>
   );
 }
 
-interface GameRowProps {
+/** For a score without a text to paste. */
+function ScoreField({ game, isBusy, onSave }: { game: GameId; isBusy: boolean; onSave: (score: string) => void }) {
+  const { name, ask, canFail, isTime } = gameInfo(game);
+  const [score, setScore] = useState('');
+  const [hasError, setHasError] = useState(false);
+  const hint = useId();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (typedResult(game, score)) onSave(score);
+    else setHasError(true);
+  };
+  return (
+    <form onSubmit={submit} className="group/score min-w-0 flex-1">
+      <div className="flex gap-2">
+        <input
+          value={score}
+          onChange={(e) => {
+            setScore(e.target.value);
+            setHasError(false);
+          }}
+          required
+          maxLength={12}
+          autoComplete="off"
+          inputMode={canFail || isTime ? 'text' : 'decimal'}
+          placeholder="Type a score"
+          aria-label={`Your ${name} score`}
+          aria-describedby={hint}
+          aria-invalid={hasError}
+          className={`h-10 min-w-0 flex-1 placeholder:font-medium placeholder:text-[#66614F] dark:placeholder:text-[#8A96A3] ${FIELD}`}
+        />
+        {score.trim() && (
+          <AtlasButton type="submit" variant="forest" disabled={isBusy} aria-label={`Save your ${name} score`} className="w-10 px-0!">
+            <Check className="h-4 w-4" />
+          </AtlasButton>
+        )}
+      </div>
+      <p
+        id={hint}
+        role={hasError ? 'alert' : undefined}
+        className={`mt-1 text-xs ${hasError ? 'font-semibold text-[#A03D2A] dark:text-[#E5836B]' : `sr-only group-focus-within/score:not-sr-only ${BODY}`}`}
+      >
+        {hasError ? `That is not a ${name} score. ${ask}.` : ask}
+      </p>
+    </form>
+  );
+}
+
+interface CrewDayProps {
   crew: CrewView;
   day: DayView;
-  view: GameView;
-  me: string;
-  now: number;
-  /** Number of the row, which is also its key. */
-  number: number;
+  title: string;
   isToday: boolean;
-  isFirstSealed: boolean;
+  me: string;
   isBusy: boolean;
   onPlayOwn: (game: GameId) => void;
+  onType: (game: GameId, score: string) => void;
   onUndo: (game: GameId) => void;
+  onFriend: (uid: string) => void;
 }
 
-function GameRow({ crew, day, view, me, now, number, isToday, isFirstSealed, isBusy, onPlayOwn, onUndo }: GameRowProps) {
+function GameRow({ crew, day, isToday, me, isBusy, onPlayOwn, onType, onUndo, onFriend, view, now, number }: Omit<CrewDayProps, 'title'> & { view: GameView; now: number; number: number }) {
   const { game, slot, played, results, undoUntil } = view;
   const { name, url, about } = gameInfo(game);
-  const hasPlayed = played.includes(me);
+  const isOwn = isOwnGame(game);
+  const isOpen = !played.includes(me) && !day.isClosed;
   // Meridian's own dailies change at midnight UTC, everybody else's at the player's own midnight.
-  const opensAt = isOwnGame(game) && day.dayKey > getUtcDayKey(new Date(now)) ? Date.parse(day.dayKey) : null;
-  const isOpen = isToday && !hasPlayed && !day.isClosed;
-  const label = `Play ${name}`;
+  const opensAt = isOwn && day.dayKey > getUtcDayKey(new Date(now)) ? Date.parse(day.dayKey) : null;
+  const missing = friendsOf(crew).filter((m) => m.uid !== me && !played.includes(m.uid));
+  const play = { 'aria-label': `Play ${name}`, 'aria-keyshortcuts': String(number) };
   return (
-    <article className="px-4 py-4 atlas-rule-b last:border-b-0! sm:px-6 sm:py-5">
+    <article className="px-4 py-4 atlas-rule-b last:border-b-0! sm:px-5">
       <div className="flex items-center gap-3">
+        <Logo game={game} />
         <div className="min-w-0 flex-1">
-          <h2 className={`${HEADING} text-xl leading-tight`}>{name}</h2>
-          <p className={`text-sm ${MUTED}`}>{!isOpen ? SLOT_LABELS[slot] : slot === 'wild' ? `Wildcard: ${about}` : about}</p>
+          <h3 className={`${HEADING} text-lg leading-tight`}>{name}</h3>
+          {slot === 'wild' && isToday && <p className={`text-sm leading-snug ${MUTED}`}>{about}</p>}
         </div>
+        {missing.length > 0 && (
+          <div className="shrink-0">
+            <span className="sr-only">Not played yet: {missing.map((m) => m.name).join(', ')}</span>
+            <span className="flex -space-x-2">
+              {missing.slice(0, 4).map((m) => (
+                <span key={m.uid} title={`${m.name} has not played`}>
+                  <Token crew={crew} uid={m.uid} isEmpty className="h-7 w-7 text-xs" />
+                </span>
+              ))}
+            </span>
+          </div>
+        )}
         {undoUntil !== undefined && undoUntil > now && (
           <AtlasButton variant="ghost" size="sm" disabled={isBusy} onClick={() => onUndo(game)} aria-label={`Undo ${name}`}>
             <Undo2 className="h-3.5 w-3.5" />
             Undo
           </AtlasButton>
         )}
-        {isOpen && opensAt !== null && <span className={`text-sm ${MUTED}`}>Opens at {time(opensAt)}</span>}
-        {isOpen && opensAt === null && isOwnGame(game) && (
-          <AtlasButton variant="mustard" onClick={() => onPlayOwn(game)} aria-label={label} aria-keyshortcuts={String(number)}>
-            Play
-          </AtlasButton>
-        )}
-        {isOpen && !isOwnGame(game) && (
-          <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`${label}, opens in a new tab`} aria-keyshortcuts={String(number)} className="atlas-btn atlas-btn-mustard h-10 px-4 text-sm">
-            Play
-            <ArrowUpRight className="h-4 w-4" />
-          </a>
-        )}
-        {!hasPlayed && day.isClosed && <span className={`text-sm ${MUTED}`}>Not played</span>}
       </div>
-      {results?.length ? (
-        <Scores crew={crew} view={view} me={me} />
-      ) : day.isClosed ? (
-        <p className={`mt-2 text-sm ${MUTED}`}>Nobody played this one.</p>
-      ) : (
-        <SealedScores names={played.map((uid) => nameOf(crew, uid, me))} isFirst={isFirstSealed} />
+
+      {isOpen && (
+        <div className="mt-3 flex items-start gap-2.5">
+          {isToday && opensAt !== null && <span className={`py-2 text-sm ${MUTED}`}>Opens at {time(opensAt)}</span>}
+          {isToday && opensAt === null && isOwn && (
+            <AtlasButton variant="mustard" onClick={() => onPlayOwn(game)} className="min-w-28" {...play}>
+              <Play className="h-4 w-4" />
+              Play
+            </AtlasButton>
+          )}
+          {isToday && !isOwn && (
+            <a href={url} target="_blank" rel="noopener noreferrer" {...play} aria-label={`Play ${name}, opens in a new tab`} className="atlas-btn atlas-btn-mustard h-10 min-w-28 px-4 text-sm">
+              Play
+              <ArrowUpRight className="h-4 w-4" />
+            </a>
+          )}
+          {!isOwn && <ScoreField game={game} isBusy={isBusy} onSave={(score) => onType(game, score)} />}
+        </div>
       )}
+
+      <ul className={`flex flex-wrap gap-2 ${results.length > 0 ? 'mt-3' : ''}`}>
+        {/* Only what comes in while the page is open is stamped on. */}
+        <AnimatePresence initial={false}>
+          {results.map((result) => (
+            <ResultCard key={result.uid} {...{ crew, me, result, onFriend }} isBest={results.length > 1 && result.place === 1} />
+          ))}
+        </AnimatePresence>
+      </ul>
     </article>
   );
 }
 
-/** "Tuesday, Auction: Ada won" */
-export function nightLine(crew: CrewView, { at, name, winners }: NightView, me: string): string {
-  const names = winners.map((uid) => nameOf(crew, uid, me));
-  return `${new Date(at).toLocaleDateString('en-GB', { weekday: 'long' })}, ${name}: ${names.length > 1 ? `${listOf(names)} tied` : `${names[0] ?? 'Someone'} won`}`;
-}
-
-interface CrewDayProps {
-  crew: CrewView;
-  day: DayView;
-  isToday: boolean;
-  me: string;
-  isBusy: boolean;
-  note: Note | null;
-  onPlayOwn: (game: GameId) => void;
-  onPaste: () => void;
-  onType: () => void;
-  onUndo: (game: GameId) => void;
-  onChooseWildcard: () => void;
-  onStartNight: () => void;
-}
-
-/** One day's three games, the paste button, and who is still missing. */
-export function CrewDay({ crew, day, isToday, me, isBusy, note, onPlayOwn, onPaste, onType, onUndo, onChooseWildcard, onStartNight }: CrewDayProps) {
+/** One day's three games with everybody's scores. */
+export function CrewDay({ title, ...rest }: CrewDayProps) {
   const [now, setNow] = useState(Date.now);
-  const [isNudged, setIsNudged] = useState(false);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 20_000);
     return () => window.clearInterval(timer);
   }, []);
-
-  const left = day.games.filter((g) => !g.played.includes(me)).length;
-  const waiting = friendsOf(crew).filter((m) => m.uid !== me && day.games.some((g) => !g.played.includes(m.uid)));
-  const firstSealed = day.games.findIndex((g) => !g.results && g.played.length > 0);
-  const canInstall = useInstallOffer();
-  const { week, games: nextGames, pickerUid } = crew.next;
-  const [night] = crew.week.nights;
-  const nudge = async () => {
-    const text = `${crew.name} is waiting on ${listOf(waiting.map((m) => m.name))}. ${isToday ? 'Today' : 'Still open'}: ${listOf(day.games.map((g) => gameInfo(g.game).name))}.\n${window.location.origin}/crew`;
-    if ((await shareText(text)) === 'copied') {
-      setIsNudged(true);
-      window.setTimeout(() => setIsNudged(false), 2500);
-    }
-  };
-
+  const { day, isToday } = rest;
   return (
-    <div className="flex flex-col gap-5 lg:grid lg:grid-cols-12 lg:items-start lg:gap-8">
-      <section aria-label="Games" className="atlas-plate rounded-xl lg:col-span-7">
-        {day.games.map((view, i) => (
-          <GameRow
-            key={`${day.dayKey} ${view.game}`}
-            {...{ crew, day, view, me, now, isToday, isBusy, onPlayOwn, onUndo }}
-            number={i + 1}
-            isFirstSealed={i === firstSealed}
-          />
-        ))}
-      </section>
-
-      {/* On a phone its parts join the column above, so the buttons can stay in reach of the thumb. */}
-      <div className="max-lg:contents lg:sticky lg:top-24 lg:col-span-5">
+    <section aria-label={title} className="atlas-plate rounded-xl">
+      <div className="flex items-baseline justify-between gap-3 px-4 pt-4 sm:px-5">
+        <h2 className={`${HEADING} text-xl`}>{title}</h2>
         {!day.isClosed && (
-          <div className="max-lg:hidden">
-            <h2 className={`${HEADING} text-2xl`}>{left === 0 ? 'You have played all three' : `${left} to play`}</h2>
-            <p className={`mt-1 mb-4 text-base ${BODY}`}>
-              {left === 0 ? 'Come back when the day closes to see who won it.' : 'Finish a game, tap its own Share or Copy button, then come back here and paste.'}
-            </p>
-          </div>
-        )}
-        <div className={left > 0 && !day.isClosed ? 'z-10 max-lg:sticky max-lg:bottom-0 max-lg:-mx-4 max-lg:bg-[#F2E9D5] max-lg:px-4 max-lg:pt-3 max-lg:pb-[max(0.9rem,env(safe-area-inset-bottom))] max-lg:dark:bg-[#0E141B]' : ''}>
-          <NoteLine note={note} />
-          {!day.isClosed && (
-            <div className="flex gap-2.5">
-              <AtlasButton variant={left > 0 ? 'forest' : 'paper'} size="lg" disabled={isBusy} onClick={onPaste} aria-keyshortcuts="P" className="flex-1 text-base">
-                <ClipboardPaste className="h-5 w-5" />
-                {isBusy ? 'Saving…' : 'Paste my result'}
-              </AtlasButton>
-              {left > 0 && (
-                <AtlasButton variant="paper" size="lg" disabled={isBusy} onClick={onType} className="px-4!">
-                  <Pencil className="h-4 w-4" />
-                  Type it
-                </AtlasButton>
-              )}
-            </div>
-          )}
-        </div>
-        <div className={`space-y-1.5 text-sm lg:mt-5 ${BODY}`}>
-          {waiting.length > 0 && !day.isClosed && (
-            <div className="flex items-center justify-between gap-3">
-              <p>
-                Waiting on <strong className="text-[#1F2922] dark:text-[#EAE3D2]">{listOf(waiting.map((m) => m.name))}</strong>
-              </p>
-              <AtlasButton variant="paper" size="sm" onClick={() => void nudge()} className="shrink-0">
-                {isNudged ? 'Copied' : 'Nudge'}
-              </AtlasButton>
-            </div>
-          )}
-          <p>
-            {day.isClosed ? 'This day is closed. Its points are in the table.' : `Closes ${new Date(day.closesAt).toLocaleDateString(undefined, { weekday: 'long' })} at ${time(day.closesAt)}.`}
-          </p>
-          {isToday && (
-            <div className="flex items-center justify-between gap-3">
-              <p>
-                From {formatDay(week)}: {listOf(nextGames.map((g) => gameInfo(g).name))}.
-                {pickerUid !== me && ` ${nameOf(crew, pickerUid ?? '', me)} can change the wildcard.`}
-              </p>
-              {pickerUid === me && (
-                <AtlasButton variant="mustard" size="sm" onClick={onChooseWildcard} className="shrink-0">
-                  Choose the wildcard
-                </AtlasButton>
-              )}
-            </div>
-          )}
-        </div>
-        {isToday && (
-          <section className="flex items-center justify-between gap-4 pt-4 atlas-rule-t lg:mt-5">
-            <div>
-              <h2 className={`${HEADING} text-lg`}>Game night</h2>
-              <p className={`text-sm ${BODY}`}>
-                {night ? `${nightLine(crew, night, me)}. The next one is just for fun.` : 'Play a match together. The first one of the week counts double.'}
-              </p>
-            </div>
-            <AtlasButton variant="paper" onClick={onStartNight} className="shrink-0">
-              Start one
-            </AtlasButton>
-          </section>
-        )}
-        {canInstall && (
-          <section className="rounded-lg border-[1.5px] border-[#CBBBA0] p-4 lg:mt-5 dark:border-[#263240]">
-            <h2 className={`${HEADING} text-lg`}>Share straight from a game</h2>
-            <p className={`mt-1 text-sm ${BODY}`}>Install Meridian, and it appears in the Share menu of every game. No copying, no pasting.</p>
-            <div className="mt-3 flex gap-2.5">
-              <AtlasButton variant="forest" size="sm" onClick={() => void answerInstall(true)}>
-                Install
-              </AtlasButton>
-              <AtlasButton variant="ghost" size="sm" onClick={() => void answerInstall(false)}>
-                No thanks
-              </AtlasButton>
-            </div>
-          </section>
+          <span className={`text-sm ${MUTED}`}>
+            open until {isToday ? `${new Date(day.closesAt).toLocaleDateString(undefined, { weekday: 'long' })} ` : ''}{time(day.closesAt)}
+          </span>
         )}
       </div>
-    </div>
+      {day.games.map((view, i) => (
+        <GameRow key={view.game} {...rest} {...{ view, now }} number={i + 1} />
+      ))}
+    </section>
   );
 }

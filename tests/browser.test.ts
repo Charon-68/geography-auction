@@ -306,6 +306,29 @@ test('the table behind the start screen moves until somebody stops it', async ()
   await context.close();
 });
 
+test('the auction page starts early on a phone, and one tap fills the other seats with computers', async () => {
+  const { page, context, errors } = await open({ width: 390, height: 844 });
+  await openAuction(page);
+  const start = page.locator('#setup-form button[type=submit]');
+  const bottom = await start.evaluate((el) => el.getBoundingClientRect().bottom);
+  assert.ok(bottom <= 844, `Start ends at ${bottom} px`);
+  await page.getByRole('button', { name: 'Play alone' }).click();
+  assert.deepEqual(
+    await page.getByRole('switch').evaluateAll((seats) => seats.map((seat) => seat.getAttribute('aria-checked'))),
+    ['false', 'true', 'true', 'true']
+  );
+  await page.getByRole('button', { name: 'Increase buy-in' }).click();
+  assert.equal(await page.getByLabel('Buy-in each').inputValue(), '1500');
+  await page.getByRole('radio', { name: 'Hot Potato' }).click();
+  await page.keyboard.press('h');
+  const rules = page.getByRole('dialog', { name: 'Rules' });
+  await rules.getByRole('heading', { name: 'Hot Potato' }).first().waitFor();
+  await rules.getByRole('heading', { name: 'All the rules' }).waitFor();
+  assert.deepEqual(await problems(page, 'rules'), []);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('Mapple starts from the first phone screen, and its rules are in the menu bar', async () => {
   const { page, context, errors } = await open({ width: 360, height: 740 });
   await visit(page, '/mapple');

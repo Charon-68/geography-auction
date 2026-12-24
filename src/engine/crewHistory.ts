@@ -1,5 +1,5 @@
 import {
-  addDays, clock, daysOf, dayClosesAt, GAME_IDS, gameInfo, gamesOf, isWeekClosed, nextChoiceWeek, nightView, SEASON_WEEKS, seasonTable, weekOf, weekTable,
+  addDays, clock, daysOf, GAME_IDS, gameInfo, gamesOf, isWeekClosed, nextChoiceWeek, nightView, SEASON_WEEKS, seasonTable, weekOf, weekTable,
   type Crew, type CrewWeek, type GameId, type Result, type SeasonRow, type WeekRow,
 } from './crew';
 
@@ -77,22 +77,18 @@ function titlesOf(crew: Crew, weeks: Record<string, CrewWeek>, tables: { week: s
   };
 }
 
-/** `today` is the date on the viewer's calendar. What is still sealed for the viewer stays out of everything here. */
+/** `today` is the date on the viewer's calendar. */
 export function crewHistory(crew: Crew, weeks: Record<string, CrewWeek>, viewer: string, today: string, now: number): CrewHistory {
   const closed = allWeeks(crew, now).filter((week) => isWeekClosed(week, now));
-  const tables = closed.map((week) => ({ week, rows: weekTable(crew, week, weeks[week], now) }));
+  const tables = closed.map((week) => ({ week, rows: weekTable(crew, week, weeks[week]) }));
   const seasons = Array.from({ length: Math.floor(closed.length / SEASON_WEEKS) }, (_, i) => {
     const its = closed.slice(i * SEASON_WEEKS, (i + 1) * SEASON_WEEKS);
-    return { number: i + 1, weeks: its, rows: seasonTable(crew, its, weeks, now).filter((r) => r.points > 0) };
+    return { number: i + 1, weeks: its, rows: seasonTable(crew, its, weeks).filter((r) => r.points > 0) };
   }).reverse();
   const nights = Object.values(weeks).flatMap((week) => week.nights.map(nightView));
 
-  const visible = Object.values(weeks).flatMap(({ results }) =>
-    Object.entries(results).flatMap(([day, games]) =>
-      (Object.entries(games) as [GameId, Record<string, Result>][])
-        .filter(([, all]) => all[viewer] || now >= dayClosesAt(day))
-        .map(([game, all]) => ({ game, all }))
-    )
+  const played = Object.values(weeks).flatMap(({ results }) =>
+    Object.values(results).flatMap((games) => (Object.entries(games) as [GameId, Record<string, Result>][]).map(([game, all]) => ({ game, all })))
   );
   const playedOn = (uid: string, day: string) => Object.values(weeks[weekOf(day)]?.results[day] ?? {}).filter((all) => all[uid]).length;
 
@@ -100,7 +96,7 @@ export function crewHistory(crew: Crew, weeks: Record<string, CrewWeek>, viewer:
     let streak = 0;
     for (let day = playedOn(uid, today) ? today : addDays(today, -1); playedOn(uid, day); day = addDays(day, -1)) streak++;
     const games = GAME_IDS.flatMap((game) => {
-      const theirs = visible.flatMap((v) => (v.game === game && v.all[uid] ? [v.all[uid]] : []));
+      const theirs = played.flatMap((v) => (v.game === game && v.all[uid] ? [v.all[uid]] : []));
       const solved = theirs.filter((r): r is Result & { value: number } => r.value !== null);
       if (theirs.length === 0) return [];
       const best = solved.reduce<(typeof solved)[number] | null>((top, r) => (top && top.value >= r.value ? top : r), null);
@@ -108,7 +104,7 @@ export function crewHistory(crew: Crew, weeks: Record<string, CrewWeek>, viewer:
       return [{ game, played: theirs.length, failed: theirs.length - solved.length, ...(best && { average: averageText(game, mean), best: best.text }) }];
     });
     const versus = { won: 0, lost: 0, tied: 0 };
-    for (const { all } of visible) {
+    for (const { all } of played) {
       if (!all[viewer] || !all[uid]) continue;
       const lead = (all[viewer].value ?? -Infinity) - (all[uid].value ?? -Infinity);
       versus[lead > 0 ? 'won' : lead < 0 ? 'lost' : 'tied']++; // two failed puzzles give NaN, which is a tie too

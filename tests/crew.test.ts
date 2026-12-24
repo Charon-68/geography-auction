@@ -170,12 +170,11 @@ test('the games of a week follow the line-up, and the wildcard changes every Mon
   assert.equal(nextChoiceWeek(at('2026-12-27T10:00Z')), '2027-01-04');
 });
 
-test('the best five days of a week count, and an open day waits until everybody has played', () => {
+test('the best five days of a week count, and points are there as soon as a result is', () => {
   const crew = crewOf(['a', 'b']);
   const results = Object.fromEntries(DAYS.map((d, i) => [d, day(i < 6 ? { a: 5, b: 1 } : { a: 1, b: 5 })]));
   results[DAYS[5]] = day({ a: 5 }); // b takes a day off
-  const after = at('2026-12-28T12:00Z');
-  const [a, b] = weekTable(crew, '2026-12-21', { results, nights: [] }, after);
+  const [a, b] = weekTable(crew, '2026-12-21', { results, nights: [] });
   assert.deepEqual([a.name, a.place, a.points, a.days], ['A', 1, 30, [6, 6, 6, 6, 6, 3, 3]]);
   assert.deepEqual(a.counts, [true, true, true, true, true, false, false]);
   assert.deepEqual([b.place, b.points, b.days], [2, 18, [3, 3, 3, 3, 3, 0, 6]]);
@@ -183,13 +182,13 @@ test('the best five days of a week count, and an open day waits until everybody 
 
   const wednesday = { results: { '2026-12-23': day({ a: 5, b: 1 }), '2026-12-24': day({ a: 5, b: 1 }) }, nights: [] };
   wednesday.results['2026-12-24'].krillion = { a: result(5) };
-  assert.deepEqual(weekTable(crew, '2026-12-21', wednesday, NOON).map((r) => r.points), [6, 3], 'the 24th still waits for b');
+  assert.deepEqual(weekTable(crew, '2026-12-21', wednesday).map((r) => r.points), [11, 5], 'b has one game to go');
   wednesday.results['2026-12-24'].krillion = { a: result(5), b: result(1) };
-  assert.deepEqual(weekTable(crew, '2026-12-21', wednesday, NOON).map((r) => r.points), [12, 6]);
+  assert.deepEqual(weekTable(crew, '2026-12-21', wednesday).map((r) => r.points), [12, 6], 'a late result takes nothing away');
   const gone = crewOf(['a', 'b', 'c']);
   gone.members[2].left = '2026-12-22';
-  assert.deepEqual(weekTable(gone, '2026-12-21', wednesday, NOON).map((r) => [r.uid, r.points]), [['a', 12], ['b', 6]], 'nobody waits for someone who left');
-  assert.deepEqual(weekTable(crew, '2026-12-21', { results: {}, nights: [] }, NOON).map((r) => [r.place, r.points]), [[1, 0], [1, 0]]);
+  assert.deepEqual(weekTable(gone, '2026-12-21', wednesday).map((r) => [r.uid, r.points]), [['a', 12], ['b', 6]], 'whoever left without points is not listed');
+  assert.deepEqual(weekTable(crew, '2026-12-21', { results: {}, nights: [] }).map((r) => [r.place, r.points]), [[1, 0], [1, 0]]);
 });
 
 test('a season is four weeks and the next one starts by itself', () => {
@@ -199,7 +198,7 @@ test('a season is four weeks and the next one starts by itself', () => {
   const weeks: Record<string, CrewWeek> = { '2026-12-21': { results: { '2026-12-21': day({ a: 5, b: 1 }) }, nights: [] }, '2026-12-28': { results: {}, nights: [] } };
   const games = gamesOf(crew, '2026-12-28');
   weeks['2026-12-28'].results['2026-12-28'] = Object.fromEntries(games.map((g) => [g, { b: result(1) }]));
-  const table = seasonTable(crew, seasonOf(crew, at('2026-12-30T12:00Z')).weeks, weeks, at('2026-12-30T12:00Z'));
+  const table = seasonTable(crew, seasonOf(crew, at('2026-12-30T12:00Z')).weeks, weeks);
   assert.deepEqual(table.map((r) => [r.uid, r.place, r.points, r.weeks]), [['a', 1, 6, [6, 0, 0, 0]], ['b', 1, 6, [3, 3, 0, 0]]]);
   // Four weeks, the week before a new season, and on a Sunday the Monday that has already started somewhere.
   assert.deepEqual(weeksToLoad(crew, NOON), ['2026-12-21']);
@@ -207,23 +206,21 @@ test('a season is four weeks and the next one starts by itself', () => {
   assert.deepEqual(weeksToLoad(crew, at('2027-01-20T10:00Z')), ['2027-01-11', '2027-01-18']);
 });
 
-test('a friend\'s result stays sealed until you have posted yours or the day has closed', () => {
+test('everybody sees every result at once, best first, played or not', () => {
   const crew = crewOf(['a', 'b', 'c']);
   const weeks = { '2026-12-21': { results: { '2026-12-22': day({ b: 3 }), '2026-12-24': { ...day({ b: 4, c: 2 }), wordle: { a: result(3), b: result(4) } } }, nights: [] } };
   const view = crewView(crew, weeks, 'a', NOON);
   assert.deepEqual(view.days.map((d) => d.dayKey), ['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25']);
   const [closed, , today] = view.days;
   assert.deepEqual([closed.isClosed, today.isClosed, today.closesAt], [true, false, at('2026-12-25T12:00Z')]);
-  assert.deepEqual(closed.games.map((g) => g.results?.map((r) => r.value)), [[3], [3], [3]], 'a closed day is open to read');
-  assert.deepEqual(today.games.map((g) => [g.game, g.slot, g.played, g.results?.map((r) => [r.place, r.uid, r.text])]), [
+  assert.deepEqual(closed.games.map((g) => g.results.map((r) => r.value)), [[3], [3], [3]]);
+  assert.deepEqual(today.games.map((g) => [g.game, g.slot, g.played, g.results.map((r) => [r.place, r.uid, r.text])]), [
     ['wordle', 'word', ['a', 'b'], [[1, 'b', 'secret-4'], [2, 'a', 'secret-3']]],
-    ['maptap', 'map', ['b', 'c'], undefined],
-    ['krillion', 'wild', ['b', 'c'], undefined],
+    ['maptap', 'map', ['b', 'c'], [[1, 'b', 'secret-4'], [2, 'c', 'secret-2']]],
+    ['krillion', 'wild', ['b', 'c'], [[1, 'b', 'secret-4'], [2, 'c', 'secret-2']]],
   ]);
-  const stranger = crewView(crew, weeks, 'c', NOON).days[2];
-  const json = JSON.stringify(stranger.games[0]);
-  assert.ok(!/secret|🟩|value|"grid"/.test(json), `a sealed game leaks: ${json}`);
-  assert.deepEqual([view.members.length, view.ownerUid, view.season.number], [3, 'a', 1]);
+  assert.deepEqual([view.members.length, view.ownerUid, view.season.number, view.champions], [3, 'a', 1, []]);
+  assert.deepEqual(crewView(crew, weeks, 'a', at('2026-12-29T12:00Z')).champions, ['b'], 'last week\u2019s winner');
 });
 
 test('a wrong paste can be undone for ten minutes, a recorded game never', () => {
@@ -266,9 +263,9 @@ test('the first game night of a week counts double, later ones only for fun', ()
   const first = withNight(empty, night({ a: 900, b: 700, c: 700 }))!;
   const both = withNight(first, night({ b: 10, c: 5 }))!;
   assert.equal(both.nights.length, 2);
-  assert.deepEqual(weekTable(crew, '2026-12-21', both, NOON).map((r) => [r.uid, r.place, r.night, r.points]), [['a', 1, 6, 6], ['b', 2, 3, 3], ['c', 2, 3, 3]]);
+  assert.deepEqual(weekTable(crew, '2026-12-21', both).map((r) => [r.uid, r.place, r.night, r.points]), [['a', 1, 6, 6], ['b', 2, 3, 3], ['c', 2, 3, 3]]);
   assert.deepEqual(crewView(crew, { '2026-12-21': both }, 'a', NOON).week.nights, [{ at: NOON, name: 'Auction', winners: ['a'] }, { at: NOON, name: 'Auction', winners: ['b'] }]);
-  assert.deepEqual(seasonTable(crew, ['2026-12-21'], { '2026-12-21': both }, NOON)[0].weeks, [6]);
+  assert.deepEqual(seasonTable(crew, ['2026-12-21'], { '2026-12-21': both })[0].weeks, [6]);
   const full = Array.from({ length: 50 }).reduce<CrewWeek>((week) => withNight(week, night({ a: 1, b: 2 })) ?? week, empty);
   assert.equal(full.nights.length, 20, 'a week cannot be filled up without end');
 });
@@ -296,23 +293,21 @@ test('records count finished seasons and weeks, and titles go to last week', () 
   assert.equal(crewHistory(crew, {}, 'a', '2026-12-24', NOON).titles, undefined);
 });
 
-test('a friend\u2019s page has their streak, averages and the score between you, without breaking a seal', () => {
+test('a friend\u2019s page has their streak, averages and the score between you', () => {
   const crew = crewOf(['a', 'b']);
   const results: CrewWeek['results'] = { '2026-12-21': day({ a: 5, b: 3 }), '2026-12-22': day({ a: 5, b: 5 }), '2026-12-23': { wordle: { a: result(1), b: result(null) } } };
   results['2026-12-24'] = { wordle: { b: result(6, { text: '1/6' }) }, maptap: { a: result(700), b: result(900, { text: '900' }) } };
   const friend = (viewer: string, uid: string) => crewHistory(crew, { '2026-12-21': { results, nights: [] } }, viewer, '2026-12-24', NOON).friends.find((f) => f.uid === uid)!;
   const b = friend('a', 'b');
   assert.deepEqual([b.recent.length, b.recent.slice(-5).map((d) => d.played), b.streak], [14, [0, 3, 3, 1, 2], 4]);
-  assert.deepEqual(b.versus, { won: 4, lost: 1, tied: 3 }, 'a sealed game is left out');
-  assert.deepEqual(b.games[0], { game: 'wordle', played: 3, failed: 1, average: '3', best: 'secret-5' });
+  assert.deepEqual(b.versus, { won: 4, lost: 1, tied: 3 }, 'only games you both played');
+  assert.deepEqual(b.games[0], { game: 'wordle', played: 4, failed: 1, average: '2.3', best: '1/6' });
   assert.deepEqual(b.games[1], { game: 'maptap', played: 3, failed: 0, average: '303', best: '900' });
   const own = { a: { ...result(-300), text: '5:00' }, b: result(1) };
   const timed = crewHistory(crew, { '2026-12-21': { results: { '2026-12-21': { cluesbysam: own }, '2026-12-22': { cluesbysam: { a: result(-323) } }, '2026-12-23': { travle: { a: result(0) }, framed: { a: result(-4) } } }, nights: [] } }, 'a', '2026-12-24', NOON);
   assert.deepEqual(timed.friends.find((f) => f.uid === 'a')!.games.map((g) => [g.game, g.average]), [['cluesbysam', '5:12'], ['travle', '0'], ['framed', '4']]);
-  assert.equal(friend('b', 'b').games[0].best, '1/6');
   assert.equal(friend('b', 'b').versus, undefined);
   assert.equal(friend('b', 'a').streak, 4);
-  assert.ok(!JSON.stringify(b).includes('1/6'), 'sealed');
   const travle: CrewWeek = { results: { '2026-12-21': { travle: { a: result(0, { text: '+0' }) } } }, nights: [] };
   assert.equal(crewHistory(crew, { '2026-12-21': travle }, 'a', '2026-12-24', NOON).friends[0].games[0].average, '0');
 });

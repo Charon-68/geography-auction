@@ -449,13 +449,6 @@ export function points(scores: Record<string, number | null>): Record<string, nu
 
 const valuesOf = (results: Record<string, Result> = {}) => Object.fromEntries(Object.entries(results).map(([uid, r]) => [uid, r.value]));
 
-/** A day enters the table when it closes, or as soon as everybody has played all three. */
-function isDayDone(crew: Crew, day: string, results: DayResults | undefined, now: number): boolean {
-  if (now >= dayClosesAt(day)) return true;
-  const games = gamesOf(crew, weekOf(day));
-  return membersHere(crew).filter((m) => m.joined <= day).every((m) => games.every((g) => results?.[g]?.[m.uid]));
-}
-
 export interface Row {
   uid: string;
   name: string;
@@ -478,12 +471,13 @@ function placed<T extends { points: number }>(rows: T[]): (T & { place: number }
   return [...rows].sort((a, b) => b.points - a.points).map((row, _i, sorted) => ({ ...row, place: 1 + sorted.filter((r) => r.points > row.points).length }));
 }
 
-export function weekTable(crew: Crew, week: string, data: CrewWeek | undefined, now: number): WeekRow[] {
+/** Points count from the moment a result is posted. A friend who posts later can only add to them. */
+export function weekTable(crew: Crew, week: string, data: CrewWeek | undefined): WeekRow[] {
   const days = daysOf(week);
   const games = gamesOf(crew, week);
   const earned = days.map((day) => {
     const results = data?.results[day];
-    return results && isDayDone(crew, day, results, now) ? games.map((g) => points(valuesOf(results[g]))) : [];
+    return results ? games.map((g) => points(valuesOf(results[g]))) : [];
   });
   const nightPoints = data?.nights[0] ? points(data.nights[0].scores) : {};
   const rows = crew.members
@@ -500,8 +494,8 @@ export function weekTable(crew: Crew, week: string, data: CrewWeek | undefined, 
   return placed(rows);
 }
 
-export function seasonTable(crew: Crew, weeks: string[], data: Record<string, CrewWeek>, now: number): SeasonRow[] {
-  const tables = weeks.map((week) => weekTable(crew, week, data[week], now));
+export function seasonTable(crew: Crew, weeks: string[], data: Record<string, CrewWeek>): SeasonRow[] {
+  const tables = weeks.map((week) => weekTable(crew, week, data[week]));
   const rows = crew.members
     .filter(({ uid }) => tables.some((table) => table.some((row) => row.uid === uid)))
     .map(({ uid, name }) => {
@@ -518,8 +512,8 @@ export interface GameView {
   slot: Slot;
   /** Who has played, in the order they are listed in the crew. */
   played: string[];
-  /** Best first. Missing while sealed: the viewer has not played, and the day is still open. */
-  results?: (Pick<Result, 'value' | 'text' | 'grid' | 'how'> & { uid: string; place: number; points: number })[];
+  /** Best first. */
+  results: (Pick<Result, 'value' | 'text' | 'grid' | 'how'> & { uid: string; place: number; points: number })[];
   /** Until when the viewer can take their own result back. */
   undoUntil?: number;
 }
@@ -542,8 +536,8 @@ export interface CrewView {
   days: DayView[];
   /** In the order they were played: only the first night counts. */
   week: { monday: string; rows: WeekRow[]; nights: NightView[] };
-  /** Left out in a crew's first week. */
-  lastWeek?: { monday: string; rows: WeekRow[] };
+  /** Who won last week. Empty in a crew's first week. */
+  champions: string[];
   season: { number: number; weeks: string[]; rows: SeasonRow[] };
   /** The first week whose games can still be changed. */
   next: { week: string; games: GameId[]; pickerUid?: string };
@@ -574,20 +568,18 @@ export function crewView(crew: Crew, weeks: Record<string, CrewWeek>, viewer: st
       const all = results?.[game] ?? {};
       const mine = all[viewer];
       const played = crew.members.filter((m) => all[m.uid]).map((m) => m.uid);
-      const view: GameView = { game, slot: SLOTS[i], played };
-      if (!mine && !isClosed) return view;
       const earned = points(valuesOf(all));
       const rows = played.map((uid) => {
         const { value, text, grid, how } = all[uid];
         return { uid, value, text, grid, how, points: earned[uid] };
       });
-      return { ...view, results: placed(rows), ...(canUndo(mine, now) && { undoUntil: mine.at + UNDO_MS }) };
+      return { game, slot: SLOTS[i], played, results: placed(rows), ...(canUndo(mine, now) && { undoUntil: mine.at + UNDO_MS }) };
     });
     return { dayKey, closesAt: dayClosesAt(dayKey), isClosed, games };
   };
   // A crew started on a Monday morning in India begins while it is still Sunday in UTC.
   const monday = [thisWeek(now), crew.startedWeek].sort()[1];
-  const before = addDays(monday, -7);
+  const lastWeek = addDays(monday, -7);
   const season = seasonOf(crew, now);
   const next = nextChoiceWeek(now);
   return {
@@ -597,9 +589,9 @@ export function crewView(crew: Crew, weeks: Record<string, CrewWeek>, viewer: st
     ownerUid: crew.ownerUid,
     members: crew.members.map(({ uid, name, left }) => ({ uid, name, ...(left && { left }) })),
     days: daysToShow(now).filter((day) => weekOf(day) >= crew.startedWeek).map(dayView),
-    week: { monday, rows: weekTable(crew, monday, weeks[monday], now), nights: (weeks[monday]?.nights ?? []).map(nightView) },
-    ...(before >= crew.startedWeek && { lastWeek: { monday: before, rows: weekTable(crew, before, weeks[before], now) } }),
-    season: { ...season, rows: seasonTable(crew, season.weeks, weeks, now) },
+    week: { monday, rows: weekTable(crew, monday, weeks[monday]), nights: (weeks[monday]?.nights ?? []).map(nightView) },
+    champions: weekTable(crew, lastWeek, weeks[lastWeek]).filter((row) => row.place === 1 && row.points > 0).map((row) => row.uid),
+    season: { ...season, rows: seasonTable(crew, season.weeks, weeks) },
     next: { week: next, games: gamesOf(crew, next), pickerUid: pickerOf(crew, next) },
   };
 }

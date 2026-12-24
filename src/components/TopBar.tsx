@@ -13,8 +13,6 @@ interface TopBarProps {
   onOpenSound: () => void;
   /** Left out where there are none to show. */
   onOpenRules?: () => void;
-  /** Keys that open them. H belongs to a "How to play" button on the page, if there is one. */
-  rulesKeys?: string;
   onOpenCloud: () => void;
   onOpenShortcuts: () => void;
   accountInitial?: string | null;
@@ -40,7 +38,6 @@ export function TopBar({
   onToggleSound,
   onOpenSound,
   onOpenRules,
-  rulesKeys = 'R',
   onOpenCloud,
   onOpenShortcuts,
   accountInitial = null,
@@ -89,7 +86,7 @@ export function TopBar({
         {/* Zone 3: Account + Theme + Audio controls + primary action */}
         <div className="flex items-center gap-1.5 max-sm:gap-0 sm:gap-2 shrink-0">
           {onOpenRules && (
-            <AtlasButton variant="ghost" size="sm" onClick={onOpenRules} aria-label="Rules" aria-keyshortcuts={rulesKeys} title="Rules (R)" className={ICON}>
+            <AtlasButton variant="ghost" size="sm" onClick={onOpenRules} aria-label="Rules" aria-keyshortcuts="R H" title="Rules (R)" className={ICON}>
               <BookOpen className="h-[20px] w-[20px] text-[#1F2922] dark:text-[#EAE3D2]" strokeWidth={2.1} />
             </AtlasButton>
           )}

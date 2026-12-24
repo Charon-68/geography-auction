@@ -1,36 +1,55 @@
-import { AtlasSegmented } from './AtlasControls';
+import { Building2, Flame, Gavel, Globe2 } from 'lucide-react';
+import type { GameMode } from '../types/game';
+import { AtlasTiles, TileIcon } from './AtlasControls';
 
 interface GamePickerProps {
   hotPotato: boolean;
-  accent: 'forest' | 'ocean';
+  mode: GameMode;
   /** Leave out to show the choice without letting this player change it. */
-  onChange?: (hotPotato: boolean) => void;
+  onChange?: (change: { hotPotato: boolean } | { mode: GameMode }) => void;
 }
 
-export function GamePicker({ hotPotato, accent, onChange }: GamePickerProps) {
+/** Which game, and with what kind of places. */
+export function GamePicker({ hotPotato, mode, onChange }: GamePickerProps) {
+  const hint = hotPotato ? 'Weak places only. Pay to push each one away, or get stuck with it.' : 'Bid for each place. The highest bidder keeps it.';
+  if (!onChange) {
+    return (
+      <div className="flex items-center gap-3">
+        <TileIcon icon={hotPotato ? Flame : Gavel} isActive />
+        <div>
+          <p className="font-display-soft text-xl leading-tight font-bold text-[#1F2922] dark:text-[#EAE3D2]">
+            {hotPotato ? 'Hot Potato' : 'Auction'} with {mode}
+          </p>
+          <p className="text-sm text-[#434B3E] dark:text-[#B8B09E]">{hint}</p>
+        </div>
+      </div>
+    );
+  }
   return (
     <div>
-      <div className="mb-2 text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2]">Game</div>
-      {onChange ? (
-        <AtlasSegmented<'auction' | 'potato'>
+      <div className="grid grid-cols-2 gap-4 sm:gap-6">
+        <AtlasTiles<'auction' | 'potato'>
+          label="Game"
           value={hotPotato ? 'potato' : 'auction'}
-          onChange={(game) => onChange(game === 'potato')}
-          accent={accent}
+          onChange={(game) => onChange({ hotPotato: game === 'potato' })}
           options={[
-            { value: 'auction', label: 'Auction' },
-            { value: 'potato', label: 'Hot Potato' },
+            { value: 'auction', label: 'Auction', icon: Gavel },
+            { value: 'potato', label: 'Hot Potato', icon: Flame },
           ]}
+          className="grid-cols-2"
         />
-      ) : (
-        <div className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-          {hotPotato ? 'Hot Potato' : 'Auction'}
-        </div>
-      )}
-      <p aria-live="polite" className="mt-2 text-sm text-[#434B3E] dark:text-[#B8B09E]">
-        {hotPotato
-          ? 'Weak places only. Pay to push each one away, or get stuck with it.'
-          : 'Bid for each place. The highest bidder keeps it.'}
-      </p>
+        <AtlasTiles<GameMode>
+          label="Places"
+          value={mode}
+          onChange={(next) => onChange({ mode: next })}
+          options={[
+            { value: 'cities', label: 'Cities', icon: Building2 },
+            { value: 'countries', label: 'Countries', icon: Globe2 },
+          ]}
+          className="grid-cols-2"
+        />
+      </div>
+      <p aria-live="polite" className="mt-2 text-sm text-[#434B3E] dark:text-[#B8B09E]">{hint}</p>
     </div>
   );
 }

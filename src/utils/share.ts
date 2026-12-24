@@ -44,7 +44,7 @@ export function buildMappleShareText(title: string, quiz: Quiz, answers: string[
   ].join('\n');
 }
 
-/** The week so far. Only closed days are in it, so it gives nothing away. */
+/** The week or the season so far. */
 export function buildCrewText(crewName: string, title: string, rows: Pick<Row, 'name' | 'place' | 'points'>[], url: string): string {
   return [`Meridian Crew · ${crewName}`, title, ...rows.filter((r) => r.points > 0).map((r) => `${r.place}. ${r.name} ${r.points}`), url].join('\n');
 }

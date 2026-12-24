@@ -8,12 +8,12 @@ const IN_ORDER = SLOTS.flatMap((slot) => GAME_IDS.filter((game) => gameInfo(game
 const TILE = 'group flex h-full w-full flex-col items-center gap-1.5 rounded-lg py-2 text-center transition-colors hover:bg-[#E8DCC2] dark:hover:bg-[#1C2733]';
 
 /** Mapple has the pin of its button; FactMap has no logo to show, so it gets the pin too. */
-function Logo({ game }: { game: GameId }) {
+export function Logo({ game, className = 'h-12 w-12' }: { game: GameId; className?: string }) {
   const src = game === 'meridian' ? '/icon-192.png' : LOGOS[`../assets/games/${game}.webp`];
   return (
     <span
       aria-hidden="true"
-      className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border-[1.5px] border-[#1F2922] text-[#161F29] transition-transform duration-200 group-hover:-rotate-6 group-hover:scale-110 dark:border-[#39485A] ${src ? 'bg-[#FCF8EE]' : 'bg-[#E2B857] dark:bg-[#D9A744]'}`}
+      className={`${className} flex shrink-0 items-center justify-center overflow-hidden rounded-xl border-[1.5px] border-[#1F2922] text-[#161F29] transition-transform duration-200 group-hover:-rotate-6 group-hover:scale-110 dark:border-[#39485A] ${src ? 'bg-[#FCF8EE]' : 'bg-[#E2B857] dark:bg-[#D9A744]'}`}
     >
       {src ? <img src={src} alt="" width={96} height={96} loading="lazy" className="h-full w-full" /> : <MapPin className="h-5 w-5" strokeWidth={2.2} />}
     </span>

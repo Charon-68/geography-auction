@@ -2,17 +2,16 @@ import { useState, type FormEvent, type InputHTMLAttributes, type ReactNode } fr
 import { QRCodeSVG } from 'qrcode.react';
 import { ArrowUpRight, Check, ChevronDown, Copy, Share2, X } from 'lucide-react';
 import { GAME_IDS, GAMES, gameInfo, isOwnGame, typedResult, type CrewView, type GameId, type Share, type Slot } from '../../engine/crew';
-import type { RoomSettings } from '../../types/multiplayer';
 import { localDay } from '../../utils/crewSave';
 import { copyText, shareText } from '../../utils/share';
 import { moveChoice } from '../../utils/shortcuts';
 import { AtlasButton } from '../AtlasControls';
 import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
 import { Modal } from '../Modal';
-import { friendsOf, NoteLine } from './CrewToday';
+import { friendsOf, NoteLine } from './CrewParts';
 import type { Note } from './useCrew';
 
-const FIELD =
+export const FIELD =
   'w-full rounded-lg border-[1.5px] border-[#BFA988] bg-[#FAF4E6] px-3.5 text-base font-semibold text-[#1F2922] focus:border-[#1F2922] focus:outline-none dark:border-[#39485A] dark:bg-[#0E141B] dark:text-[#EAE3D2] dark:focus:border-[#D9A744]';
 
 export function Field({ label, ...input }: { label: string; 'data-autofocus'?: boolean } & InputHTMLAttributes<HTMLInputElement>) {
@@ -38,7 +37,8 @@ export function CrewDialog({ open, onClose, title, children }: { open: boolean; 
   );
 }
 
-export function InviteDialog({ crew, open, onClose }: { crew: CrewView; open: boolean; onClose: () => void }) {
+/** The code to scan or type, and the link to send. */
+export function Invite({ crew }: { crew: CrewView }) {
   const [isCopied, setIsCopied] = useState(false);
   const link = `${window.location.origin}/crew?join=${crew.code}`;
   const showCopied = () => {
@@ -46,18 +46,16 @@ export function InviteDialog({ crew, open, onClose }: { crew: CrewView; open: bo
     window.setTimeout(() => setIsCopied(false), 2000);
   };
   return (
-    <CrewDialog open={open} onClose={onClose} title="Invite friends">
-      <p className={`mt-2 text-base ${BODY}`}>Anyone with this link can join {crew.name}. They need a free account, with Google or email.</p>
-      <div className="mt-5 flex items-center gap-4">
+    <>
+      <div className="mt-4 flex items-center gap-4">
         {/* Dark on light in both themes: many phone cameras cannot read an inverted code */}
         <QRCodeSVG value={link} size={132} level="M" marginSize={4} bgColor="#FCF8EE" fgColor="#1F2922" title={`QR code to join ${crew.name}`} className="shrink-0 rounded-lg border border-[#CBBBA0] dark:border-[#263240]" />
         <p className={`text-sm ${BODY}`}>
-          In the same room? Scan this with a phone camera.
-          <span className={`mt-2 block ${MUTED}`}>Or type the code</span>
-          <span className="font-mono-tabular text-lg font-bold text-[#1F2922] dark:text-[#EAE3D2]">{crew.code}</span>
+          Scan it with a phone camera, or type
+          <span className="mt-1 block font-mono-tabular text-lg font-bold text-[#1F2922] dark:text-[#EAE3D2]">{crew.code}</span>
         </p>
       </div>
-      <div className="mt-6 flex gap-2.5">
+      <div className="mt-5 flex gap-2.5">
         <AtlasButton
           variant="forest"
           className="flex-1"
@@ -72,7 +70,7 @@ export function InviteDialog({ crew, open, onClose }: { crew: CrewView; open: bo
         </AtlasButton>
         <span role="status" className="sr-only">{isCopied && 'Link copied'}</span>
       </div>
-    </CrewDialog>
+    </>
   );
 }
 
@@ -101,44 +99,6 @@ export function SharedDialog({ results, onClose, onSave }: { results: Share[]; o
   );
 }
 
-const NIGHT_GAMES: { name: string; hint: string; settings: Partial<RoomSettings> }[] = [
-  { name: 'Auction', hint: 'Bid on places, and find out at the end what they are worth.', settings: { hotPotato: false } },
-  { name: 'Hot Potato', hint: 'Weak places only. Pay to push them away.', settings: { hotPotato: true } },
-  { name: 'Mapple race', hint: 'The same quiz for everyone, at the same time.', settings: { quiz: { mode: 'find', region: 'world' } } },
-];
-
-interface NightDialogProps {
-  open: boolean;
-  isOpening: boolean;
-  error: string | null;
-  onClose: () => void;
-  onStart: (settings: Partial<RoomSettings>) => void;
-}
-
-export function NightDialog({ open, isOpening, error, onClose, onStart }: NightDialogProps) {
-  return (
-    <CrewDialog open={open} onClose={onClose} title="Start a game night">
-      <p className={`mt-2 text-base ${BODY}`}>This opens a room for up to eight. Send its link to your friends, then start.</p>
-      <ul className="mt-4">
-        {NIGHT_GAMES.map(({ name, hint, settings }) => (
-          <li key={name} className="flex items-center gap-3 py-2.5 atlas-rule-b last:border-b-0!">
-            <span className="min-w-0 flex-1">
-              <span className="block text-base font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{name}</span>
-              <span className={`text-sm ${MUTED}`}>{hint}</span>
-            </span>
-            <AtlasButton variant="forest" disabled={isOpening} onClick={() => onStart(settings)} aria-label={`Open a room for ${name}`}>
-              Open
-            </AtlasButton>
-          </li>
-        ))}
-      </ul>
-      <p role="status" className={`mt-3 text-sm font-semibold ${error && !isOpening ? 'text-[#A03D2A] dark:text-[#E5836B]' : BODY}`}>
-        {isOpening ? 'Opening the room…' : error}
-      </p>
-    </CrewDialog>
-  );
-}
-
 /** Opens a game, so nobody has to choose one unseen. Our own have nothing to open here. */
 function GameLink({ game, text, className = '' }: { game: GameId; text: string; className?: string }) {
   const { name, url } = gameInfo(game);
@@ -149,38 +109,6 @@ function GameLink({ game, text, className = '' }: { game: GameId; text: string; 
       {text}
       <ArrowUpRight className="h-4 w-4 shrink-0" />
     </a>
-  );
-}
-
-interface WildcardDialogProps {
-  crew: CrewView;
-  open: boolean;
-  isBusy: boolean;
-  onClose: () => void;
-  onChoose: (game: GameId) => void;
-}
-
-export function WildcardDialog({ crew, open, isBusy, onClose, onChoose }: WildcardDialogProps) {
-  const current = crew.next.games[2];
-  return (
-    <CrewDialog open={open} onClose={onClose} title="Choose the next wildcard">
-      <p className={`mt-2 text-base ${BODY}`}>
-        Everyone plays it from Monday, {formatDay(crew.next.week)}. If you do not choose, it is {gameInfo(current).name}. Tap a name to try the game first.
-      </p>
-      <ul className="mt-4">
-        {gamesFor('wild').map(({ value, label }) => (
-          <li key={value} className="flex items-center gap-3 py-2.5 atlas-rule-b last:border-b-0!">
-            <span className="min-w-0 flex-1">
-              <GameLink game={value} text={label} className="text-base" />
-              <span className={`block text-sm ${BODY}`}>{gameInfo(value).about}</span>
-            </span>
-            <AtlasButton variant={value === current ? 'forest' : 'paper'} disabled={isBusy} onClick={() => onChoose(value)} aria-label={`Choose ${label}`}>
-              Choose
-            </AtlasButton>
-          </li>
-        ))}
-      </ul>
-    </CrewDialog>
   );
 }
 
@@ -207,21 +135,20 @@ export function PasteDialog({ open, onClose, onPaste }: { open: boolean; onClose
 interface TypeDialogProps {
   /** The games still open for this player. Null while the dialog is closed. */
   games: GameId[] | null;
-  /** Set when a paste brought us here. */
-  isUnread: boolean;
   onClose: () => void;
   onType: (game: GameId, score: string) => void;
 }
 
-export function TypeDialog({ games, isUnread, onClose, onType }: TypeDialogProps) {
+/** After a paste that means nothing to us. */
+export function TypeDialog({ games, onClose, onType }: TypeDialogProps) {
   return (
-    <CrewDialog open={games !== null} onClose={onClose} title={isUnread ? 'I can\u2019t read this one yet' : 'Type your score'}>
-      {games && <TypeForm games={games} isUnread={isUnread} onType={onType} />}
+    <CrewDialog open={games !== null} onClose={onClose} title={'I can\u2019t read this one yet'}>
+      {games && <TypeForm games={games} onType={onType} />}
     </CrewDialog>
   );
 }
 
-function TypeForm({ games, isUnread, onType }: { games: GameId[]; isUnread: boolean; onType: (game: GameId, score: string) => void }) {
+function TypeForm({ games, onType }: { games: GameId[]; onType: (game: GameId, score: string) => void }) {
   const [game, setGame] = useState(games[0]);
   const [score, setScore] = useState('');
   const [hasError, setHasError] = useState(false);
@@ -232,7 +159,7 @@ function TypeForm({ games, isUnread, onType }: { games: GameId[]; isUnread: bool
   };
   return (
     <form onSubmit={submit}>
-      <p className={`mt-2 mb-4 text-base ${BODY}`}>{isUnread ? 'Which game was it, and what did you get?' : 'Friends see that it was typed.'}</p>
+      <p className={`mt-2 mb-4 text-base ${BODY}`}>Which game was it, and what did you get?</p>
       <div role="radiogroup" aria-label="Game" onKeyDown={moveChoice} className="flex flex-wrap gap-2">
         {games.map((id) => (
           <button

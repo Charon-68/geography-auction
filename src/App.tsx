@@ -643,6 +643,9 @@ export default function App() {
   };
 
   const displayState = inOnlineGame && mp.snapshot?.gameState ? mp.snapshot.gameState : state;
+  /** The game whose steps open the rules. */
+  const isHotPotato = isSetup ? hotPotato : mp.snapshot?.settings.hotPotato ?? displayState.hotPotato;
+  const auctionGuide = showDaily || (isSetup && playFormat === 'daily') ? 'daily' : isHotPotato ? 'hotPotato' : 'auction';
 
   const inQuiz = mp.snapshot?.race || (showMapple && mapple !== 'home' && mapple !== 'learn');
   const scene: MusicScene = inQuiz
@@ -752,8 +755,7 @@ export default function App() {
           onOpenSound={() => setSoundOpen(true)}
           backTo={showMapple && mapple !== 'home' ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? 'Auction' : 'Meridian') : showCrew || (isSetup && !isStart) ? 'Meridian' : undefined}
           isHome={isStart}
-          onOpenRules={isStart || showCrew || (showMapple && mapple === 'learn') ? undefined : () => setRulesOpen(true)}
-          rulesKeys={isQuiz ? 'R H' : 'R'}
+          onOpenRules={isStart || (showMapple && mapple === 'learn') ? undefined : () => setRulesOpen(true)}
           onOpenCloud={() => setCloudOpen(true)}
           onOpenShortcuts={() => setShortcutsOpen(true)}
           accountInitial={
@@ -762,7 +764,7 @@ export default function App() {
               : null
           }
           onRequestRestart={handleRequestRestart}
-          lotProgressText={showCrew ? 'Crew' : showMapple ? undefined : showDaily ? (daily.play === 'daily' ? 'Daily' : 'Practice') : lotProgressText}
+          lotProgressText={showCrew || showMapple ? undefined : showDaily ? (daily.play === 'daily' ? 'Daily' : 'Practice') : lotProgressText}
           hideHeaderStart={!inOnlineRoom && playFormat !== 'local'}
           restartLabel={inOnlineRoom ? 'Leave Room' : 'New Game'}
           onStartFromHeader={handleStartFromHeader}
@@ -858,6 +860,7 @@ export default function App() {
                 onSharedDone={forgetSharedText}
                 onPlayOwn={playOwn}
                 night={{ isOpening: mp.busy, error: mp.error, onStart: startNight }}
+                isDark={theme === 'dark'}
                 onOpenCloud={() => setCloudOpen(true)}
               />
             </Suspense>
@@ -980,10 +983,10 @@ export default function App() {
         </main>
       </div>
 
-      {isQuiz ? (
-        <GuideModal guide="mapple" open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      {isQuiz || showCrew ? (
+        <GuideModal guide={showCrew ? 'crew' : 'mapple'} open={rulesOpen} onClose={() => setRulesOpen(false)} />
       ) : (
-        <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+        <RulesModal guide={auctionGuide} open={rulesOpen} onClose={() => setRulesOpen(false)} />
       )}
       <CloudModal open={cloudOpen} onClose={() => setCloudOpen(false)} />
 

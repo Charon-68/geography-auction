@@ -1,20 +1,27 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { motion } from 'framer-motion';
+import { useReducedMotion } from 'framer-motion';
 import type { User } from 'firebase/auth';
-import { ArrowRight, Settings, UserPlus } from 'lucide-react';
+import { ArrowRight, Bell, Check, ClipboardPaste, Settings, UserPlus } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { addDays, GAME_IDS, gameInfo, MAX_CREWS, readShares, type CrewView as Board, type GameId } from '../../engine/crew';
+import { addDays, gameInfo, MAX_CREWS, readShares, type CrewView as Board, type DayView, type GameId } from '../../engine/crew';
 import type { CrewHistory } from '../../engine/crewHistory';
 import type { RoomSettings } from '../../types/multiplayer';
+import type { PieceName } from '../../tabletop/pieces';
+import type { Look } from '../../tabletop/scene';
 import { localDay } from '../../utils/crewSave';
+import { answerInstall, useInstallOffer } from '../../utils/install';
+import { loadSettings } from '../../utils/settings';
+import { shareText } from '../../utils/share';
 import { AtlasButton, AtlasSegmented } from '../AtlasControls';
-import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
-import { HowToPlay } from '../HowToPlay';
-import { Field, InviteDialog, NightDialog, PasteDialog, SettingsDialog, SharedDialog, TypeDialog, WildcardDialog } from './CrewDialogs';
-import { FriendDialog } from './CrewHistory';
-import { CrewTable } from './CrewTable';
-import { CrewDay, friendsOf } from './CrewToday';
-import { useCrew, type CrewActions } from './useCrew';
+import { BODY, HEADING, MUTED } from '../DailyView';
+import { PieceArt } from '../Tabletop';
+import { GameNight, NextWeek } from './CrewAhead';
+import { CrewDialog, Field, Invite, PasteDialog, SettingsDialog, SharedDialog, TypeDialog } from './CrewDialogs';
+import { FriendDialog, Trophies } from './CrewHistory';
+import { friendsOf, NoteLine } from './CrewParts';
+import { CrewRaces } from './CrewRace';
+import { CrewDay } from './CrewToday';
+import { listOf, useCrew, type CrewActions } from './useCrew';
 
 interface CrewViewProps {
   /** The code of an invite link, until it is used or put away. */
@@ -25,8 +32,10 @@ interface CrewViewProps {
   onSharedDone: () => void;
   onPlayOwn: (game: GameId) => void;
   night: NightRoom;
+  isDark: boolean;
   onOpenCloud: () => void;
 }
+
 /** Opening a room for a game night. Once it is open, the room takes the place of this page. */
 interface NightRoom {
   isOpening: boolean;
@@ -37,12 +46,14 @@ interface NightRoom {
 /** Friends, three daily games, one table. */
 export function CrewView(props: CrewViewProps) {
   const { user, authReady } = useAuth();
+  const isStill = useReducedMotion() ?? false;
+  const look: Look = { night: props.isDark, still: isStill || loadSettings().stillTable };
   return (
-    <section className="mx-auto max-w-[1160px] px-4 py-8 sm:px-6 lg:px-10 lg:py-12">
+    <section className="mx-auto max-w-[1160px] px-4 py-5 sm:px-6 sm:py-8 lg:px-10">
       {user ? (
-        <SignedInCrew key={user.uid} user={user} {...props} />
+        <SignedInCrew key={user.uid} user={user} look={look} {...props} />
       ) : authReady ? (
-        <Welcome isInvited={props.joinCode !== ''} onOpenCloud={props.onOpenCloud} />
+        <Welcome look={look} isInvited={props.joinCode !== ''} onOpenCloud={props.onOpenCloud} />
       ) : (
         <Loading />
       )}
@@ -56,26 +67,35 @@ const Loading = ({ children = 'Opening your crew…' }: { children?: string }) =
   </p>
 );
 
-function Welcome({ isInvited, onOpenCloud }: { isInvited: boolean; onOpenCloud: () => void }) {
+const STEPS: { piece: PieceName; title: string; text: string }[] = [
+  { piece: 'departures', title: 'Play', text: 'Three daily games, the same for all of you' },
+  { piece: 'stamp', title: 'Post', text: 'Paste your results on one board' },
+  { piece: 'podium', title: 'Win', text: 'Most points after four weeks' },
+];
+
+function Welcome({ look, isInvited, onOpenCloud }: { look: Look; isInvited: boolean; onOpenCloud: () => void }) {
   return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} className="mx-auto max-w-xl">
+    <div className="mx-auto max-w-2xl text-center">
       <h1 className={`${HEADING} text-4xl sm:text-5xl`}>{isInvited ? 'You are invited to a crew' : 'Crew'}</h1>
-      <p className={`mt-3 text-lg leading-relaxed ${BODY}`}>
-        You and your friends play the same three daily games, such as Wordle and MapTap, picked from {GAME_IDS.length}. Paste your results here, and one table keeps score for a four-week season.
-      </p>
-      <div className="mt-6 flex flex-wrap items-center gap-3">
-        <AtlasButton variant="forest" size="lg" onClick={onOpenCloud} aria-keyshortcuts="Enter" className="text-base">
-          {isInvited ? 'Sign in to join' : 'Sign in to start'}
-          <ArrowRight className="h-4 w-4" />
-        </AtlasButton>
-        <HowToPlay guide="crew" />
-      </div>
-      <p className={`mt-4 text-sm ${MUTED}`}>Free, with Google or email. Your account keeps your history on every device.</p>
-    </motion.div>
+      <ol className="mt-6 grid grid-cols-3 gap-2.5 sm:gap-4">
+        {STEPS.map(({ piece, title, text }) => (
+          <li key={title} className="atlas-plate rounded-xl px-2 pt-2 pb-4 sm:px-4">
+            <PieceArt piece={piece} look={look} className="mx-auto h-20 w-20 sm:h-28 sm:w-28" />
+            <h2 className={`${HEADING} text-xl`}>{title}</h2>
+            <p className={`mt-1 text-sm leading-snug ${BODY}`}>{text}</p>
+          </li>
+        ))}
+      </ol>
+      <AtlasButton variant="forest" size="lg" onClick={onOpenCloud} aria-keyshortcuts="Enter" className="mt-7 text-base">
+        {isInvited ? 'Sign in to join' : 'Sign in to start'}
+        <ArrowRight className="h-4 w-4" />
+      </AtlasButton>
+      <p className={`mt-3 text-sm ${MUTED}`}>Free, with Google or email</p>
+    </div>
   );
 }
 
-function SignedInCrew({ user, joinCode, onJoinDone, sharedText, onSharedDone, onPlayOwn, night }: CrewViewProps & { user: User }) {
+function SignedInCrew({ user, joinCode, onJoinDone, sharedText, onSharedDone, onPlayOwn, night, look }: CrewViewProps & { user: User; look: Look }) {
   const { profile } = useAuth();
   const actions = useCrew(user, profile?.displayName);
   const { crews, isLoading, isBusy, note, act } = actions;
@@ -122,7 +142,7 @@ function SignedInCrew({ user, joinCode, onJoinDone, sharedText, onSharedDone, on
     return (
       <div className="mx-auto max-w-xl">
         <h1 className={`${HEADING} text-4xl sm:text-5xl`}>You are invited to a crew</h1>
-        <p className={`mt-3 text-lg leading-relaxed ${BODY}`}>Your friends there will see your name and the daily results you post.</p>
+        <p className={`mt-3 text-lg leading-relaxed ${BODY}`}>Everybody there sees your name and the results you post.</p>
         <p role="status" className="mt-3 text-sm font-semibold text-[#A03D2A] dark:text-[#E5836B]">{error}</p>
         <div className="mt-6 flex flex-wrap items-center gap-3">
           <AtlasButton variant="forest" size="lg" disabled={isBusy} onClick={() => void join(joinCode)} aria-keyshortcuts="Enter" className="text-base">
@@ -147,7 +167,7 @@ function SignedInCrew({ user, joinCode, onJoinDone, sharedText, onSharedDone, on
       {crews.length > 1 && (
         <AtlasSegmented value={crew.id} onChange={setOpenId} options={crews.map((c) => ({ value: c.id, label: c.name }))} className="mb-5 max-w-full overflow-x-auto" />
       )}
-      <CrewBoard key={crew.id} crew={crew} me={user.uid} {...{ actions, sharedText, onSharedDone, onPlayOwn, night }} onAnother={crews.length < MAX_CREWS ? () => setIsAdding(true) : undefined} />
+      <CrewBoard key={crew.id} crew={crew} me={user.uid} {...{ actions, sharedText, onSharedDone, onPlayOwn, night, look }} onAnother={crews.length < MAX_CREWS ? () => setIsAdding(true) : undefined} />
     </>
   );
 }
@@ -170,10 +190,6 @@ function NewCrew({ isBusy, error, onBack, onStart, onJoin }: NewCrewProps) {
   return (
     <div className="mx-auto max-w-xl">
       <h1 className={`${HEADING} text-4xl sm:text-5xl`}>Start your crew</h1>
-      <p className={`mt-3 text-lg leading-relaxed ${BODY}`}>Give it a name, then send your friends the link. Up to twelve of you play the same three games every day.</p>
-      <div className="mt-4">
-        <HowToPlay guide="crew" />
-      </div>
       <p role="status" className="mt-3 text-sm font-semibold text-[#A03D2A] dark:text-[#E5836B]">{error}</p>
       <form onSubmit={submit(() => onStart(name))} className="mt-4 flex items-end gap-2.5">
         <div className="flex-1">
@@ -209,8 +225,10 @@ function NewCrew({ isBusy, error, onBack, onStart, onJoin }: NewCrewProps) {
   );
 }
 
-type Tab = 'today' | 'yesterday' | 'table';
-type Dialog = 'invite' | 'settings' | 'paste' | 'type' | 'unread' | 'wildcard' | 'night';
+/** Only what happens now and then opens in a dialog. */
+type Dialog = 'invite' | 'settings' | 'paste' | 'unread';
+/** Next to what the player just did. */
+type NotePlace = 'top' | 'next' | 'settings';
 
 interface CrewBoardProps {
   crew: Board;
@@ -220,21 +238,37 @@ interface CrewBoardProps {
   onSharedDone: () => void;
   onPlayOwn: (game: GameId) => void;
   night: NightRoom;
+  look: Look;
   onAnother?: () => void;
 }
 
-function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, night, onAnother }: CrewBoardProps) {
+/** Everything about the crew on one page: the games of the day, the race, and what comes next. */
+function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, night, look, onAnother }: CrewBoardProps) {
   const { isBusy, note, setNote, act, send } = actions;
-  const [tab, setTab] = useState<Tab>('today');
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [notePlace, setNotePlace] = useState<NotePlace>('top');
   const close = () => {
-    if (dialog === 'settings') setNote(null); // it was shown there
+    if (dialog === 'settings') {
+      setNote(null); // it was shown there
+      setNotePlace('top');
+    }
     setDialog(null);
   };
-  const today = localDay();
-  const days = { today: crew.days.find((d) => d.dayKey === today), yesterday: crew.days.find((d) => d.dayKey === addDays(today, -1)) };
-  const day = tab === 'table' ? undefined : days[tab];
-  const isAlone = friendsOf(crew).length === 1;
+  // Good news leaves by itself: on a phone it covers the bottom of the page.
+  useEffect(() => {
+    if (!note?.isGood) return;
+    const timer = window.setTimeout(() => setNote(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [note, setNote]);
+
+  const dayKey = localDay();
+  const today = crew.days.find((d) => d.dayKey === dayKey);
+  const yesterday = crew.days.find((d) => d.dayKey === addDays(dayKey, -1));
+  const friends = friendsOf(crew);
+  const isAlone = friends.length === 1;
+  const toPost = (day?: DayView) => (day && !day.isClosed ? day.games.filter((g) => !g.played.includes(me)).map((g) => g.game) : []);
+  /** The day a score without a date belongs to. */
+  const openDay = [today, yesterday].find((day) => toPost(day).length > 0);
 
   // Read when somebody asks for it, and again each time; the last answer stays on screen meanwhile.
   const [history, setHistory] = useState<CrewHistory | string | null>(null);
@@ -248,20 +282,27 @@ function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, nig
     readHistory();
   };
 
-  const toType = day?.games.filter((g) => !g.played.includes(me)).map((g) => g.game) ?? [];
+  const post = (body: Parameters<typeof send>[0]) => {
+    setNotePlace('top');
+    void send(body);
+  };
+  const cannotRead = () => {
+    setNotePlace('top');
+    if (openDay) setDialog('unread');
+    else setNote({ isGood: false, text: 'I can\u2019t read this one, and all your games are in already.' });
+  };
   const paste = (text: string) => {
-    const isReadable = readShares(text, Date.now()).length > 0;
-    setDialog(isReadable || toType.length === 0 ? null : 'unread');
-    if (isReadable) void send({ text });
-    else if (toType.length === 0) setNote({ isGood: false, text: 'I can\u2019t read this one, and all three games are in already.' });
+    setDialog(null);
+    if (readShares(text, Date.now()).length > 0) post({ text });
+    else cannotRead();
   };
   // Anyone can send a link with a text in it, so a shared result is saved only after a yes.
   const shared = useMemo(() => readShares(sharedText, Date.now()), [sharedText]);
   useEffect(() => {
     if (!sharedText || shared.length > 0) return;
-    setDialog('unread');
+    cannotRead();
     onSharedDone();
-  }, [sharedText, shared, onSharedDone]);
+  }, [sharedText, shared, onSharedDone]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Browsers ask the player first, and some do not allow it at all: then there is a box to paste into. */
   const pasteFromClipboard = async () => {
     const text = await navigator.clipboard?.readText().catch(() => null);
@@ -269,93 +310,143 @@ function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, nig
     else setDialog('paste');
   };
 
+  const waiting = today && !today.isClosed ? friends.filter((m) => m.uid !== me && today.games.some((g) => !g.played.includes(m.uid))) : [];
+  const [isNudged, setIsNudged] = useState(false);
+  const nudge = async () => {
+    const text = `${crew.name} is waiting on ${listOf(waiting.map((m) => m.name))}. Today: ${listOf(today!.games.map((g) => gameInfo(g.game).name))}.\n${window.location.origin}/crew`;
+    if ((await shareText(text)) !== 'copied') return;
+    setIsNudged(true);
+    window.setTimeout(() => setIsNudged(false), 2500);
+  };
+
+  const canInstall = useInstallOffer();
+  const topNote = notePlace === 'top' ? note : null;
+  const isNew = !crew.season.rows.some((r) => r.uid === me && r.points > 0);
+  const renderDay = (day: DayView, title: string) => (
+    <CrewDay
+      key={day.dayKey}
+      {...{ crew, me, isBusy, onPlayOwn, day, title }}
+      isToday={day === today}
+      onFriend={openFriend}
+      onType={(game, score) => post({ game, dayKey: day.dayKey, score })}
+      onUndo={(game) => {
+        setNotePlace('top');
+        void act('/undo', { game, dayKey: day.dayKey }, 'Taken back. You can post it again.');
+      }}
+    />
+  );
+
   return (
-    <>
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
+    <div className={openDay ? 'max-lg:pb-20' : ''}>
+      <div className="flex items-center gap-2.5">
+        <div className="min-w-0 flex-1">
           <h1 className={`${HEADING} text-2xl leading-tight [overflow-wrap:anywhere] sm:text-4xl`}>{crew.name}</h1>
-          <p className={`mt-0.5 text-sm ${BODY}`}>{formatDay(today)}, season {crew.season.number}</p>
+          <p className={`text-sm ${MUTED}`}>Season {crew.season.number}, week {crew.season.weeks.indexOf(crew.week.monday) + 1} of 4</p>
         </div>
-        <div className="flex shrink-0 gap-2">
-          <AtlasButton variant={isAlone ? 'mustard' : 'paper'} onClick={() => setDialog('invite')}>
+        {/* On a phone it stays in reach of the thumb. */}
+        {(openDay || topNote) && (
+          <div className="flex items-center gap-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:flex-col max-lg:items-stretch max-lg:gap-2 max-lg:border-t-[1.5px] max-lg:border-[#CBBBA0] max-lg:bg-[#F2E9D5] max-lg:px-4 max-lg:pt-3 max-lg:pb-[max(0.9rem,env(safe-area-inset-bottom))] max-lg:dark:border-[#263240] max-lg:dark:bg-[#0E141B]">
+            <NoteLine note={topNote} className="lg:max-w-xs lg:text-right" />
+            {openDay && (
+              <AtlasButton variant="forest" size="lg" disabled={isBusy} onClick={() => void pasteFromClipboard()} aria-keyshortcuts="P" className="text-base">
+                <ClipboardPaste className="h-5 w-5" />
+                {isBusy ? 'Saving…' : 'Paste my result'}
+              </AtlasButton>
+            )}
+          </div>
+        )}
+        {!isAlone && (
+          <AtlasButton variant="paper" onClick={() => setDialog('invite')} title="Invite friends" className="h-11! max-sm:w-11 max-sm:px-0!">
             <UserPlus className="h-4 w-4" />
-            Invite
+            <span className="max-sm:sr-only">Invite</span>
           </AtlasButton>
-          <AtlasButton variant="paper" onClick={() => {
-              setNote(null);
-              setDialog('settings');
-            }} aria-label="Crew settings" title="Crew settings" className="w-10 px-0!">
-            <Settings className="h-4 w-4" />
-          </AtlasButton>
-        </div>
-      </div>
-
-      {isAlone && <p className={`mt-4 text-base ${BODY}`}>You are the only one here so far. Send your friends the invite, then beat them.</p>}
-
-      <div className="mt-5 mb-5 flex flex-wrap items-center justify-between gap-3">
-        <AtlasSegmented<Tab>
-          value={tab}
-          onChange={(next) => {
+        )}
+        <AtlasButton
+          variant="paper"
+          onClick={() => {
             setNote(null);
-            setTab(next);
+            setNotePlace('settings');
+            setDialog('settings');
           }}
-          options={[{ value: 'today', label: 'Today' }, ...(days.yesterday ? [{ value: 'yesterday' as const, label: 'Yesterday' }] : []), { value: 'table', label: 'Table' }]}
-        />
-        <HowToPlay guide="crew" className="max-sm:hidden!" />
+          aria-label="Crew settings"
+          title="Crew settings"
+          className="h-11! w-11 px-0!"
+        >
+          <Settings className="h-4 w-4" />
+        </AtlasButton>
       </div>
 
-      {tab === 'table' ? (
-        <CrewTable {...{ crew, me, history }} onHistory={readHistory} onFriend={openFriend} />
-      ) : day ? (
-        <CrewDay
-          key={day.dayKey}
-          {...{ crew, day, me, isBusy, onPlayOwn }}
-          note={dialog === 'settings' ? null : note}
-          isToday={tab === 'today'}
-          onPaste={() => void pasteFromClipboard()}
-          onType={() => setDialog('type')}
-          onChooseWildcard={() => setDialog('wildcard')}
-          onStartNight={() => setDialog('night')}
-          onUndo={(game) => void act('/undo', { game, dayKey: day.dayKey }, 'Taken back. You can post it again.')}
-        />
-      ) : (
-        <Loading>Getting today&rsquo;s games…</Loading>
-      )}
+      <div className="mt-5 grid gap-4 lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:gap-6">
+        <div className="min-w-0 lg:col-span-7">
+          {isAlone && (
+            <section className="atlas-plate mb-4 rounded-xl px-4 pt-4 pb-5 sm:px-5">
+              <h2 className={`${HEADING} text-xl`}>Invite your friends</h2>
+              <Invite crew={crew} />
+            </section>
+          )}
+          {today ? renderDay(today, 'Today') : <Loading>Getting today&rsquo;s games…</Loading>}
+          {isNew && <p className={`mt-3 px-1 text-sm ${BODY}`}>Finish a game, tap its Share button, then paste the result here.</p>}
+          {waiting.length > 0 && (
+            <AtlasButton variant="paper" onClick={() => void nudge()} className="mt-3 h-auto! min-h-10 w-full py-2 whitespace-normal!">
+              {isNudged ? <Check className="h-4 w-4 shrink-0" /> : <Bell className="h-4 w-4 shrink-0" />}
+              {isNudged ? 'Copied, now send it' : `Nudge ${listOf(waiting.map((m) => m.name))}`}
+            </AtlasButton>
+          )}
+        </div>
 
-      <HowToPlay guide="crew" className="mt-8 sm:hidden!" />
+        <div className="grid min-w-0 content-start gap-4 lg:col-span-5 lg:row-span-2 lg:gap-6">
+          <CrewRaces {...{ crew, me }} onFriend={openFriend} />
+          <GameNight {...{ crew, me, look }} isOpening={night.isOpening} error={night.error} onStart={(settings) => night.onStart(crew.id, crew.members.find((m) => m.uid === me)?.name ?? '', settings)} />
+          <NextWeek
+            {...{ crew, me, isBusy }}
+            note={notePlace === 'next' ? note : null}
+            onChoose={(wild) => {
+              setNotePlace('next');
+              void act('/settings', { crewId: crew.id, wild }, `${gameInfo(wild).name} is the next wildcard.`);
+            }}
+          />
+          {canInstall && (
+            <section className="atlas-plate rounded-xl px-4 py-4 sm:px-5">
+              <h2 className={`${HEADING} text-xl`}>Share straight from a game</h2>
+              <p className={`mt-1 text-sm ${BODY}`}>Install Meridian, and it appears in the Share menu of every game.</p>
+              <div className="mt-3 flex gap-2.5">
+                <AtlasButton variant="forest" size="sm" onClick={() => void answerInstall(true)}>
+                  Install
+                </AtlasButton>
+                <AtlasButton variant="ghost" size="sm" onClick={() => void answerInstall(false)}>
+                  No thanks
+                </AtlasButton>
+              </div>
+            </section>
+          )}
+        </div>
+
+        {yesterday?.games.some((g) => g.played.length > 0) && <div className="min-w-0 lg:col-span-7">{renderDay(yesterday, 'Yesterday')}</div>}
+      </div>
+
+      <div className="mt-4 lg:mt-6">
+        <Trophies {...{ crew, me, history }} onRetry={readHistory} onSeen={readHistory} onFriend={openFriend} />
+      </div>
 
       <FriendDialog {...{ crew, me, history }} uid={friend} onRetry={readHistory} onClose={() => setFriend(null)} />
-      <InviteDialog crew={crew} open={dialog === 'invite'} onClose={close} />
+      <CrewDialog open={dialog === 'invite'} onClose={close} title="Invite friends">
+        <Invite crew={crew} />
+      </CrewDialog>
       <PasteDialog open={dialog === 'paste'} onClose={close} onPaste={paste} />
       <SharedDialog
         results={shared}
         onClose={onSharedDone}
         onSave={() => {
           onSharedDone();
-          void send({ text: sharedText });
+          post({ text: sharedText });
         }}
       />
-      <NightDialog
-        open={dialog === 'night'}
-        isOpening={night.isOpening}
-        error={night.error}
-        onClose={close}
-        onStart={(settings) => night.onStart(crew.id, crew.members.find((m) => m.uid === me)?.name ?? '', settings)}
-      />
-      <WildcardDialog
-        crew={crew}
-        open={dialog === 'wildcard'}
-        isBusy={isBusy}
-        onClose={close}
-        onChoose={(wild) => void act('/settings', { crewId: crew.id, wild }, `${gameInfo(wild).name} is the next wildcard.`).then(close)}
-      />
       <TypeDialog
-        games={dialog === 'type' || dialog === 'unread' ? toType : null}
-        isUnread={dialog === 'unread'}
+        games={dialog === 'unread' ? toPost(openDay) : null}
         onClose={close}
         onType={(game, score) => {
           close();
-          if (day) void send({ game, dayKey: day.dayKey, score });
+          if (openDay) post({ game, dayKey: openDay.dayKey, score });
         }}
       />
       <SettingsDialog
@@ -370,6 +461,6 @@ function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, nig
         onLeave={(eraseMine) => void act('/leave', { crewId: crew.id, eraseMine }).then((ok) => ok && close())}
         onAnother={onAnother}
       />
-    </>
+    </div>
   );
 }

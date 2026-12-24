@@ -1,13 +1,12 @@
+import { useEffect, useRef } from 'react';
 import { Anchor, Crown, TrendingUp, type LucideIcon } from 'lucide-react';
 import { gameInfo, type CrewView } from '../../engine/crew';
 import type { CrewHistory, FriendStats } from '../../engine/crewHistory';
 import { AtlasButton } from '../AtlasControls';
 import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
 import { CrewDialog } from './CrewDialogs';
-import { nameOf } from './CrewToday';
-import { listOf } from './useCrew';
+import { nameOf, STRONG, Token } from './CrewParts';
 
-const STRONG = 'font-semibold text-[#1F2922] dark:text-[#EAE3D2]';
 const NUMBER = 'py-2 text-right font-mono-tabular text-sm';
 /** How full a day is, from none to all three games. */
 const DAY_FILL = ['', 'bg-[#2E5A3E]/35 dark:bg-[#52A875]/35', 'bg-[#2E5A3E]/65 dark:bg-[#52A875]/65', 'bg-[#2E5A3E] dark:bg-[#52A875]'];
@@ -28,87 +27,126 @@ function Missing({ history, onRetry }: { history: string | null; onRetry: () => 
   );
 }
 
-function Title({ icon: Icon, name, winners, why }: { icon: LucideIcon; name: string; winners: string[]; why: string }) {
+interface TrophyProps {
+  icon: LucideIcon;
+  name: string;
+  /** Missing while nobody has won it. */
+  winners?: { uid: string; name: string }[];
+  why: string;
+}
+
+function Trophy({ crew, icon: Icon, name, winners = [], why }: TrophyProps & { crew: CrewView }) {
+  const isWon = winners.length > 0;
   return (
-    <li className="flex items-center gap-3 py-2 atlas-rule-b last:border-b-0!">
-      <Icon aria-hidden="true" className="h-5 w-5 shrink-0 text-[#8B5A2B] dark:text-[#E5B85B]" />
+    <li className={`flex items-center gap-3 rounded-xl border-[1.5px] p-3 ${isWon ? 'border-[#1F2922] bg-[#FFF5D6] dark:border-[#D9A744] dark:bg-[#2E2514]' : 'border-dashed border-[#BFA988] dark:border-[#39485A]'}`}>
+      <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-[1.5px] ${isWon ? 'border-[#1F2922] bg-[#E2B857] text-[#161F29] dark:bg-[#D9A744]' : `border-[#BFA988] dark:border-[#39485A] ${MUTED}`}`}>
+        <Icon aria-hidden="true" className="h-6 w-6" />
+      </span>
       <span className="min-w-0 flex-1">
-        <span className={`block ${STRONG}`}>{winners.length > 0 ? listOf(winners) : 'Nobody'}</span>
-        <span className={`text-sm ${BODY}`}>{name}: {why}</span>
+        <span className={`block text-base leading-tight ${STRONG}`}>{name}</span>
+        <span className={`block text-sm leading-snug ${BODY}`}>{why}</span>
+        {isWon && (
+          <span className={`mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm ${STRONG}`}>
+            {winners.map((w) => (
+              <span key={w.uid} className="flex items-center gap-1.5">
+                <Token crew={crew} uid={w.uid} className="h-5 w-5 text-[0.625rem]" />
+                {w.name}
+              </span>
+            ))}
+          </span>
+        )}
       </span>
     </li>
   );
 }
 
-/** Last week's titles, who has won what, and the finished seasons. */
-export function Records({ crew, me, history, onRetry, onFriend }: HistoryProps & { crew: CrewView; me: string; onFriend: (uid: string) => void }) {
-  if (history === null || typeof history === 'string') return <Missing {...{ history, onRetry }} />;
-  const { titles, records, seasons } = history;
-  const names = (uids: string[]) => uids.map((uid) => nameOf(crew, uid, me));
-  return (
-    <>
-      {titles ? (
-        <>
-          <h3 className={`mt-5 ${HEADING} text-lg`}>Titles of the week of {formatDay(titles.monday)}</h3>
-          <ul className="mt-1">
-            <Title icon={Crown} name="Crown" winners={names(titles.crown)} why={titles.crown.length > 0 ? `most points, ${titles.points}` : 'most points'} />
-            <Title icon={Anchor} name="Every Port" winners={names(titles.everyPort)} why="played all 21 games" />
-            <Title icon={TrendingUp} name="Climber" winners={names(titles.climber)} why={titles.climb > 0 ? `${titles.climb} points above their own average` : 'furthest above their own average'} />
-          </ul>
-        </>
-      ) : (
-        <p className={`mt-5 text-sm ${BODY}`}>The first titles are given out when this week closes.</p>
-      )}
-
-      <h3 className={`mt-6 ${HEADING} text-lg`}>Won so far</h3>
-      <table className="mt-2 w-full">
-        <thead className={`text-xs ${MUTED}`}>
-          <tr>
-            <th scope="col" className="text-left font-medium">Friend</th>
-            {['Seasons', 'Weeks', 'Nights'].map((label) => (
-              <th key={label} scope="col" className="w-16 text-right font-medium sm:w-20">{label}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {records.map((r) => (
-            <tr key={r.uid} className={`atlas-rule-t ${r.uid === me ? 'bg-[#FFF5D6] dark:bg-[#2E2514]' : ''}`}>
-              <FriendCell name={nameOf(crew, r.uid, me)} onOpen={() => onFriend(r.uid)} />
-              {[r.seasons, r.weeks, r.nights].map((n, i) => (
-                <td key={i} className={`${NUMBER} pr-1 ${n > 0 ? STRONG : MUTED}`}>{n}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      {seasons.map((season) => (
-        <div key={season.number} className="mt-6">
-          <h3 className={`${HEADING} text-lg`}>Season {season.number}</h3>
-          <p className={`text-sm ${MUTED}`}>{formatDay(season.weeks[0])} to {lastDayOf(season.weeks.at(-1)!)}</p>
-          <ol className="mt-1">
-            {season.rows.map((row) => (
-              <li key={row.uid} className="flex items-baseline gap-3 py-1.5 text-base">
-                <span className={`w-4 font-mono-tabular text-sm ${MUTED}`}>{row.place}</span>
-                <span className={`min-w-0 flex-1 truncate ${STRONG}`}>{nameOf(crew, row.uid, me)}</span>
-                <span className={`pr-1 font-mono-tabular text-sm ${BODY}`}>{row.points}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-      ))}
-    </>
-  );
+interface TrophiesProps extends HistoryProps {
+  crew: CrewView;
+  me: string;
+  /** Called once, when the shelf comes into view: the server reads every week of the crew for it. */
+  onSeen: () => void;
+  onFriend: (uid: string) => void;
 }
 
-/** A name in a table that opens how that friend plays. */
-export function FriendCell({ name, onOpen }: { name: string; onOpen: () => void }) {
+/** Last week's titles, and what everybody has won so far. */
+export function Trophies({ crew, me, history, onRetry, onSeen, onFriend }: TrophiesProps) {
+  const shelf = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const watch = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      watch.disconnect();
+      onSeen();
+    });
+    watch.observe(shelf.current!);
+    return () => watch.disconnect();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const read = history !== null && typeof history !== 'string' ? history : undefined;
+  const titles = read?.titles;
+  const named = (uids?: string[]) => uids?.map((uid) => ({ uid, name: nameOf(crew, uid, me) }));
+  const won = read?.records.filter((r) => r.seasons + r.weeks + r.nights > 0) ?? [];
   return (
-    <th scope="row" className="max-w-0 text-left">
-      <button type="button" onClick={onOpen} title={`How ${name === 'You' ? 'you play' : `${name} plays`}`} className={`block w-full truncate py-2.5 pl-1 text-left underline decoration-[#BFA988] decoration-dotted underline-offset-4 hover:decoration-solid dark:decoration-[#5B6B7C] ${STRONG}`}>
-        {name}
-      </button>
-    </th>
+    <section ref={shelf} aria-labelledby="trophies" className="atlas-plate rounded-xl px-4 pt-4 pb-5 sm:px-5">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 id="trophies" className={`${HEADING} text-xl`}>Trophies</h2>
+        <span className={`text-sm ${MUTED}`}>{titles ? `week of ${formatDay(titles.monday)}` : 'given out every Monday'}</span>
+      </div>
+      {typeof history === 'string' && <Missing {...{ history, onRetry }} />}
+      <ul className="mt-3 grid gap-2.5 md:grid-cols-3">
+        <Trophy crew={crew} icon={Crown} name="Crown" winners={named(titles?.crown)} why={titles?.crown.length ? `Most points: ${titles.points}` : 'Most points'} />
+        <Trophy crew={crew} icon={Anchor} name="Every Port" winners={named(titles?.everyPort)} why="Played all 21 games" />
+        <Trophy crew={crew} icon={TrendingUp} name="Climber" winners={named(titles?.climber)} why={titles?.climb ? `${titles.climb} points above their own average` : 'Furthest above their own average'} />
+      </ul>
+
+      <div className="grid gap-x-8 md:grid-cols-2">
+        {won.length > 0 && (
+          <table className="mt-5 h-fit w-full">
+            <caption className={`pb-1 text-left ${HEADING} text-lg`}>Won so far</caption>
+            <thead className={`text-xs ${MUTED}`}>
+              <tr>
+                <th scope="col" className="text-left font-medium">Friend</th>
+                {['Seasons', 'Weeks', 'Nights'].map((label) => (
+                  <th key={label} scope="col" className="w-16 text-right font-medium">{label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {won.map((r) => (
+                <tr key={r.uid} className="atlas-rule-t">
+                  <th scope="row" className="max-w-0 text-left">
+                    <button type="button" onClick={() => onFriend(r.uid)} className={`flex w-full items-center gap-2 py-2 text-left ${STRONG}`}>
+                      <Token crew={crew} uid={r.uid} className="h-7 w-7 text-xs" />
+                      <span className="truncate">{nameOf(crew, r.uid, me)}</span>
+                    </button>
+                  </th>
+                  {[r.seasons, r.weeks, r.nights].map((n, i) => (
+                    <td key={i} className={`${NUMBER} pr-1 ${n > 0 ? STRONG : MUTED}`}>{n}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {read && read.seasons.length > 0 && (
+          <div className="mt-5">
+            <h3 className={`${HEADING} text-lg`}>Past seasons</h3>
+            {read.seasons.map((season) => (
+              <div key={season.number} className="py-2 atlas-rule-b last:border-b-0!">
+                <p className={`text-sm ${MUTED}`}>Season {season.number}, {formatDay(season.weeks[0])} to {lastDayOf(season.weeks.at(-1)!)}</p>
+                <ol className={`mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm ${STRONG}`}>
+                  {season.rows.map((row) => (
+                    <li key={row.uid} className="flex items-center gap-1.5">
+                      <Token crew={crew} uid={row.uid} className="h-6 w-6 text-[0.6875rem]" />
+                      {nameOf(crew, row.uid, me)}
+                      <span className={`font-mono-tabular font-medium ${BODY}`}>{row.points}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -174,7 +212,7 @@ function Friend({ stats: { recent, streak, games, versus }, name }: { stats: Fri
           </tbody>
         </table>
       ) : (
-        <p className={`mt-4 text-sm ${BODY}`}>Nothing to show yet. Sealed results join in when the seal is broken.</p>
+        <p className={`mt-4 text-sm ${BODY}`}>No games yet.</p>
       )}
       {games.some((g) => g.failed > 0) && <p className={`mt-2 text-xs ${MUTED}`}>Averages leave out failed puzzles.</p>}
     </>
