@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from 'react';
+import { reportCrash } from '../utils/notes';
 import { AtlasButton } from './AtlasControls';
 
 /** Shown instead of a blank page if something breaks. Matches and seats are stored, so a reload brings them back. */
@@ -7,6 +8,10 @@ export class CrashScreen extends Component<{ children: ReactNode }, { crashed: b
 
   static getDerivedStateFromError() {
     return { crashed: true };
+  }
+
+  override componentDidCatch(error: unknown) {
+    reportCrash(error);
   }
 
   override render() {

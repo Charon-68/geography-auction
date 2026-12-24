@@ -11,6 +11,7 @@ import { loadDailyLeaderboard, submitDailyResult } from '../services/cloudSync';
 import { PLAYER_COLORS, type City, type GameMode, type Player } from '../types/game';
 import type { DailyEntry } from '../types/multiplayer';
 import { liveDailyStreak, loadDaily, storeDaily, type DailySave } from '../utils/dailySave';
+import { countPlay } from '../utils/notes';
 import { buildDailyShareText, shareText, TIER_SQUARE } from '../utils/share';
 import { audio } from '../utils/sound';
 import { AtlasButton } from './AtlasControls';
@@ -148,6 +149,8 @@ export function DailyView({ play, onPlay, onExit, onOpenCloud }: DailyViewProps)
     const sold = after.lots[state.lots.length];
     audio.playSold(after.players.find((p) => p.id === sold.winnerId)?.name, sold.price, sold.city.name);
     setSaleIndex(state.lots.length);
+    if (isDaily && limits.length === 1) countPlay('daily');
+    if (isDaily && !after.current) countPlay('daily', 'finish');
     update({ ...save, limits });
   };
 

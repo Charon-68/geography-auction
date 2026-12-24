@@ -10,6 +10,7 @@ import { membersHere, type Crew, type CrewWeek } from '../src/engine/crew';
 import { sortValue, type QuizScore } from '../src/engine/mapple';
 import { envValue } from '../src/lib/envValue';
 import type { DailyEntry, ServerLeaderboardEntry, ServerVerifiedMatch } from '../src/types/multiplayer';
+import { NoteStore } from './notes';
 import { RoomStore } from './roomStore';
 
 export interface VerifiedFirebaseUser {
@@ -833,6 +834,7 @@ export interface FirebaseServerRuntime {
   projectId: string;
   ledger: DurableMatchLedger;
   rooms: RoomStore;
+  notes: NoteStore;
   verifyFirebaseIdToken: (
     token: string,
     requireEmailVerified?: boolean
@@ -881,6 +883,7 @@ export function createFirebaseServerRuntime(): FirebaseServerRuntime {
     projectId: ctx.projectId,
     ledger,
     rooms: new RoomStore(ctx.db),
+    notes: new NoteStore(ctx.db),
     verifyFirebaseIdToken,
   };
 }

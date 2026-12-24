@@ -8,6 +8,7 @@ import {
 } from '../../engine/mapple';
 import { finishRankedQuiz, startRankedQuiz } from '../../services/mapple';
 import { loadBest, loadDailyRun, recordBest, storeDailyRun, type MappleRun } from '../../utils/mappleSave';
+import { countPlay } from '../../utils/notes';
 import { audio } from '../../utils/sound';
 import { AtlasButton, AtlasSegmented } from '../AtlasControls';
 import { BODY, formatDay, HEADING, hoursUntilNextDaily, MUTED } from '../DailyView';
@@ -85,6 +86,7 @@ export function MappleView({ onPhase, startsDaily, homeSignal, region, onRegionC
     setIsStarting(false);
     setIsBest(false);
     update({ board, seed: ranked?.seed ?? String(Math.random()), ticket: ranked?.ticket ?? null, startedAt: Date.now(), answers: [], timeMs: null });
+    countPlay(board.startsWith('daily_') ? 'quizDaily' : 'quiz');
     audio.playReveal();
     open({ kind: 'ranked', round: Date.now() });
   };
@@ -153,6 +155,7 @@ export function MappleView({ onPhase, startsDaily, homeSignal, region, onRegionC
           onAnswer={(answers) => update({ ...run, answers })}
           onFinish={(answers, timeMs) => {
             audio.playVictory();
+            countPlay(isDaily ? 'quizDaily' : 'quiz', 'finish');
             setIsBest(!isDaily && recordBest(run.board, { score: scoreQuiz(quiz, answers), timeMs }));
             update({ ...run, answers, timeMs });
           }}

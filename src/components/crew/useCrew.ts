@@ -4,6 +4,7 @@ import { gameInfo, type CrewView, type GameId, type SavedShare } from '../../eng
 import type { CrewHistory } from '../../engine/crewHistory';
 import { callCrew, type CrewAnswer } from '../../services/crew';
 import { loadCrews, loadUnsent, localDay, storeCrews, storeUnsent } from '../../utils/crewSave';
+import { countPlay } from '../../utils/notes';
 import { audio } from '../../utils/sound';
 import { formatDay } from '../DailyView';
 
@@ -80,7 +81,10 @@ export function useCrew(user: User, displayName: string | undefined) {
       setIsBusy(false);
       if ('crews' in answer) {
         const next = describe(answer.results ?? []);
-        if (next.isGood) audio.playStampSlam(true);
+        if (next.isGood) {
+          audio.playStampSlam(true);
+          countPlay('crew');
+        }
         setNote(next);
       } else if ('text' in body && answer.code === 'OFFLINE') {
         storeUnsent(user.uid, body.text);

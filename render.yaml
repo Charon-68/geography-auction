@@ -15,6 +15,9 @@ services:
         value: 22
       - key: RECEIPT_SECRET
         generateValue: true
+      # The account that may open /notes (its Firebase user ID); without it nobody can
+      - key: OWNER_UID
+        sync: false
       # Standard Firebase Spark project (backend firebase-admin)
       - key: FIREBASE_PROJECT_ID
         sync: false

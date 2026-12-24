@@ -526,6 +526,24 @@ test('the Learn page is played with the keyboard, remembers what you know, and E
   await context.close();
 });
 
+test('a broken page is reported once, and what gets played is counted', async () => {
+  const { page, context } = await open({ width: 390 });
+  const notes: string[] = [];
+  page.on('request', (r) => r.url().includes('/api/notes/') && notes.push(`${r.url().split('/').at(-1)} ${r.postData()}`));
+  await page.evaluate(() => {
+    for (const message of ['no such lot', 'no such lot', 'ResizeObserver loop limit exceeded', 'Failed to fetch']) window.dispatchEvent(new ErrorEvent('error', { message, error: new Error(message) }));
+    void Promise.reject(new TypeError('late trouble'));
+  });
+  await page.getByRole('button', { name: 'Mapple', exact: true }).click();
+  await page.getByRole('tab', { name: 'Daily' }).click();
+  await page.getByRole('button', { name: 'Play the daily' }).click();
+  await page.getByText('1 of 10').waitFor();
+  const crashes = notes.filter((n) => n.startsWith('crash')).map((n) => JSON.parse(n.slice(6)));
+  assert.deepEqual(crashes.map((c) => [c.message, c.at]), [['Error: no such lot', '/'], ['TypeError: late trouble', '/']]);
+  assert.deepEqual(notes.filter((n) => n.startsWith('count')), ['count {"game":"quizDaily","step":"start"}']);
+  await context.close();
+});
+
 test('it opens and plays offline after one visit', async () => {
   const { page, context, errors } = await open({ serviceWorkers: 'allow' });
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));

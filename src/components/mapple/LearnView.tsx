@@ -9,6 +9,7 @@ import { continentOf, countryName, QUIZ_REGIONS, REGION_LABELS, regionCodes, typ
 import { COUNTRY_FACTS } from '../../data/countryFacts';
 import type { LabelLook } from '../../utils/mapLabels';
 import { loadLearn, storeLearn } from '../../utils/mappleSave';
+import { countPlay } from '../../utils/notes';
 import { isTextField, openDialog } from '../../utils/shortcuts';
 import { audio } from '../../utils/sound';
 import { AtlasButton, AtlasSegmented } from '../AtlasControls';
@@ -79,6 +80,7 @@ export function LearnView({ region, onRegionChange, canSpeak, onQuiz }: LearnVie
   const practise = (track: Track) => {
     const mixed = shuffle([...codes]);
     const queue = dealRound(record[track], track === 'flag' ? pairLookAlikes(mixed) : mixed, Date.now());
+    countPlay('learn');
     audio.playReveal();
     setStage({ kind: 'practice', track, queue, isShown: false, total: queue.length, missed: [] });
     setAim(track === 'place' ? { code: queue[0] } : { region });

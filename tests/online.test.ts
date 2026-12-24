@@ -11,6 +11,7 @@ import type { CrewHistory } from '../src/engine/crewHistory';
 import { dailyBoard, quizForBoard, raceQuiz, type QuizPick } from '../src/engine/mapple';
 import { CITIES } from '../src/data/cities';
 import { FACTORS } from '../src/types/game';
+import type { Notes } from '../src/types/notes';
 import type { RoomSettings, RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
 
 const PORT = 3987;
@@ -25,7 +26,7 @@ const { privateKey } = crypto.generateKeyPairSync('rsa', {
 
 let server: ChildProcess;
 
-async function spawnServer(port = PORT): Promise<ChildProcess> {
+async function spawnServer(port = PORT, extra: Record<string, string> = {}): Promise<ChildProcess> {
   const child = spawn(process.execPath, ['dist/server.mjs'], {
     stdio: ['ignore', 'ignore', 'inherit'],
     env: {
@@ -38,6 +39,7 @@ async function spawnServer(port = PORT): Promise<ChildProcess> {
         client_email: `test@${PROJECT_ID}.iam.gserviceaccount.com`,
         private_key: privateKey,
       }),
+      ...extra,
     },
   });
   for (let i = 0; i < 100; i++) {
@@ -547,6 +549,44 @@ test('during an update the new server takes a running room over from the old one
     await stopServer(next);
   }
   assert.equal((await view(host)).gameState!.soldCount, 1, 'and the old address finds it again');
+});
+
+test('plays are counted and crashes noted, for the owner only', async () => {
+  const [owner, other] = [await signInTestUser('owner'), await signInTestUser('other')];
+  const port = PORT + 7;
+  const base = `http://127.0.0.1:${port}`;
+  const own = () => spawnServer(port, { OWNER_UID: owner.uid });
+  let desk = await own();
+  try {
+    const count = (body: unknown) => call('/api/notes/count', body, {}, base);
+    for (const step of ['start', 'start', 'finish']) assert.equal((await count({ game: 'localPotato', step })).status, 200);
+    for (const odd of [{}, { game: 'constructor', step: 'start' }, { game: 'localPotato', step: '__proto__' }]) assert.equal((await count(odd)).status, 400, JSON.stringify(odd));
+    const crash = (message: string, at = '/c/ABCDEF?room=AB4K') => call('/api/notes/crash', { message, stack: `Error: ${message}\n    at Lot (/assets/index-x.js:1:2)`, at }, { 'User-Agent': 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36' }, base);
+    await crash('Cannot read lot 7');
+    await crash('Cannot read lot 12');
+
+    const read = (user: TestUser) => call('/api/notes', undefined, bearer(user.idToken), base);
+    assert.equal((await call('/api/notes', undefined, {}, base)).status, 401);
+    assert.equal((await read(other)).data.code, 'NOT_THE_OWNER');
+    assert.equal((await call('/api/notes', undefined, bearer(owner.idToken))).data.code, 'NOT_THE_OWNER', 'a server without an owner opens it to nobody');
+
+    // A restart in between: what was counted in memory is written first, and then added to.
+    await stopServer(desk);
+    desk = await own();
+    await count({ game: 'localPotato', step: 'start' });
+    const notes = (await read(owner)).data as Notes;
+    assert.equal(notes.days.length, 14);
+    const { dayKey, counts } = notes.days.at(-1)!;
+    assert.deepEqual([dayKey, counts['localPotato.start'], counts['localPotato.finish']], [getUtcDayKey(), 3, 1]);
+    assert.equal(notes.crashes.length, 1, 'the same crash with another number is one note');
+    const [note] = notes.crashes;
+    assert.deepEqual([note.times, note.message, note.page, note.browser], [2, 'Cannot read lot 12', '/c', 'Chrome 143, Android']);
+
+    assert.equal((await call('/api/notes/forget', { id: note.id }, bearer(other.idToken), base)).status, 403);
+    assert.deepEqual((await call('/api/notes/forget', { id: note.id }, bearer(owner.idToken), base)).data.crashes, []);
+  } finally {
+    await stopServer(desk);
+  }
 });
 
 test('a rematch leaves out players who are gone', async () => {

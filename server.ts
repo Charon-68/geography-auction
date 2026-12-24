@@ -50,6 +50,7 @@ import {
 import { createFirebaseServerRuntime, ReplayDetectedError } from './server/firebaseAdmin';
 import { crewNight, mountCrew, Refusal, type CrewNight } from './server/crew';
 import { mountMapple } from './server/mapple';
+import { mountNotes } from './server/notes';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -494,6 +495,7 @@ function startRace(room: RoomRecord): void {
   room.race = { seed, startsAt, endsAt, over: false, runs: new Map() };
   room.status = 'PLAYING';
   scheduleRaceEnd(room, endsAt);
+  firebaseRuntime.notes.count('race');
   broadcastRoom(room, { type: 'reveal' });
 }
 
@@ -512,6 +514,7 @@ function recordNight(room: RoomRecord, game: string, ranking: Record<string, num
 
 function finishRace(room: RoomRecord): void {
   room.race!.over = true;
+  firebaseRuntime.notes.count('race', 'finish');
   const { racers } = buildRaceState(room)!;
   recordNight(room, 'Mapple race', Object.fromEntries(racers.map(({ id, score, timeMs }) => [id, sortValue({ score, timeMs: timeMs ?? 0 })])));
 }
@@ -1169,6 +1172,7 @@ function startNewMatchInRoom(room: RoomRecord, shuffleOrder: boolean): void {
     phase: 'REVEALING',
   };
   room.status = 'PLAYING';
+  firebaseRuntime.notes.count(gs.hotPotato ? 'onlinePotato' : 'online');
   room.autoAwardSync = null;
   room.revealSync = null;
   room.currentMatchReceipt = null;
@@ -1930,6 +1934,7 @@ function executeRoomCommand(
       };
       // Mint the HMAC receipt exactly ONCE when transitioning to RESULTS so signatures are immutable.
       room.currentMatchReceipt = mintMatchReceiptOnce(room);
+      firebaseRuntime.notes.count(room.gameState.hotPotato ? 'onlinePotato' : 'online', 'finish');
       recordNight(room, room.gameState.hotPotato ? 'Hot Potato' : 'Auction', room.currentMatchReceipt?.playerScores ?? {});
       broadcastRoom(room, { type: 'victory' });
       return;
@@ -2016,12 +2021,15 @@ async function startServer(): Promise<void> {
   app.use('/api/daily', rateLimitMiddleware(30));
   app.use('/api/mapple', rateLimitMiddleware(30));
   app.use('/api/crew', rateLimitMiddleware(20));
+  app.use('/api/notes', rateLimitMiddleware(10));
 
   const whoIs = async (req: express.Request) => {
     const idToken = getBearerToken(req);
     return idToken ? (await firebaseRuntime.verifyFirebaseIdToken(idToken, true)) ?? ('invalid' as const) : null;
   };
   const crew = mountCrew(app, { ledger: firebaseRuntime.ledger, whoIs, submittedName });
+
+  mountNotes(app, { store: firebaseRuntime.notes, whoIs });
 
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -2682,7 +2690,7 @@ async function startServer(): Promise<void> {
     clearInterval(cleanupInterval);
     setTimeout(() => process.exit(0), 10_000).unref(); // the host allows 30 seconds
     wss.close();
-    await Promise.all([...rooms.keys()].map(handOver));
+    await Promise.all([firebaseRuntime.notes.flush().catch(() => {}), ...[...rooms.keys()].map(handOver)]);
     server.close(() => {
       process.exit(0);
     });
