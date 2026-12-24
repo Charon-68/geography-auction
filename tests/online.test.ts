@@ -500,6 +500,16 @@ test('a limit never extends the clock, and a manual move or leaving clears it', 
   assert.equal((await until('SOLD_BANNER')).gameState!.lastSold!.price, 10);
 });
 
+test('every visitor has limits of their own, also behind the addresses that Render adds', async () => {
+  // What Render sends: the visitor, then Cloudflare and Render itself. Anything before that the visitor made up.
+  const join = async (roomCode: string, ip: string, madeUp = '192.0.2.1') =>
+    (await call('/api/rooms/join', { roomCode, playerName: 'Guest' }, { 'X-Forwarded-For': `${madeUp}, ${ip}, 162.158.79.68, 10.226.0.196` })).status;
+  const tried: number[] = [];
+  for (let i = 0; i < 21; i++) tried.push(await join(`ZZ${String.fromCharCode(65 + i)}Z`, '198.51.100.7', `192.0.2.${i}`));
+  assert.deepEqual([tried[0], tried.at(-1)], [404, 503], 'guessing codes is limited, whatever the visitor says');
+  assert.equal(await join('ZZZZ', '203.0.113.9'), 404, 'somebody else may still mistype one');
+});
+
 test('a player who left gets a short clock, and a full one on returning', async () => {
   const { roomCode, host, guest, send, view, until } = await startRoom();
   await send(host, { type: 'auction:revealComplete' });

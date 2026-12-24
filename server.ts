@@ -1997,7 +1997,8 @@ function submittedName(raw: unknown, accountName: string): string {
 async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  // On Render a request comes through Cloudflare and two of Render's own machines. Count one too few and all visitors share one limit.
+  app.set('trust proxy', 3);
   app.use(express.json({ limit: '32kb' }));
 
   app.use((_req, res, next) => {
