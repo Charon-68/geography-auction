@@ -72,6 +72,7 @@ test('the search finds beginnings first, other names, parts and typos', () => {
   assert.deepEqual(searchCountries('holland'), ['NL']);
   assert.ok(searchCountries('korea').length === 2);
   assert.deepEqual(searchCountries('grmany'), ['DE']);
+  assert.deepEqual(searchCountries('s. sudan'), ['SS']);
   assert.deepEqual(searchCountries('  '), []);
   assert.deepEqual(searchCountries('qqqq'), []);
 });

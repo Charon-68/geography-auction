@@ -29,6 +29,7 @@ const ALIASES: Record<string, string[]> = {
   PS: ['State of Palestine'],
   RU: ['Russian Federation'],
   SA: ['KSA'],
+  SD: ['North Sudan'],
   SK: ['Slovak Republic'],
   ST: ['Sao Tome'],
   SZ: ['Swaziland'],
@@ -65,9 +66,14 @@ for (const { name, isoCode } of COUNTRIES) {
   }
 }
 
-/** The country with exactly this name, or null. */
+/** First words that players cut to one letter. */
+const INITIALS: Record<string, string[]> = { d: ['Democratic'], e: ['East', 'Equatorial'], n: ['North'], s: ['South'] };
+
+/** The country with exactly this name, or null. An initial stands for its word, or "S. Sudan" would pass for a typo in Sudan. */
 export function exactCountry(text: string): string | null {
-  return CODE_BY_KEY.get(nameKey(text)) ?? null;
+  const [, initial = '', rest] = /^\s*([a-z])[.\s]+([a-z]{2}.*)/i.exec(text) ?? [];
+  const spellings = [text, ...(INITIALS[initial.toLowerCase()] ?? []).map((word) => `${word} ${rest}`)];
+  return spellings.map((spelling) => CODE_BY_KEY.get(nameKey(spelling))).find((code) => code) ?? null;
 }
 
 /** Whether more typing could still lead to a country: "nigeri" can, "nigerp" cannot. */
