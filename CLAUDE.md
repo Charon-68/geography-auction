@@ -13,7 +13,7 @@ Geography auction game: React 19 + Vite client, one Express server (`server.ts`)
 Use npm (`package-lock.json` is the only lockfile). Node 22.9 or newer.
 - `npm run dev`: http://localhost:3000. Reads an optional `.env`; without one it runs in guest mode with an in-memory ledger.
 - `npm run lint`: type-check and Firestore rules lint.
-- `npm test`: builds, then runs `tests/` against local Firebase emulators. Needs Java 21+ and Chrome (or `CHROME_PATH`). `tests/browser.test.ts` alone needs only a build.
+- `npm test`: builds, then runs `tests/` against local Firebase emulators. Needs Java 21+ and Chrome (or `CHROME_PATH`). `tests/browser.test.ts` alone needs only a build. `tests/crew-browser.test.ts` is signed in: it builds a second client against the Auth emulator (`tests/signedInApp.ts`).
 - `firebase deploy --only auth --project <id>`: switches on the sign-in providers listed in `firebase.json` (it never switches one off). Production change, needs approval.
 - `firebase deploy --only firestore:rules,firestore:indexes --project <id>`: production change, needs approval. Never pass `--force` (it deletes indexes missing from the file).
 
@@ -35,8 +35,9 @@ Use npm (`package-lock.json` is the only lockfile). Node 22.9 or newer.
 - Mapple (`src/engine/mapple.ts`, `src/components/mapple/`, `server/mapple.ts`) is a separate quiz. A quiz is rebuilt from its board name plus a seed, and answers are country codes. `/api/mapple/start` signs a ticket and `/api/mapple/finish` replays the answers, so never trust a score from the client. Scores sit in `mappleBoards/{board}/scores/{uid}`, sorted by the single field `sort`, so no index or rules deploy is needed. Changing the question order in `buildDailyQuiz` changes the daily being played that day.
 - Mapple's Learn page (`LearnView.tsx`, `src/engine/learn.ts`, `src/utils/mapLabels.ts`) and its quizzes share one pan and zoom map, `WorldMap.tsx`: a change there reaches both. The Learn map must show nothing but names and flags. Progress stays in the browser (`src/utils/mappleSave.ts`).
 - Flags are the real designs in their real shapes (`src/assets/flags`, how to renew one is in its README). `CountryFlag` fits them into the box it is given, so never crop, stretch or put a border on that box.
+- Crew (`src/engine/crew.ts`, `server/crew.ts`, `src/components/crew/`) is a board for outside daily games. `readShares` is the only place that knows other sites' share texts; every reader has a sample in `tests/crew.test.ts` (real ones, except Wordle and Connections). Results live in `crews/{id}/weeks/{monday}`, written only by the server. Clients only ever get `crewView`, which leaves out a friend's sealed result: add nothing to it that gives one away. Days are the player's own calendar dates and close at 12:00 UTC the next day; our own dailies are UTC days and are recorded by the server (`recordOwn`).
 - A Mapple race is a room with `settings.quiz` set: it has `race` instead of `gameState` on the snapshot. Racers' answers go only to their owner (`myAnswers`).
-- Clients never read or write `/leaderboard`, `/dailyEntries` or `/mappleBoards` directly. Pass & Play matches go to `/matches` and `/users` under `firestore.rules`.
+- Clients never read or write `/leaderboard`, `/dailyEntries`, `/mappleBoards` or `/crews` directly. Pass & Play matches go to `/matches` and `/users` under `firestore.rules`.
 - A new Firestore query with a filter plus a sort needs an entry in `firestore.indexes.json`. The emulator does not enforce indexes, so tests will not catch a missing one.
 - `VITE_*` values are baked in at build time: changing one on Render needs a rebuild, not a restart.
 - The build writes the client to `dist/client` (public) and the server to `dist/server.mjs` (not public). Keep them apart.

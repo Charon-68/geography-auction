@@ -38,6 +38,8 @@ function titleOf({ mode, region }: QuizPick): string {
 
 interface MappleViewProps {
   onPhase: (phase: MapplePhase) => void;
+  /** Opens on the daily, for a crew that plays it. */
+  startsDaily: boolean;
   /** Goes back to the list of games whenever this changes. */
   homeSignal: number;
   region: QuizRegion;
@@ -49,9 +51,9 @@ interface MappleViewProps {
   renderRace: (pick: QuizPick) => ReactNode;
 }
 
-export function MappleView({ onPhase, homeSignal, region, onRegionChange, onLearn, onOpenCloud, onClearError, renderRace }: MappleViewProps) {
+export function MappleView({ onPhase, startsDaily, homeSignal, region, onRegionChange, onLearn, onOpenCloud, onClearError, renderRace }: MappleViewProps) {
   const { user } = useAuth();
-  const [format, setFormat] = useState<Format>('solo');
+  const [format, setFormat] = useState<Format>(startsDaily ? 'daily' : 'solo');
   const [mode, setMode] = useState<QuizMode>('all');
   const pick: QuizPick = { mode, region };
   const [screen, setScreen] = useState<Screen>({ kind: 'home' });

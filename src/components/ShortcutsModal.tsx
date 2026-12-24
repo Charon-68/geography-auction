@@ -40,6 +40,13 @@ const GROUPS: { title: string; keys: [keys: string, action: string][] }[] = [
     ],
   },
   {
+    title: 'Crew',
+    keys: [
+      ['1 – 3', 'Open today\u2019s games'],
+      ['P', 'Paste my result'],
+    ],
+  },
+  {
     title: 'Mapple',
     keys: [
       ['A – Z', 'Just type the country'],

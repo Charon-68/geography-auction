@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Bot, MapPin, Minus, Plus, Shuffle, User } from 'lucide-react';
+import { ArrowRight, Bot, MapPin, Minus, Plus, Shuffle, User, Users, type LucideIcon } from 'lucide-react';
 import { CITY_STATS } from '../data/cities';
 import { COUNTRY_STATS } from '../data/countries';
 import { shuffle } from '../engine/auction';
@@ -67,6 +67,34 @@ interface SetupViewProps {
   ) => void;
   onPlayDaily: (play: DailyPlay) => void;
   onOpenMapple: () => void;
+  onOpenCrew: () => void;
+  /** Under the name of Crew: what it is, or how far today is. */
+  crewNote: string;
+}
+
+function GameCard({ icon: Icon, name, note, onOpen }: { icon: LucideIcon; name: string; note: string; onOpen: () => void }) {
+  return (
+    <motion.button
+      type="button"
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      onClick={() => {
+        audio.playClick();
+        onOpen();
+      }}
+      className="atlas-plate group flex w-full items-center gap-4 rounded-xl px-4 py-3.5 text-left sm:px-5"
+    >
+      <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1F2922] bg-[#E2B857] text-[#161F29] dark:border-[#39485A] dark:bg-[#D9A744]">
+        <Icon className="h-5 w-5" strokeWidth={2.2} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-display-soft text-xl leading-tight font-bold text-[#1F2922] dark:text-[#EAE3D2]">{name}</span>
+        <span className="block text-sm text-[#434B3E] dark:text-[#B8B09E]">{note}</span>
+      </span>
+      <ArrowRight className="h-5 w-5 shrink-0 text-[#1F2922] transition-transform group-hover:translate-x-1 dark:text-[#EAE3D2]" />
+    </motion.button>
+  );
 }
 
 export function SetupView({
@@ -98,6 +126,8 @@ export function SetupView({
   onStart,
   onPlayDaily,
   onOpenMapple,
+  onOpenCrew,
+  crewNote,
 }: SetupViewProps) {
   const [playerCount, setPlayerCount] = useState<number>(
     initialNames.length >= 2 && initialNames.length <= 8 ? initialNames.length : 4
@@ -182,26 +212,10 @@ export function SetupView({
           />
         )}
 
-        <motion.button
-          type="button"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-          onClick={() => {
-            audio.playClick();
-            onOpenMapple();
-          }}
-          className="atlas-plate group mb-8 flex w-full items-center gap-4 rounded-xl px-4 py-3.5 text-left sm:px-5"
-        >
-          <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1F2922] bg-[#E2B857] text-[#161F29] dark:border-[#39485A] dark:bg-[#D9A744]">
-            <MapPin className="h-5 w-5" strokeWidth={2.2} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-display-soft text-xl leading-tight font-bold text-[#1F2922] dark:text-[#EAE3D2]">Mapple</span>
-            <span className="block text-sm text-[#434B3E] dark:text-[#B8B09E]">The country quiz: name them all, find them on the map, know their flags.</span>
-          </span>
-          <ArrowRight className="h-5 w-5 shrink-0 text-[#1F2922] transition-transform group-hover:translate-x-1 dark:text-[#EAE3D2]" />
-        </motion.button>
+        <div className="mb-8 grid gap-4 md:grid-cols-2">
+          <GameCard icon={MapPin} name="Mapple" note="The country quiz: names, places on the map and flags." onOpen={onOpenMapple} />
+          <GameCard icon={Users} name="Crew" note={crewNote} onOpen={onOpenCrew} />
+        </div>
 
         <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12 lg:gap-10">
           {/* Left: Title, Mode Toggle & World Atlas */}

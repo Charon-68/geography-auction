@@ -1,6 +1,6 @@
 # Status and roadmap
 
-Updated 2026-12-23.
+Updated 2026-12-24.
 
 ## Working (covered by `npm test` or checked by hand)
 - Pass & Play, online rooms, server-side turn clock, sealed scores
@@ -14,6 +14,7 @@ Updated 2026-12-23.
 - Hot Potato, a second game for Pass & Play and online rooms: pay to push weak places away, or get stuck with them. Saved to history, not ranked. Rules, sources and simulation are in [its plan](docs/plans/2026-12-22-hot-potato-plan.md). Balanced with simple bots only, so whether it is fun is still open.
 - Mapple, a map and flag quiz opened from the start screen: five games (name them all, find it, name it, name the flag, pick the flag), the world or one continent, against the clock. Untimed practice of the ones you missed, a daily of ten questions, races of 2 to 8 players in a normal room, and a leaderboard per game and region. Rules and sources are in [its plan](docs/plans/2026-12-23-mapple-plan.md).
 - Mapple Learn (`/mapple/learn`): a map to wander with only names or flags on it, search, country cards, a tour, and practice of places and flags that brings back what you know after 1 to 35 days. Progress stays in one browser. Sources are in [its plan](docs/plans/2026-12-23-learn-map-plan.md).
+- Crew (`/crew`): up to twelve friends play the same three outside daily games (a word game, a map game, a wildcard that changes each Monday), paste their results and share one table. Scores stay sealed until you have posted yours. Weeks count the best five days, seasons last four weeks. Meridian's own dailies enter themselves. Rules, sources and the four phases are in [its plan](docs/plans/2026-12-24-crew-plan.md).
 - Real flags everywhere, in their legal proportions, from public-domain drawings (`src/assets/flags`).
 - Computer players in Pass & Play, for both games. With average knowledge a person wins about 25% of four-seat auctions and 21% of Hot Potato; with good knowledge about 35%; with none about 16% (simulated, not playtested).
 - An unfinished Pass & Play match, a closed tab's online seat, player names and settings are remembered in the browser.
@@ -39,6 +40,7 @@ Updated 2026-12-23.
 - Changing city or country scores, or the bots, changes the Daily being played that day. Results already saved stay as they are.
 - The live Daily streak is remembered per browser: on a new device it appears after that day's match is saved.
 - Mapple answers can be looked up or scripted. The server only refuses runs faster than 0.4 seconds per right answer, and a guest can replay the Mapple daily in another browser before signing in to save one.
+- Crew believes what is pasted or typed (typed results say so): it is for friends, not for strangers. The readers know the share text of nine outside games, and a site that changes its text needs a new reader (`GAMES` and `readShares` in `src/engine/crew.ts`); typing always works.
 - Rooms live in one server's memory: a deploy or restart ends live games. Render Free sleeps when idle, so the first visit can take up to a minute.
 - The first download is 270 kB of script (gzipped) plus fonts. Flags, charts, Mapple's map and Google sign-in follow in the background.
 - After a deploy, a returning visitor whose server is asleep sees the previous version until the next load.

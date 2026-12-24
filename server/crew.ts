@@ -171,10 +171,10 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
     if (shares.length === 0) throw new Refusal(422, 'UNREADABLE', 'I can\u2019t read this one yet.');
     const crews = await crewsOf(user.uid);
     if (crews.length === 0) throw new Refusal(409, 'NO_CREW', 'Start or join a crew first.');
-    // The name a friend sees follows the one in the player's account.
+    // The name a friend sees follows the one in the player's account. A page that does not know it yet sends none.
     const name = submittedName(body.displayName, user.displayName);
     for (const crew of crews) {
-      if (crew.members.some((m) => m.uid === user.uid && m.name !== name)) {
+      if (typeof body.displayName === 'string' && crew.members.some((m) => m.uid === user.uid && m.name !== name)) {
         await update(crew.id, user.uid, (c) => ({ ...c, members: c.members.map((m) => (m.uid === user.uid ? { ...m, name } : m)) }));
       }
     }
