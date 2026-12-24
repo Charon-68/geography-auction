@@ -1,5 +1,5 @@
 import {
-  addDays, daysOf, dayClosesAt, GAME_IDS, GAMES, gamesOf, isWeekClosed, nextChoiceWeek, nightView, SEASON_WEEKS, seasonTable, weekOf, weekTable,
+  addDays, clock, daysOf, dayClosesAt, GAME_IDS, gameInfo, gamesOf, isWeekClosed, nextChoiceWeek, nightView, SEASON_WEEKS, seasonTable, weekOf, weekTable,
   type Crew, type CrewWeek, type GameId, type Result, type SeasonRow, type WeekRow,
 } from './crew';
 
@@ -51,8 +51,9 @@ const winnersOf = (rows: { uid: string; place: number; points: number }[]) => ro
 
 /** An average of values, turned back into the number that game shows. */
 function averageText(game: GameId, mean: number): string {
-  const shown = { wordle: 7 - mean, connections: 4 - mean, travle: 0 - mean, meridian: mean / 5 }[game as string] ?? mean;
-  return shown.toLocaleString('en-US', { maximumFractionDigits: GAMES[game].max <= 20 ? 1 : 0 });
+  const { fewer, isTime, max } = gameInfo(game);
+  const shown = game === 'meridian' ? mean / 5 : fewer === undefined ? mean : fewer - mean;
+  return isTime ? clock(Math.round(shown)) : shown.toLocaleString('en-US', { maximumFractionDigits: max <= 30 ? 1 : 0 });
 }
 
 function titlesOf(crew: Crew, weeks: Record<string, CrewWeek>, tables: { week: string; rows: WeekRow[] }[]): Titles | undefined {

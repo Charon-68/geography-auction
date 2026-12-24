@@ -127,7 +127,7 @@ interface GameRowProps {
 
 function GameRow({ crew, day, view, me, now, number, isToday, isFirstSealed, isBusy, onPlayOwn, onUndo }: GameRowProps) {
   const { game, slot, played, results, undoUntil } = view;
-  const { name, url } = gameInfo(game);
+  const { name, url, about } = gameInfo(game);
   const hasPlayed = played.includes(me);
   // Meridian's own dailies change at midnight UTC, everybody else's at the player's own midnight.
   const opensAt = isOwnGame(game) && day.dayKey > getUtcDayKey(new Date(now)) ? Date.parse(day.dayKey) : null;
@@ -138,7 +138,7 @@ function GameRow({ crew, day, view, me, now, number, isToday, isFirstSealed, isB
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <h2 className={`${HEADING} text-xl leading-tight`}>{name}</h2>
-          <p className={`text-sm ${MUTED}`}>{SLOT_LABELS[slot]}</p>
+          <p className={`text-sm ${MUTED}`}>{!isOpen ? SLOT_LABELS[slot] : slot === 'wild' ? `Wildcard: ${about}` : about}</p>
         </div>
         {undoUntil !== undefined && undoUntil > now && (
           <AtlasButton variant="ghost" size="sm" disabled={isBusy} onClick={() => onUndo(game)} aria-label={`Undo ${name}`}>
