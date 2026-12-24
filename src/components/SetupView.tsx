@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Bot, MapPin, Minus, Plus, Shuffle, User, Users, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Bot, Gavel, MapPin, Minus, Plus, Shuffle, User, Users, type LucideIcon } from 'lucide-react';
 import { CITY_STATS } from '../data/cities';
 import { COUNTRY_STATS } from '../data/countries';
 import { shuffle } from '../engine/auction';
@@ -17,12 +17,14 @@ import {
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
 import { GamePicker } from './GamePicker';
+import { DailyGames } from './DailyGames';
 import { DailyPanel, type DailyPlay } from './DailyView';
 import { HowToPlay } from './HowToPlay';
 import { OnlineEntryCard } from './OnlineLobby';
 import { describeMatch, ResumeCard } from './ResumeCard';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { audio } from '../utils/sound';
+import type { GameId } from '../engine/crew';
 import type { RoomSettings } from '../types/multiplayer';
 
 const DEFAULT_NAMES = ['Aarav', 'Maya', 'Julian', 'Sora', 'Elena', 'Marcus', 'Nadia', 'Leo'];
@@ -70,6 +72,8 @@ interface SetupViewProps {
   onOpenCrew: () => void;
   /** Under the name of Crew: what it is, or how far today is. */
   crewNote: string;
+  /** Opens one of Meridian's own daily games. */
+  onPlayOwn: (game: GameId) => void;
 }
 
 function GameCard({ icon: Icon, name, note, onOpen }: { icon: LucideIcon; name: string; note: string; onOpen: () => void }) {
@@ -128,6 +132,7 @@ export function SetupView({
   onOpenMapple,
   onOpenCrew,
   crewNote,
+  onPlayOwn,
 }: SetupViewProps) {
   const [playerCount, setPlayerCount] = useState<number>(
     initialNames.length >= 2 && initialNames.length <= 8 ? initialNames.length : 4
@@ -190,6 +195,13 @@ export function SetupView({
     onStart(finalNames, mode, safeMinBudget, picksPerPlayer, bots.slice(0, playerCount));
   };
 
+  const showAuction = () => {
+    const title = document.getElementById('auction')!;
+    title.focus({ preventScroll: true });
+    title.scrollIntoView({ behavior: 'smooth' });
+  };
+  const dailyGames = <DailyGames onPlayOwn={onPlayOwn} />;
+
   return (
     <div className="min-h-[calc(100vh-4rem)]">
       <section className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-10 lg:py-12">
@@ -212,10 +224,14 @@ export function SetupView({
           />
         )}
 
-        <div className="mb-8 grid gap-4 md:grid-cols-2">
+        <div className="mb-8 grid gap-3 lg:grid-cols-3 lg:gap-4">
+          <GameCard icon={Gavel} name="Auction" note="Bid for cities and countries." onOpen={showAuction} />
           <GameCard icon={MapPin} name="Mapple" note="The country quiz: names, places on the map and flags." onOpen={onOpenMapple} />
           <GameCard icon={Users} name="Crew" note={crewNote} onOpen={onOpenCrew} />
         </div>
+
+        {/* Whoever comes with a room code wants the room first. */}
+        {!initialRoomCode && dailyGames}
 
         <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12 lg:gap-10">
           {/* Left: Title, Mode Toggle & World Atlas */}
@@ -227,7 +243,9 @@ export function SetupView({
           >
             <div>
               <h1
-                className="font-display-soft font-bold tracking-tight text-[#1F2922] dark:text-[#EAE3D2] leading-[1.03]"
+                id="auction"
+                tabIndex={-1}
+                className="scroll-mt-20 outline-none font-display-soft font-bold tracking-tight text-[#1F2922] dark:text-[#EAE3D2] leading-[1.03]"
                 style={{ fontSize: 'clamp(2.5rem, 4.9vw, 4.15rem)', textWrap: 'balance' }}
               >
                 {isDaily ? 'Daily Meridian.' : `World ${isCountries ? 'Countries' : 'Cities'} ${hotPotato ? 'Hot Potato' : 'Auction'}.`}
@@ -521,6 +539,8 @@ export function SetupView({
             </div>
           </motion.div>
         </div>
+
+        {initialRoomCode && <div className="mt-10">{dailyGames}</div>}
 
         {/* Minimal Numbers Strip */}
         <div className="mt-10 grid grid-cols-2 gap-y-5 gap-x-8 py-6 atlas-rule-t atlas-rule-b sm:grid-cols-4">

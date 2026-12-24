@@ -141,6 +141,7 @@ export default function App() {
   /** Shared by Mapple's games and its Learn page, so moving between them keeps the continent. */
   const [mappleRegion, setMappleRegion] = useState<QuizRegion>('world');
   const [mappleHome, setMappleHome] = useState(0);
+  const [mappleStartsDaily, setMappleStartsDaily] = useState(false);
   const [settings] = useState(loadSettings);
   const [commission, setCommission] = useState<CommissionId>(settings.commission);
   const [hotPotato, setHotPotato] = useState(settings.hotPotato);
@@ -513,8 +514,9 @@ export default function App() {
     return 'moved';
   };
 
-  const openMapple = () => {
+  const openMapple = (startsDaily = false) => {
     mp.clearError();
+    setMappleStartsDaily(startsDaily);
     setMapple('home');
   };
 
@@ -524,8 +526,8 @@ export default function App() {
   };
 
   /** Our own dailies open here. The other games are links. */
-  const playForCrew = (game: GameId) => {
-    if (game === 'mapple') openMapple();
+  const playOwn = (game: GameId) => {
+    if (game === 'mapple') openMapple(true);
     else handlePlayDaily('daily');
   };
 
@@ -761,7 +763,7 @@ export default function App() {
             <Suspense fallback={<LoadingNote>Loading the map…</LoadingNote>}>
               <MappleView
                 onPhase={setMapple}
-                startsDaily={crew}
+                startsDaily={crew || mappleStartsDaily}
                 region={mappleRegion}
                 onRegionChange={setMappleRegion}
                 onLearn={() => setMapple('learn')}
@@ -796,7 +798,7 @@ export default function App() {
                 onJoinDone={forgetJoinCode}
                 sharedText={sharedText}
                 onSharedDone={forgetSharedText}
-                onPlayOwn={playForCrew}
+                onPlayOwn={playOwn}
                 night={{ isOpening: mp.busy, error: mp.error, onStart: startNight }}
                 onOpenCloud={() => setCloudOpen(true)}
               />
@@ -832,7 +834,8 @@ export default function App() {
                   onJoinOnlineRoom={handleJoinRoom}
                   onStart={handleStartGame}
                   onPlayDaily={handlePlayDaily}
-                  onOpenMapple={openMapple}
+                  onOpenMapple={() => openMapple()}
+                  onPlayOwn={playOwn}
                   onOpenCrew={openCrew}
                   crewNote={crewProgress(user?.uid) ?? 'Three daily games, one table with your friends.'}
                 />
