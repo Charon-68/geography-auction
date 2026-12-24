@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, Minus, Plus, Share2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -17,6 +17,7 @@ import { audio } from '../utils/sound';
 import { AtlasButton } from './AtlasControls';
 import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
+import { PerfectGame } from './PerfectGame';
 import { RevealCeremony } from './RevealCeremony';
 import { WorldAtlasMap } from './WorldAtlasMap';
 
@@ -203,6 +204,7 @@ export function DailyView({ play, onPlay, onExit, onOpenCloud }: DailyViewProps)
       ) : (
         <DailyResult
           state={state}
+          review={<PerfectGame seed={seed} mode={mode} limits={save.limits} score={state.players[0].cities.reduce((sum, c) => sum + c.city.total, 0)} />}
           save={isDaily ? save : null}
           onSubmitted={(uid, entry) => update({ ...save, uid, entry })}
           onPlay={onPlay}
@@ -460,6 +462,7 @@ function RivalCard({ player, style, won }: { player: Player; style?: string; won
 
 interface DailyResultProps {
   state: DailyState;
+  review: ReactNode;
   /** Null for practice. */
   save: DailySave | null;
   onSubmitted: (uid: string, entry: DailyEntry) => void;
@@ -468,7 +471,7 @@ interface DailyResultProps {
   onOpenCloud: () => void;
 }
 
-function DailyResult({ state, save, onSubmitted, onPlay, onExit, onOpenCloud }: DailyResultProps) {
+function DailyResult({ state, review, save, onSubmitted, onPlay, onExit, onOpenCloud }: DailyResultProps) {
   const [shareLabel, setShareLabel] = useState('Share result');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [me] = state.players;
@@ -511,7 +514,7 @@ function DailyResult({ state, save, onSubmitted, onPlay, onExit, onOpenCloud }: 
       <WorldAtlasMap players={state.players} showScores className="mt-8 aspect-[960/440]" />
 
       <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <section className={`atlas-plate rounded-xl p-5 sm:p-6 ${save ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
+        <section className="atlas-plate rounded-xl p-5 sm:p-6 lg:col-span-7">
           <h2 className={`${HEADING} text-xl`}>The table</h2>
           <ol className="mt-3">
             {standings.map((s) => (
@@ -539,7 +542,10 @@ function DailyResult({ state, save, onSubmitted, onPlay, onExit, onOpenCloud }: 
             ))}
           </ol>
         </section>
-        {save && <DailyBoard save={save} onSubmitted={onSubmitted} onOpenCloud={onOpenCloud} />}
+        <div className="space-y-6 lg:col-span-5">
+          {review}
+          {save && <DailyBoard save={save} onSubmitted={onSubmitted} onOpenCloud={onOpenCloud} />}
+        </div>
       </div>
 
       <div className="mt-8">
@@ -588,7 +594,7 @@ function DailyBoard({
   }, [dayKey, entry]);
 
   return (
-    <section className="atlas-plate rounded-xl p-5 sm:p-6 lg:col-span-5">
+    <section className="atlas-plate rounded-xl p-5 sm:p-6">
       <h2 className={`${HEADING} text-xl`}>Leaderboard</h2>
       <div role="status" className={`mt-2 text-sm ${BODY}`}>
         {entry

@@ -544,6 +544,29 @@ test('a broken page is reported once, and what gets played is counted', async ()
   await context.close();
 });
 
+test('the Daily ends with the perfect game and the bid that cost most', async () => {
+  const { page, context, errors } = await open({ width: 390, theme: 'dark' });
+  await visit(page, '/daily');
+  const next = page.getByRole('button', { name: /^(Next place|Reveal the scores)$/ });
+  for (let lot = 1; lot <= 12; lot++) {
+    await page.getByRole('heading', { name: `Place ${lot} of 12` }).waitFor();
+    await page.keyboard.press(lot % 2 ? '2' : 'p');
+    if (lot % 2) await page.keyboard.press('Enter');
+    await next.waitFor();
+    const isOver = (await next.innerText()).startsWith('Reveal');
+    await page.keyboard.press('Enter');
+    if (isOver) break;
+  }
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await page.getByRole('button', { name: 'View Full Standings' }).click();
+  const perfect = page.locator('section').filter({ has: page.getByRole('heading', { name: 'The perfect game' }) });
+  await perfect.getByText(/cost you|later\.|And you played it/).waitFor();
+  assert.equal(await perfect.locator('li').count(), 3);
+  assert.deepEqual(await problems(page, 'Daily result'), []);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('it opens and plays offline after one visit', async () => {
   const { page, context, errors } = await open({ serviceWorkers: 'allow' });
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));

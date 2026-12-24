@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   createSeededRng, dailyMode, dailySeed, dailyStandings, getUtcDayKey, isLimitList, isOpenDay, maxLimit, playDaily, playersAfterLot, resolveSealedLot,
-  DAILY_PICKS, DAILY_RIVALS, type DailyState,
+  DAILY_LOTS, DAILY_PICKS, DAILY_RIVALS, type DailyState,
 } from '../src/engine/daily';
+import { reviewDaily } from '../src/engine/bestDaily';
 import { formatPoints } from '../src/engine/auction';
 import { buildDailyShareText } from '../src/utils/share';
 
@@ -87,6 +88,29 @@ test('only whole $10 steps up to the starting cash count as limits', () => {
   assert.ok(isLimitList([]) && isLimitList([0, 10, 1000]));
   for (const bad of [null, 'x', { length: 1 }, [15], [-10], [1010], ['10'], [NaN], [null], Array(13).fill(0)]) {
     assert.ok(!isLimitList(bad), JSON.stringify(bad));
+  }
+});
+
+test('the best game of a day is the same for everybody, really playable, and never below the player', () => {
+  for (const dayKey of ['2026-12-24', '2026-12-25', '2026-12-26']) {
+    const [seed, mode] = [dailySeed(dayKey), dailyMode(dayKey)];
+    const scoreOf = (limits: number[]) => playDaily(seed, mode, limits).players[0].cities.reduce((sum, c) => sum + c.city.total, 0);
+    const mine: number[] = Array(DAILY_LOTS).fill(340);
+    const review = reviewDaily(seed, mode, mine);
+    assert.ok(isLimitList(review.limits));
+    assert.equal(scoreOf(review.limits), review.score);
+    assert.equal(reviewDaily(seed, mode, Array(DAILY_LOTS).fill(0)).score, review.score, 'whatever the player did');
+    for (const amount of [0, 200, 340, 600, 1000]) assert.ok(review.score >= scoreOf(Array(DAILY_LOTS).fill(amount)), `${dayKey} at $${amount}`);
+
+    // The costliest bid: up to there the player could still have had more.
+    const { costliest } = review;
+    assert.ok(costliest && costliest.points > 0);
+    assert.deepEqual(costliest.limits.slice(0, costliest.lot), mine.slice(0, costliest.lot));
+    assert.notEqual(costliest.limits[costliest.lot], mine[costliest.lot]);
+    assert.ok(scoreOf(costliest.limits) - scoreOf(mine) >= costliest.points);
+
+    const perfect = reviewDaily(seed, mode, review.limits);
+    assert.deepEqual([perfect.score, perfect.costliest], [review.score, null], 'nothing to say about a perfect game');
   }
 });
 
