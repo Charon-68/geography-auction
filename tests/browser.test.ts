@@ -54,11 +54,11 @@ async function open({ theme = 'light', width = 1280, height = 844, serviceWorker
 
 async function visit(page: Page, path = '/'): Promise<void> {
   await page.goto(BASE + path);
-  await page.getByRole('button', { name: 'Enter Meridian' }).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Enter Huhdle' }).waitFor({ state: 'detached' });
 }
 
 async function openAuction(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Auction', exact: true }).click();
+  await page.getByRole('button', { name: 'Auctionle', exact: true }).click();
   await page.getByRole('tab', { name: 'Pass & Play' }).waitFor();
 }
 
@@ -204,7 +204,7 @@ for (const theme of ['light', 'dark'] as const) {
     await check('daily desk');
     await page.getByRole('button', { name: 'Back to Auction' }).click();
     await page.getByRole('tab', { name: 'Pass & Play' }).click();
-    await page.getByRole('button', { name: 'Back to Meridian' }).click();
+    await page.getByRole('button', { name: 'Back to Huhdle' }).click();
     await page.getByRole('button', { name: 'Mapple', exact: true }).click();
     await page.getByRole('heading', { name: 'Mapple' }).waitFor();
     await check('Mapple');
@@ -261,7 +261,7 @@ test('every daily game opens from the start screen in one tap', async () => {
   await list.getByRole('button', { name: 'Mapple Daily' }).click();
   await page.getByRole('tab', { name: 'Daily', selected: true }).waitFor();
   await page.goBack();
-  await list.getByRole('button', { name: 'Daily Meridian' }).click();
+  await list.getByRole('button', { name: 'Daily Auctionle' }).click();
   await page.getByText('Place 1 of 12').waitFor();
   await page.goBack();
 
@@ -269,7 +269,7 @@ test('every daily game opens from the start screen in one tap', async () => {
   await visit(page, '/?room=ABCD');
   assert.equal(await page.getByLabel('Room code').inputValue(), 'ABCD');
   assert.equal(await list.count(), 0);
-  await page.getByRole('button', { name: 'Back to Meridian' }).click();
+  await page.getByRole('button', { name: 'Back to Huhdle' }).click();
   await list.waitFor();
   assert.equal(new URL(page.url()).search, '', 'the room is out of the address');
   assert.deepEqual(errors, []);
@@ -482,7 +482,7 @@ test('every screen is a page: Back, Forward and a reload lead where they should'
   await page.getByRole('combobox', { name: 'Find a country' }).waitFor();
   assert.equal(path(), '/mapple/learn');
   await page.getByRole('button', { name: 'Back to Mapple' }).click();
-  await page.getByRole('button', { name: 'Back to Meridian' }).click();
+  await page.getByRole('button', { name: 'Back to Huhdle' }).click();
   await startMatch(page);
   assert.equal(path(), '/play');
   await page.goBack();
@@ -642,7 +642,7 @@ test('it opens and plays offline after one visit', async () => {
 test('a TV opens a room, two phones bid in front of it, and it finds its own way back', async () => {
   const tv = await open({ width: 1280, height: 720 });
   await visit(tv.page, '/tv');
-  await tv.page.getByRole('button', { name: 'Auction', exact: true }).click();
+  await tv.page.getByRole('button', { name: 'Auctionle', exact: true }).click();
   await tv.page.waitForURL(/\/tv\/\w{4}$/);
   const room = tv.page.url().slice(-4);
   await tv.page.getByRole('img', { name: `QR code to join room ${room}` }).waitFor();
@@ -706,6 +706,62 @@ test('a TV opens a room, two phones bid in front of it, and it finds its own way
   for (const { errors, context } of [...phones, tv]) {
     assert.deepEqual(errors, []);
     await context.close();
+  }
+});
+
+test('the old address opens the same page on the new one, with what this browser had saved', async () => {
+  const oldPort = String(Number(PORT) + 100);
+  const old = spawn(process.execPath, ['dist/server.mjs'], {
+    stdio: ['ignore', 'ignore', 'inherit'],
+    env: { ...process.env, NODE_ENV: 'production', PORT: oldPort, FIREBASE_SERVICE_ACCOUNT_JSON: '', RECEIPT_SECRET: 'x'.repeat(32), RENDER_EXTERNAL_HOSTNAME: 'meridian-auction.onrender.com' },
+  });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    await context.route(/^https:/, (route) => route.abort());
+    const [OLD, NEW] = ['https://meridian-auction.onrender.com', 'https://huhdle.onrender.com'];
+    for (const [site, port] of [[OLD, oldPort], [NEW, PORT]]) {
+      await context.route(`${site}/**`, async (route) => {
+        const url = route.request().url().replace(site, `http://127.0.0.1:${port}`);
+        await route.fulfill({ response: await route.fetch({ url, maxRetries: 3 }) });
+      });
+    }
+    for (let i = 0; i < 100 && !(await fetch(`http://127.0.0.1:${oldPort}/api/health`).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 100));
+    const page = await context.newPage();
+    const saved = (key: string) => page.evaluate((k) => localStorage.getItem(k), key);
+
+    await page.goto(`${OLD}/robots.txt`);
+    await page.evaluate(() => {
+      localStorage.setItem('meridian_theme', 'dark');
+      localStorage.setItem('meridian_settings_v1', '{"names":["Zoë & Co #1","100%"]}');
+      localStorage.setItem('meridian_profile_cache_v1_someone', 'stays behind');
+      localStorage.setItem('meridian_match_history_v1', 'x'.repeat(800_000));
+      localStorage.setItem('meridian_pass_and_play_v1', 'x'.repeat(1_000_000)); // too long for an address
+    });
+    await page.goto(`${OLD}/mapple?from=chat`);
+    await page.waitForURL(`${NEW}/mapple?from=chat`);
+    await page.getByRole('heading', { name: 'Mapple', level: 1 }).waitFor();
+    assert.equal(new URL(page.url()).hash, '', 'nothing of it stays in the address');
+    assert.ok(await page.evaluate(() => document.documentElement.classList.contains('dark')));
+    assert.match((await saved('meridian_settings_v1'))!, /Zoë & Co #1","100%/);
+    assert.equal(await saved('meridian_profile_cache_v1_someone'), null);
+    assert.equal((await saved('meridian_match_history_v1'))?.length, 800_000);
+    assert.equal(await saved('meridian_pass_and_play_v1'), null);
+
+    // It happens once: what was thrown away here since does not come back.
+    await page.evaluate(() => localStorage.removeItem('meridian_settings_v1'));
+    await page.goto(`${OLD}/crew?join=ABCDEFGH`);
+    await page.waitForURL(`${NEW}/crew?join=ABCDEFGH`);
+    assert.doesNotMatch((await saved('meridian_settings_v1')) ?? '', /Zoë/);
+
+    // Only the old address may bring something.
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(`${NEW}/robots.txt`);
+    await page.goto(`${NEW}/#moved=${encodeURIComponent('{"meridian_theme":"dark"}')}`);
+    await page.getByRole('button', { name: 'Enter Huhdle' }).waitFor({ state: 'detached' });
+    assert.notEqual(await saved('meridian_theme'), 'dark');
+  } finally {
+    await context.close();
+    old.kill('SIGTERM');
   }
 });
 

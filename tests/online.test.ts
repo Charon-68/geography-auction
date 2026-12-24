@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
+import http from 'node:http';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -115,6 +116,65 @@ test('serves the app but not the server bundle', async () => {
   for (const path of ['/api/rooms/join', '/api/daily/submit']) {
     const res = await fetch(BASE + path, { method: 'POST' });
     assert.ok(res.status >= 400 && res.status < 500, `${path} without a body: ${res.status}`);
+  }
+});
+
+test('search engines find every page under one address', async () => {
+  const text = async (path: string) => (await fetch(BASE + path)).text();
+  assert.match(await text('/robots.txt'), /^User-agent: \*\nDisallow: \/api\/\n\nSitemap: https:\/\/huhdle\.onrender\.com\/sitemap\.xml\n$/);
+
+  const sitemap = await fetch(`${BASE}/sitemap.xml`);
+  assert.match(sitemap.headers.get('content-type')!, /xml/);
+  const listed = [...(await sitemap.text()).matchAll(/<loc>(.+?)<\/loc>/g)].map((m) => m[1]);
+  assert.deepEqual(listed, ['/', '/auction', '/daily', '/mapple', '/mapple/learn', '/crew'].map((p) => `https://huhdle.onrender.com${p}`));
+
+  const canonical = async (path: string) => /<link rel="canonical" href="([^"]+)"/.exec(await text(path))?.[1];
+  for (const url of listed) assert.equal(await canonical(new URL(url).pathname), url);
+  // Room, invite and result pages count for the page they belong to.
+  for (const [path, page] of [['/?room=ABCDE', '/'], ['/crew?join=ABCDEFGH', '/crew'], ['/mapple/play', '/mapple'], ['/mapple/', '/mapple'], ['/results', '/'], ['/c/AAAAAAA', '/'], ['/crews', '/']])
+    assert.equal(await canonical(path), `https://huhdle.onrender.com${page}`, path);
+
+  const home = await text('/');
+  assert.ok(home.includes('<meta name="google-site-verification" content="b19rFHkgrZR-KhGNrxrTw3H3L-awP7AH6ud2Sx4Se8s" />'));
+  assert.ok(!home.includes('meridian-auction.onrender.com/og.jpg'));
+});
+
+test('the old address sends pages on and passes calls through', async () => {
+  const old = 'http://127.0.0.1:3986';
+  const moved = await spawnServer(3986, { MOVED_TO: BASE });
+  try {
+    const page = await (await fetch(`${old}/?room=ABCDE`)).text();
+    assert.match(page, /Meridian is now Huhdle/);
+    assert.doesNotMatch(page, /<script type="module"/, 'the app does not start there');
+    assert.match(page, /property="og:title"/, 'chat apps still find a preview');
+    assert.equal((await fetch(`${old}/sw.js`)).status, 200, 'installed copies can update');
+
+    // An app that was still open at the old address: its room lives on the one server that is in charge.
+    const { data: room } = await call('/api/rooms/create', { playerName: 'Ada' }, {}, old);
+    assert.match(room.roomCode, /^[A-Z0-9]+$/);
+    const joined = await call('/api/rooms/join', { roomCode: room.roomCode, playerName: 'Ben' });
+    assert.equal(joined.status, 200);
+    const wrongSeat = await call('/api/rooms/action', { roomCode: room.roomCode, playerId: room.playerId, message: { type: 'room:start' } }, bearer('wrong'), old);
+    assert.equal(wrongSeat.status, 401);
+    const line = new AbortController();
+    const stream = await fetch(`${old}/api/rooms/${room.roomCode}/watch`, { headers: { Accept: 'text/event-stream' }, signal: line.signal });
+    assert.match(stream.headers.get('content-type')!, /event-stream/);
+    const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let heard = '';
+    while (!heard.includes('Ada')) heard += (await reader.read()).value; // a stream arrives while it is still open
+    line.abort();
+
+    assert.equal((await call('/api/health', undefined, {}, old)).data.rooms, 0, "the host's own check is not passed on");
+    // A full address in the request line must not choose the server.
+    const answer = await new Promise<string>((resolve, reject) => {
+      http.get({ port: 3986, path: `http://${process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080'}/api/nothing` }, (res) => {
+        let body = '';
+        res.on('data', (part) => (body += part)).on('end', () => resolve(body));
+      }).on('error', reject);
+    });
+    assert.equal(JSON.parse(answer).code, 'NOT_FOUND');
+  } finally {
+    await stopServer(moved);
   }
 });
 
@@ -677,9 +737,10 @@ test('a challenge: the same questions for a friend, one go each, and no place on
   // What a chat app shows of the link.
   const page = async (at: string) => (await fetch(`${BASE}/c/${at}`)).text();
   const preview = await page(code);
+  assert.ok(preview.includes(`content="https://huhdle.onrender.com/c/${code}"`));
   assert.ok(preview.includes('content="Cleo got 3 of 10. Beat that."'), preview.slice(0, 1500));
   assert.ok(!preview.includes('<b>'));
-  assert.ok((await page('AAAAAAA')).includes('content="Meridian: the geography auction game"'));
+  assert.ok((await page('AAAAAAA')).includes('content="Huhdle: geography games to play with friends"'));
 
   const daily = await call('/api/mapple/start', { board: dailyBoard() });
   assert.equal((await call('/api/mapple/finish', { ticket: daily.data.ticket, answers: [], timeMs: 0 })).data.challenge, undefined, 'the daily has no link: it would give the answers away');
@@ -1085,7 +1146,7 @@ test('the owner runs the crew, and leaving hands it on', async () => {
   assert.equal((await asFinn('', { name: 'Four' })).data.code, 'TOO_MANY_CREWS');
 });
 
-test("a crew holds twelve, and Meridian's own dailies record themselves", async () => {
+test("a crew holds twelve, and our own dailies record themselves", async () => {
   const [hugo, ...friends] = await Promise.all(Array.from({ length: 13 }, (_, i) => signInTestUser(`crew${i}`)));
   const asHugo = crewCaller(hugo, 'Hugo');
   const today = getUtcDayKey();

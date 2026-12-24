@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPages, type BackAnswer } from '../src/utils/pages.ts';
 
-/** A browser tab with one page before Meridian. `go` reports back later, as in a browser. */
+/** A browser tab with one page before ours. `go` reports back later, as in a browser. */
 function tab() {
   const entries: { state: unknown; url: string }[] = [{ state: null, url: 'elsewhere' }, { state: null, url: '/' }];
   let at = 1;

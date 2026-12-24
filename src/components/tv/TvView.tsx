@@ -9,7 +9,7 @@ import { countPlay } from '../../utils/notes';
 import { audio } from '../../utils/sound';
 import { AtlasButton, FIELD } from '../AtlasControls';
 import { BODY, HEADING } from '../DailyView';
-import { MeridianMark } from '../MeridianLogo';
+import { LogoMark } from '../Logo';
 import { PieceArt } from '../Tabletop';
 import { TvLobby } from './TvLobby';
 import { TvLot } from './TvLot';
@@ -18,7 +18,7 @@ import { TvResults } from './TvResults';
 import { TvFreePicks, TvReveal } from './TvReveal';
 
 const GAMES: { name: string; piece: PieceName; tile: string; settings: Partial<RoomSettings> }[] = [
-  { name: 'Auction', piece: 'gavel', tile: 'bg-[#EFCFC4] dark:bg-[#33292F]', settings: {} },
+  { name: 'Auctionle', piece: 'gavel', tile: 'bg-[#EFCFC4] dark:bg-[#33292F]', settings: {} },
   { name: 'Mapple race', piece: 'globe', tile: 'bg-[#EBCB85] dark:bg-[#322D25]', settings: { quiz: { mode: 'pick', region: 'world' } } },
 ];
 
@@ -164,8 +164,8 @@ export function TvRoom({ code, night, soundOn, onToggleSound, onLeave }: TvRoomP
   return (
     <div className="flex min-h-dvh flex-col gap-4 px-[max(1rem,4vw)] py-[max(0.75rem,3.4vh)] lg:h-dvh">
       <header className="flex h-11 shrink-0 items-center gap-3">
-        <MeridianMark size={34} accent="#C95B44" />
-        <p className={`${HEADING} text-2xl`}>Meridian</p>
+        <LogoMark size={34} accent="#C95B44" />
+        <p className={`${HEADING} text-2xl`}>Huhdle</p>
         {snapshot && snapshot.status !== 'LOBBY' && (
           <p className={`font-mono-tabular ml-3 text-lg font-semibold ${BODY}`}>
             Room {code}

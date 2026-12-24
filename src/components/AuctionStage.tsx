@@ -643,7 +643,7 @@ export function AuctionStage({
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
-      <h1 className="sr-only">{hotPotato ? 'Hot Potato' : 'Auction'}, lot {state.lotNumber}</h1>
+      <h1 className="sr-only">{hotPotato ? 'Hot Potato' : 'Auctionle'}, lot {state.lotNumber}</h1>
       {/* FULL-WIDTH SUSPENSEFUL INTERACTIVE AUTO-PICK STAGE (no empty right column!) */}
       {state.phase === 'AUTO_AWARD' && state.autoAwardQueue ? (
         <motion.section

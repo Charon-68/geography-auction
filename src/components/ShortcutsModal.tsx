@@ -28,7 +28,7 @@ const GROUPS: { title: string; keys: [keys: string, action: string][] }[] = [
     ],
   },
   {
-    title: 'Auction, Hot Potato and Daily',
+    title: 'Auctionle, Hot Potato and Daily',
     keys: [
       ['1 – 4', 'Quick amounts'],
       ['C', 'Type your own amount'],

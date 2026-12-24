@@ -914,10 +914,10 @@ export function createFirebaseServerRuntime(): FirebaseServerRuntime {
   };
 
   if (ledger.mode === 'firestore') {
-    console.log('Meridian persistence: Firebase Admin Firestore (durable Spark mode)');
+    console.log('Huhdle persistence: Firebase Admin Firestore (durable Spark mode)');
   } else {
     console.log(
-      'Meridian persistence: in-memory fallback (set FIREBASE_SERVICE_ACCOUNT_JSON on Render for durable Firestore)'
+      'Huhdle persistence: in-memory fallback (set FIREBASE_SERVICE_ACCOUNT_JSON on Render for durable Firestore)'
     );
   }
 

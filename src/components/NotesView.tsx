@@ -36,7 +36,7 @@ function OwnersNotes({ user }: { user: User }) {
         <p>{answer.message}</p>
         {answer.code === 'NOT_THE_OWNER' && (
           <p className="mt-3">
-            Is Meridian yours? Add <strong className="font-mono-tabular">OWNER_UID</strong> to its environment on Render, with this value:{' '}
+            Is Huhdle yours? Add <strong className="font-mono-tabular">OWNER_UID</strong> to its environment on Render, with this value:{' '}
             <strong className="font-mono-tabular break-all select-all">{user.uid}</strong>
           </p>
         )}

@@ -13,7 +13,7 @@ export function buildReceiptText(
   const champion = analytics.standings[0];
   const bargain = analytics.bestBargain;
   return [
-    `Meridian · ${mode === 'countries' ? 'Countries' : 'Cities'}${matchTag(rules)}`,
+    `Auctionle · ${mode === 'countries' ? 'Countries' : 'Cities'}${matchTag(rules)}`,
     `Champion: ${champion.player.name}, ${formatPoints(champion.totalScore)} / ${formatPoints(champion.maxPossible)}`,
     ...(bargain ? [`Best bargain: ${bargain.city.name} for $${bargain.price} (worth $${bargain.fairValue})`] : []),
     url,
@@ -27,7 +27,7 @@ export function buildDailyShareText(state: DailyState, dayKey: string, url: stri
   const [me] = state.players;
   const mine = dailyStandings(state).find((s) => s.player.id === me.id)!;
   return [
-    `Meridian Daily · ${dayKey}`,
+    `Daily Auctionle · ${dayKey}`,
     `${me.cities.map((c) => TIER_SQUARE[c.city.tier]).join('')} ${formatPoints(mine.totalScore)} / ${formatPoints(mine.maxPossible)} · place ${mine.rank} of ${state.players.length}`,
     url,
   ].join('\n');
@@ -46,7 +46,7 @@ export function buildMappleShareText(title: string, quiz: Quiz, answers: string[
 
 /** The week or the season so far. */
 export function buildCrewText(crewName: string, title: string, rows: Pick<Row, 'name' | 'place' | 'points'>[], url: string): string {
-  return [`Meridian Crew · ${crewName}`, title, ...rows.filter((r) => r.points > 0).map((r) => `${r.place}. ${r.name} ${r.points}`), url].join('\n');
+  return [`Huhdle Crew · ${crewName}`, title, ...rows.filter((r) => r.points > 0).map((r) => `${r.place}. ${r.name} ${r.points}`), url].join('\n');
 }
 
 export async function copyText(text: string): Promise<boolean> {

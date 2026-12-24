@@ -57,7 +57,7 @@ export function Token({ crew, uid, className = 'h-9 w-9 text-sm', isEmpty = fals
   );
 }
 
-/** "Tuesday, Auction: Ada won" */
+/** "Tuesday, Auctionle: Ada won" */
 export function nightLine(crew: CrewView, { at, name, winners }: NightView, me: string): string {
   const names = winners.map((uid) => nameOf(crew, uid, me));
   return `${new Date(at).toLocaleDateString('en-GB', { weekday: 'long' })}, ${name}: ${names.length > 1 ? `${listOf(names)} tied` : `${names[0] ?? 'Someone'} won`}`;

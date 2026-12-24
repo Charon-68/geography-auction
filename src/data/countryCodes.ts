@@ -1,4 +1,4 @@
-// Complete ISO 3166-1 alpha-2 lookup for every country/territory in Meridian's Cities & Countries databases.
+// Complete ISO 3166-1 alpha-2 lookup for every country/territory in our Cities & Countries databases.
 export const COUNTRY_ISO_MAP: Record<string, string> = {
   'Afghanistan': 'AF',
   'Albania': 'AL',

@@ -188,7 +188,7 @@ export function SetupView({
               className="font-display-soft leading-[1.03] font-bold tracking-tight text-[#1F2922] dark:text-[#EAE3D2]"
               style={{ fontSize: 'clamp(2.5rem, 4.9vw, 4.15rem)' }}
             >
-              {isDaily ? 'Daily Meridian.' : hotPotato ? 'Hot Potato.' : 'Auction.'}
+              {isDaily ? 'Daily Auctionle.' : hotPotato ? 'Hot Potato.' : 'Auctionle.'}
             </h1>
             <AtlasSegmented<PlayFormat>
               value={playFormat}

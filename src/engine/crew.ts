@@ -76,7 +76,7 @@ export const GAMES = {
   foodguessr: { name: 'FoodGuessr', slot: 'wild', about: 'Guess which country a dish comes from', url: 'https://www.foodguessr.com/', ask: 'Points', min: 0, max: 50_000 },
   farflung: { name: 'Farflung', slot: 'wild', about: 'Five prompts: pin the rarest country that fits', url: 'https://farflung.game/', ask: 'Score, up to 500', min: 0, max: 500 },
   meridian: {
-    name: 'Daily Meridian', slot: 'wild', about: 'Today\u2019s sealed auction of cities', url: '/daily', ask: 'Points, up to 300', min: 0, max: 300, hasDecimals: true,
+    name: 'Daily Auctionle', slot: 'wild', about: 'Today\u2019s sealed auction of cities', url: '/daily', ask: 'Points, up to 300', min: 0, max: 300, hasDecimals: true,
   },
   whentaken: { name: 'WhenTaken', slot: 'wild', about: 'Guess when and where five photos were taken', url: 'https://whentaken.com/', ask: 'Points, up to 1,000', min: 0, max: 1000 },
   songless: { name: 'Songless', slot: 'wild', about: 'Name a hit from its first second. Play Top Hits', url: 'https://lessgames.com/songless', ask: 'Top Hits: tries, 1 to 5, or X', min: 1, max: 5, canFail: true, fewer: 0, show: outOf(5) },
@@ -98,7 +98,7 @@ export const GAME_IDS = Object.keys(GAMES) as GameId[];
 /** For a page older than the server, which has met a game that was added since. */
 const NEWER_GAME: Game = { name: 'A new game', slot: 'wild', about: 'Reload this page to see it', url: '/crew', ask: 'Reload this page first', min: 1, max: 0 };
 export const gameInfo = (game: GameId): Game => (GAMES as Partial<Record<GameId, Game>>)[game] ?? NEWER_GAME;
-/** The games of Meridian itself, which record themselves. */
+/** Our own games, which record themselves. Daily Auctionle was once called Meridian, and its results are stored under that name. */
 export const isOwnGame = (game: GameId) => game === 'mapple' || game === 'meridian';
 export const isGameOf = (slot: Slot, raw: unknown): raw is GameId => GAME_IDS.some((id) => id === raw && GAMES[id].slot === slot);
 export const FIRST_GAMES = { word: 'wordle', map: 'maptap', wild: 'krillion' } as const satisfies Record<Slot, GameId>;

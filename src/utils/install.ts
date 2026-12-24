@@ -30,7 +30,7 @@ export async function answerInstall(isWanted: boolean): Promise<void> {
   else localStorage.setItem(DECLINED_KEY, 'yes');
 }
 
-/** True while Meridian can be installed and the player has not said no. */
+/** True while Huhdle can be installed and the player has not said no. */
 export const useInstallOffer = () =>
   useSyncExternalStore(
     (tell) => {

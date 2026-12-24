@@ -17,7 +17,7 @@ import { CloudModal } from './components/CloudModal';
 import { Modal } from './components/Modal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { SoundModal } from './components/SoundModal';
-import { LogoSplash } from './components/MeridianLogo';
+import { LogoSplash } from './components/Logo';
 import { AtlasButton } from './components/AtlasControls';
 import type { AuctionGameState, CommissionId, GameMode, PlayFormat } from './types/game';
 import { computeGameAnalytics, createNewGameState, shuffle } from './engine/auction';
@@ -79,7 +79,7 @@ const LEARN_PAGE = '/mapple/learn';
 const CREW_PAGE = '/crew';
 const AUCTION_PAGE = '/auction';
 const readJoinCode = () => (new URLSearchParams(window.location.search).get('join') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
-/** What another app shared with Meridian (`share_target` in the manifest). */
+/** What another app shared with Huhdle (`share_target` in the manifest). */
 const readSharedText = () => {
   const params = new URLSearchParams(window.location.search);
   return ['title', 'text', 'url'].map((name) => params.get(name) ?? '').filter(Boolean).join('\n').slice(0, 5000);
@@ -798,7 +798,7 @@ export default function App() {
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           onToggleSound={isPaddle ? showEverything : toggleSound}
           onOpenSound={() => setSoundOpen(true)}
-          backTo={showMapple && mapple !== 'home' && !challenge ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? 'Auction' : 'Meridian') : showSide && auction ? 'Auction' : showCrew || showSide || (isSetup && !isStart) ? 'Meridian' : undefined}
+          backTo={showMapple && mapple !== 'home' && !challenge ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? 'Auctionle' : 'Huhdle') : showSide && auction ? 'Auctionle' : showCrew || showSide || (isSetup && !isStart) ? 'Huhdle' : undefined}
           isHome={isStart}
           onOpenRules={isStart || showSide || (showMapple && mapple === 'learn') ? undefined : () => setRulesOpen(true)}
           onOpenCloud={() => setCloudOpen(true)}
@@ -1070,12 +1070,12 @@ export default function App() {
         </div>
       </Modal>
 
-      <Modal open={leaving !== null} onClose={closeLeaving} label="Leave Meridian?" className="max-w-md p-6">
+      <Modal open={leaving !== null} onClose={closeLeaving} label="Leave Huhdle?" className="max-w-md p-6">
         <h3 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-          {leaving === 'stuck' ? 'Nothing to go back to' : 'Leave Meridian?'}
+          {leaving === 'stuck' ? 'Nothing to go back to' : 'Leave Huhdle?'}
         </h3>
         <p className="mt-2 text-sm text-[#434B3E] dark:text-[#B8B09E]">
-          {leaving === 'stuck' ? 'Meridian was the first page in this tab. Close the tab to leave.' : 'You will go back to the page you came from.'}
+          {leaving === 'stuck' ? 'Huhdle was the first page in this tab. Close the tab to leave.' : 'You will go back to the page you came from.'}
         </p>
         <div className="mt-6 flex items-center justify-end gap-3">
           <AtlasButton variant="forest" size="sm" onClick={closeLeaving}>

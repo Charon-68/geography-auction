@@ -1,5 +1,5 @@
 {
-  "name": "Meridian",
+  "name": "Huhdle",
   "description": "A liquid-glass 3D local multiplayer auction arena where players bid blindly on 778 world cities or 197 sovereign countries across 10 hidden factors.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

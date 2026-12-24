@@ -18,7 +18,7 @@ export function GamePicker({ hotPotato, mode, onChange }: GamePickerProps) {
         <TileIcon icon={hotPotato ? Flame : Gavel} isActive />
         <div>
           <p className="font-display-soft text-xl leading-tight font-bold text-[#1F2922] dark:text-[#EAE3D2]">
-            {hotPotato ? 'Hot Potato' : 'Auction'} with {mode}
+            {hotPotato ? 'Hot Potato' : 'Auctionle'} with {mode}
           </p>
           <p className="text-sm text-[#434B3E] dark:text-[#B8B09E]">{hint}</p>
         </div>
@@ -33,7 +33,7 @@ export function GamePicker({ hotPotato, mode, onChange }: GamePickerProps) {
           value={hotPotato ? 'potato' : 'auction'}
           onChange={(game) => onChange({ hotPotato: game === 'potato' })}
           options={[
-            { value: 'auction', label: 'Auction', icon: Gavel },
+            { value: 'auction', label: 'Auctionle', icon: Gavel },
             { value: 'potato', label: 'Hot Potato', icon: Flame },
           ]}
           className="grid-cols-2"

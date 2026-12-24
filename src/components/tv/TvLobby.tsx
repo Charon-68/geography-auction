@@ -10,7 +10,7 @@ const PLACES = 8;
 /** What is played here, in one line. */
 function gameLine({ settings }: RoomSnapshot): string {
   if (settings.quiz) return `${titleOf(settings.quiz)} · ${quizTotal(raceQuiz(settings.quiz, ''))} questions`;
-  return `${settings.hotPotato ? 'Hot Potato' : 'Auction'} · ${settings.citiesPerPlayer} ${settings.mode === 'countries' ? 'countries' : 'cities'} each · $${settings.startingBudget.toLocaleString()}`;
+  return `${settings.hotPotato ? 'Hot Potato' : 'Auctionle'} · ${settings.citiesPerPlayer} ${settings.mode === 'countries' ? 'countries' : 'cities'} each · $${settings.startingBudget.toLocaleString()}`;
 }
 
 /** The code to scan, and everybody who did as a figure on the table. */
