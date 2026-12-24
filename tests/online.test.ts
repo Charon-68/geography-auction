@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { PROJECT_ID, signInTestUser } from './emulator';
 import { revealOrder } from '../src/engine/auction';
 import { createSeededRng, dailyMode, dailySeed, dailyStandings, getUtcDayKey, playDaily } from '../src/engine/daily';
-import { addDays, weekOf, type CrewView } from '../src/engine/crew';
+import { addDays, weekOf, withResult, type CrewView } from '../src/engine/crew';
 import type { CrewHistory } from '../src/engine/crewHistory';
 import { dailyBoard, quizForBoard, raceQuiz, type QuizPick } from '../src/engine/mapple';
 import { CITIES } from '../src/data/cities';
@@ -19,6 +19,7 @@ import type { LearnRecord } from '../src/engine/learn';
 import { nextPair } from '../src/engine/taste';
 import type { Notes } from '../src/types/notes';
 import type { RoomSettings, RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
+import { FirestoreAdminLedger } from '../server/firebaseAdmin';
 import { RoomStore } from '../server/roomStore';
 
 const PORT = 3987;
@@ -1343,6 +1344,18 @@ test('whoever left a crew or was removed can still erase their results there', a
   assert.deepEqual(await played(), [ada.uid]);
   const inside = JSON.stringify([(await db.doc(`crews/${crew.id}`).get()).data(), (await db.collection(`crews/${crew.id}/weeks`).get()).docs.map((d) => d.data())]);
   assert.ok(inside.includes(ada.uid) && !inside.includes(gone.uid) && !inside.includes(removed.uid), 'nothing of them is left');
+});
+
+test('a whole crew can post in the same second', async () => {
+  const ledger = new FirestoreAdminLedger(db);
+  const crewId = crypto.randomUUID();
+  const post = (uid: string) =>
+    ledger.updateWeek(crewId, '2026-12-21', (week) => withResult(week, uid, { game: 'wordle', dayKey: '2026-12-24', value: 3, text: '4/6', grid: '' }, 'paste', 1));
+  const uids = Array.from({ length: 80 }, (_, i) => `friend-${i}`);
+  const saved = await Promise.allSettled(uids.map(post));
+  assert.equal(saved.filter((s) => s.status === 'rejected').length, 0);
+  const { '2026-12-21': week } = await new FirestoreAdminLedger(db).loadWeeks(crewId, ['2026-12-21']);
+  assert.equal(Object.keys(week.results['2026-12-24'].wordle!).length, 80, 'and nobody overwrites a friend');
 });
 
 /** A crew of two, with the calls of both. */
