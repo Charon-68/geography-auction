@@ -559,7 +559,7 @@ test('the Daily ends with the perfect game and the bid that cost most', async ()
   }
   await page.getByRole('button', { name: 'All', exact: true }).click();
   await page.getByRole('button', { name: 'View Full Standings' }).click();
-  const perfect = page.locator('section').filter({ has: page.getByRole('heading', { name: 'The perfect game' }) });
+  const perfect = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Your perfect game' }) });
   await perfect.getByText(/cost you|later\.|And you played it/).waitFor();
   assert.equal(await perfect.locator('li').count(), 3);
   assert.deepEqual(await problems(page, 'Daily result'), []);

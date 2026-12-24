@@ -33,7 +33,7 @@ export function PerfectGame({ seed, mode, limits, score }: PerfectGameProps) {
   return (
     <section className="atlas-plate min-h-52 rounded-xl p-5 sm:p-6">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className={`${HEADING} text-xl`}>The perfect game</h2>
+        <h2 className={`${HEADING} text-xl`}>Your perfect game</h2>
         {review && <span className={`${HEADING} font-mono-tabular text-xl`}>{formatPoints(review.score)}</span>}
       </div>
       {!review ? (
