@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { geoNaturalEarth1, geoPath, geoGraticule10 } from 'd3-geo';
+import type { MultiPolygon, Polygon } from 'geojson';
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
-import type { GeoPermissibleObjects } from 'd3-geo';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import worldData from 'world-atlas/countries-110m.json';
 import { formatPoints } from '../engine/auction';
 import { resolveFeatureIso2 } from '../data/isoNumeric';
 import { getCountryIsoCode } from '../data/countryCodes';
 import type { Player } from '../types/game';
+import { heartOf } from '../utils/heart';
 import { CompassRoseIcon } from './AtlasControls';
 
 export interface TerritoryOwnerInfo {
@@ -66,7 +67,7 @@ interface CountryFeature {
   type: 'Feature';
   id?: string | number;
   properties?: { name?: string };
-  geometry: GeoPermissibleObjects;
+  geometry: Polygon | MultiPolygon;
 }
 
 const PROJECTION = geoNaturalEarth1()
@@ -86,10 +87,19 @@ const COUNTRY_PATHS = PARSED_COUNTRIES.map((f, idx) => {
   const iso2 = resolveFeatureIso2(f);
   const name = f.properties?.name || iso2 || 'Territory';
   const d = PATH_GEN(f.geometry) || '';
-  const centroid = PATH_GEN.centroid(f.geometry);
+  const heart = heartOf(f.geometry);
+  const centroid = PROJECTION(heart.at)!;
   const baseFill = TERRAIN_WASH[(idx * 7 + name.length) % TERRAIN_WASH.length];
-  return { key: `${f.id ?? name}-${idx}`, iso2, name, d, centroid, baseFill };
+  return { key: `${f.id ?? name}-${idx}`, iso2, name, d, heart, centroid, baseFill };
 });
+
+// A [lon, lat] inside the countries whose middle lies in a neighbour or in the sea, because they are narrow or bent.
+const PIN_ANCHORS: Record<string, [number, number]> = {
+  HR: [16.4, 45.6],
+  HT: [-72.3, 19.1],
+  IL: [34.9, 30.9],
+  VN: [107.9, 13.6],
+};
 
 // Accurate [lon, lat] fallback coordinates for microstates & island territories
 // omitted from the 110m coastline topology so every lot still pins accurately.
@@ -130,19 +140,17 @@ const MICROSTATE_COORDS: Record<string, [number, number]> = {
   GF: [-53.13, 3.93],
 };
 
+/** The [lon, lat] a country is pinned at. */
+export function pinOf(code: string): [number, number] | null {
+  // Two shapes can share a code, as Morocco and Western Sahara do here. The larger one is the country itself.
+  const [main] = COUNTRY_PATHS.filter((c) => c.iso2 === code).sort((a, b) => b.heart.area - a.heart.area);
+  return PIN_ANCHORS[code] ?? main?.heart.at ?? MICROSTATE_COORDS[code] ?? null;
+}
+
 function resolveIsoPoint(isoCode?: string, countryName?: string): [number, number] | null {
   const code = (isoCode || (countryName ? getCountryIsoCode(countryName) : '') || '').toUpperCase();
-  if (!code) return null;
-  const found = COUNTRY_PATHS.find((c) => c.iso2 === code);
-  if (found && Number.isFinite(found.centroid[0]) && Number.isFinite(found.centroid[1])) {
-    return [found.centroid[0], found.centroid[1]];
-  }
-  const ll = MICROSTATE_COORDS[code];
-  if (ll) {
-    const projected = PROJECTION(ll);
-    if (projected) return [projected[0], projected[1]];
-  }
-  return null;
+  const pin = code ? pinOf(code) : null;
+  return pin && PROJECTION(pin);
 }
 
 interface ViewState {
