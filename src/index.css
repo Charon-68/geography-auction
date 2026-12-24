@@ -84,6 +84,8 @@
   --atlas-highlight-fill: #E2B857;
   --atlas-highlight-stroke: #B84A35;
   --atlas-route-halo: #FAF4E6;
+  --atlas-ink-line: #2B2620;
+  --atlas-slab-side: #D5BC94;
   color-scheme: light;
 }
 
@@ -137,6 +139,8 @@
   --atlas-highlight-fill: #D9A744;
   --atlas-highlight-stroke: #E8826B;
   --atlas-route-halo: #161F29;
+  --atlas-ink-line: #05080B;
+  --atlas-slab-side: #0F1720;
   color-scheme: dark;
 }
 
@@ -312,6 +316,24 @@
   border: 1.5px solid var(--atlas-border-strong);
   box-shadow: 3px 4px 0 var(--atlas-shadow);
   transition: background-color 240ms ease, border-color 240ms ease;
+}
+
+/* A thick piece of board lying on the table */
+.atlas-slab {
+  background-color: var(--atlas-plate);
+  border: 2px solid var(--atlas-ink-line);
+  box-shadow: 0 9px 0 -1px var(--atlas-slab-side), 0 9px 0 1px var(--atlas-ink-line), 0 22px 34px 4px var(--atlas-shadow-strong);
+}
+
+.atlas-tile {
+  border: 1.5px solid var(--atlas-ink-line);
+  box-shadow: 0 4px 0 -1px var(--atlas-slab-side), 0 4px 0 0.5px var(--atlas-ink-line);
+  transition: translate 120ms ease, box-shadow 120ms ease, background-color 240ms ease;
+}
+
+.atlas-tile:active {
+  translate: 0 3px;
+  box-shadow: 0 1px 0 -1px var(--atlas-slab-side), 0 1px 0 0.5px var(--atlas-ink-line);
 }
 
 .atlas-plate-soft {
