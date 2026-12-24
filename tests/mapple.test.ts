@@ -45,6 +45,16 @@ test('a small typo is understood, but never turns one country into another', () 
   assert.equal(guessCountry('Atlantis'), null);
 });
 
+test('an initial stands for its word, so "S. Sudan" is not a typo in Sudan', () => {
+  const short: Record<string, string> = {
+    'S. Sudan': 'SS', 's sudan': 'SS', 'S.Korea': 'KR', 'N Korea': 'KP', 'S. Africa': 'ZA', 'N. Macedonia': 'MK', 'E. Timor': 'TL', 'E. Guinea': 'GQ',
+    'D. Republic of the Congo': 'CD', 'N. Sudan': 'SD', 'North Sudan': 'SD',
+  };
+  for (const [text, code] of Object.entries(short)) assert.equal(exactCountry(text), code, text);
+  assert.equal(guessCountry('S. Lucia'), 'LC', 'an initial of another word still finds its country');
+  assert.equal(guessCountry('Ssudan'), 'SD', 'without the space it is a typo after all');
+});
+
 test('typing can go on after a name that starts a longer one', () => {
   assert.ok(continuesName('nigeri') && continuesName('guinea-b') && continuesName('Dominican'));
   assert.ok(!continuesName('nigerp') && !continuesName(''));
