@@ -556,6 +556,9 @@ test('a room whose host is gone gets another one, also after a restart', async (
     return false;
   };
   assert.ok(await hostIs(match.guest, match.roomCode), 'the one who is still there runs the match');
+  // A stranger's request brings the lobby back, so it stands empty for a while before Ben comes.
+  assert.equal((await call(`/api/rooms/${waiting}/state`, undefined, { ...bearer('x'.repeat(48)), 'X-Player-Id': 'nobody' })).status, 401);
+  await new Promise((r) => setTimeout(r, 100));
   const ben = (await call('/api/rooms/join', { roomCode: waiting, playerName: 'Ben' })).data as Seat;
   assert.ok(await hostIs(ben, waiting), 'and whoever comes to a lobby without its host can start it');
 });
@@ -669,6 +672,7 @@ test('a challenge: the same questions for a friend, one go each, and no place on
   const tries: number[] = [];
   for (let i = 0; i < 24; i++) tries.push((await call(`/api/mapple/challenge/AAAAA${'ABCDEFGHJKMNPQRSTUVWXYZ23'[i]}A`)).status);
   assert.deepEqual([tries[0], tries.at(-1)], [404, 503], 'one address may only guess so often');
+  await new Promise((r) => setTimeout(r, 1000)); // that burst also used up this second's requests, which the next test needs
 
   // What a chat app shows of the link.
   const page = async (at: string) => (await fetch(`${BASE}/c/${at}`)).text();
@@ -721,6 +725,10 @@ test('a rematch leaves out players who are gone', async () => {
     } as Record<string, [Seat, string]>)[gs.phase] ?? [host, 'auction:nextLot'];
     snap = (await send(seat, { type, amount: 10 })).data.snapshot;
   }
+  const tv = await watchRoom(roomCode);
+  assert.equal((await tv.until((s) => s.gameState?.phase === 'RESULTS')).matchReceipt, null, 'a receipt names the accounts, so only players get it');
+  tv.hangUp();
+  assert.ok(snap.matchReceipt);
   await send(cal, { type: 'room:leave' });
   snap = (await send(host, { type: 'room:rematchShuffled' })).data.snapshot;
   assert.deepEqual(snap.gameState!.players.map((p) => p.name).sort(), ['Bea', 'Host']);

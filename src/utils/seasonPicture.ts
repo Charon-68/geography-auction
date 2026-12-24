@@ -117,9 +117,9 @@ export async function drawSeason(canvas: HTMLCanvasElement, { title, subtitle, r
     const x = EDGE + 24 + (i % 2) * 452;
     const y = 946 + Math.floor(i / 2) * 176;
     place(x + 62, y + 34, 138, (pen) => PIECES[piece].draw(pen, 2));
-    write(label, x + 146, y - 34, 32, 290, { color: MUTED });
-    write(value, x + 146, y + 14, 42, 290, { weight: 700 });
-    if (extra) write(extra, x + 146, y + 54, 32, 290, { color: SOFT });
+    write(label, x + 146, y - 34, 32, 278, { color: MUTED });
+    write(value, x + 146, y + 14, 42, 278, { weight: 700 });
+    if (extra) write(extra, x + 146, y + 54, 32, 278, { color: SOFT });
   });
 
   write(address, WIDTH / 2, HEIGHT - 86, 32, WIDTH - 2 * EDGE, { color: MUTED, align: 'center' });

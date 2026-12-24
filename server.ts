@@ -472,8 +472,9 @@ function buildSanitizedGameState(room: RoomRecord): AuctionGameState | null {
 }
 
 /** What only this player may see. Everything else in a snapshot reaches the whole room. */
-function privateView(room: RoomRecord, viewerId: string): Pick<RoomSnapshot, 'myLimit' | 'myNote' | 'myAnswers'> {
+function privateView(room: RoomRecord, viewerId: string): Pick<RoomSnapshot, 'myLimit' | 'myNote' | 'myAnswers' | 'matchReceipt'> {
   return {
+    matchReceipt: viewerId && room.gameState?.phase === 'RESULTS' ? room.currentMatchReceipt : null, // it names the accounts
     myAnswers: room.race && (room.race.runs.get(viewerId)?.answers ?? []),
     myLimit: room.bidLimits.get(viewerId) ?? null,
     myNote: room.gameState?.currentCity ? room.fieldNotes.get(viewerId) ?? null : null,
@@ -596,7 +597,6 @@ function buildSnapshot(room: RoomRecord, viewerId: string): RoomSnapshot {
     soundEvent: room.lastSoundEvent,
     turnDeadlineAt: room.turnDeadlineAt,
     turnDurationMs: TURN_DURATION_MS,
-    matchReceipt: room.gameState?.phase === 'RESULTS' ? room.currentMatchReceipt : null,
     stamp: room.lastStamp,
     race: buildRaceState(room),
     hasTv: hasTv(room),
