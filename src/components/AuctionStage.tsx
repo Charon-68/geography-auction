@@ -944,7 +944,7 @@ export function AuctionStage({
 
                   {!hotPotato && state.bidHistory.length > 0 && (
                     <div className="mt-6 pt-4 atlas-rule-t">
-                      <div className="max-h-52 space-y-1 overflow-y-auto pr-1 text-xs">
+                      <div className="max-h-52 space-y-1 overflow-y-auto pr-1 text-xs" tabIndex={0} role="region" aria-label="Bids for this lot">
                         {[...state.bidHistory].reverse().slice(0, 10).map((entry, i) => (
                           <div
                             key={`${entry.playerId}-${i}`}
