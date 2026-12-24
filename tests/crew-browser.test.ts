@@ -328,6 +328,11 @@ test('two people share one browser: each account keeps its own Mapple daily, and
   await signIn(page, ann);
   await button('Continue the daily').waitFor(); // signing in on the start page starts nothing
   assert.equal(sent, 1, 'the game of the guest is not sent as the one Ann is still playing');
+  await signOut(page);
+  await button('See your result').click();
+  await signIn(page, await newAccount('Cleo')); // has not played: the game of the guest becomes theirs
+  await isIn.waitFor();
+  assert.equal(sent, 2);
   assert.deepEqual(errors, []);
   await context.close();
 });
