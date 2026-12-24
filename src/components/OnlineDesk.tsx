@@ -107,8 +107,8 @@ interface StampBarProps {
   onStamp: (stamp: StampKind) => void;
 }
 
-/** One-tap reactions, with the latest one shown beside its sender for two seconds. */
-export function StampBar({ stamp, players, onStamp }: StampBarProps) {
+/** The newest reaction, for two seconds. */
+export function useLatestStamp(stamp: StampEvent | null): StampEvent | null {
   const [shown, setShown] = useState<StampEvent | null>(null);
   const lastSeqRef = useRef(stamp?.seq); // a stamp from before this screen opened is old news
 
@@ -121,6 +121,12 @@ export function StampBar({ stamp, players, onStamp }: StampBarProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stamp?.seq]);
 
+  return shown;
+}
+
+/** One-tap reactions, with the latest one shown beside its sender. */
+export function StampBar({ stamp, players, onStamp }: StampBarProps) {
+  const shown = useLatestStamp(stamp);
   const sender = players.find((p) => p.id === shown?.playerId);
 
   return (

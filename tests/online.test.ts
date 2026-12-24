@@ -693,6 +693,75 @@ test('a rematch leaves out players who are gone', async () => {
   assert.equal(snap.members.length, 2);
 });
 
+/** A TV on a room: keeps the newest snapshot it was sent. */
+async function watchRoom(roomCode: string) {
+  const line = new AbortController();
+  const res = await fetch(`${BASE}/api/rooms/${roomCode}/watch`, { signal: line.signal });
+  let shown: RoomSnapshot | undefined;
+  let isOver = false;
+  if (res.ok) {
+    void (async () => {
+      let text = '';
+      for await (const part of res.body!.pipeThrough(new TextDecoderStream())) {
+        const blocks = (text + part).split('\n\n');
+        text = blocks.pop()!;
+        for (const block of blocks) if (block.startsWith('data:')) shown = JSON.parse(block.slice(5)).snapshot;
+      }
+    })().catch(() => {}).finally(() => (isOver = true));
+  }
+  const until = async (isRight: (snapshot: RoomSnapshot) => unknown) => {
+    for (let i = 0; i < 100; i++) {
+      if (shown && isRight(shown)) return shown;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error(`the TV never showed it: ${JSON.stringify(shown)?.slice(0, 400)}`);
+  };
+  return { status: res.status, until, isOver: () => isOver, hangUp: () => line.abort() };
+}
+
+test('a TV opens a room, shows it without a seat, and is told nothing private', async () => {
+  const opened = await call('/api/rooms/create', { screen: true, settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100 } });
+  assert.deepEqual([opened.status, Object.keys(opened.data).sort()], [200, ['ok', 'roomCode']], 'a screen gets no seat and no key');
+  const { roomCode } = opened.data;
+  const tv = await watchRoom(roomCode);
+  assert.deepEqual((await tv.until((s) => s.hasTv)).members, [], 'and does not count as a player');
+
+  // The last one out leaves the room to the TV, and the next one in runs it.
+  const tryOut = (await call('/api/rooms/join', { roomCode, playerName: 'Ana' })).data as Seat;
+  await call('/api/rooms/action', { roomCode, playerId: tryOut.playerId, message: { type: 'room:leave' } }, bearer(tryOut.sessionToken));
+  await tv.until((s) => s.members.length === 0 && !s.hostId);
+  const [host, guest] = [
+    (await call('/api/rooms/join', { roomCode, playerName: 'Ana' })).data as Seat & { snapshot: RoomSnapshot },
+    (await call('/api/rooms/join', { roomCode, playerName: 'Ben' })).data as Seat,
+  ];
+  assert.deepEqual([host.snapshot.hostId, host.snapshot.hasTv], [host.playerId, true], 'phones know that a TV is on');
+
+  const send = (seat: Seat, message: object) => call('/api/rooms/action', { roomCode, playerId: seat.playerId, message }, bearer(seat.sessionToken));
+  await send(host, { type: 'room:start' });
+  const { players, activePlayerId } = (await tv.until((s) => s.gameState?.phase === 'BIDDING')).gameState!;
+  assert.equal(players.length, 2);
+  const [active, waiting] = activePlayerId === host.playerId ? [host, guest] : [guest, host];
+  await send(waiting, { type: 'auction:setLimit', limit: 20 });
+  await send(active, { type: 'auction:bid', amount: 30 });
+  const seen = await tv.until((s) => s.gameState?.currentBid === 30);
+  assert.deepEqual([seen.myLimit, seen.myNote, seen.myAnswers], [null, null, null]);
+  assert.ok(!/"total":[1-9]/.test(JSON.stringify(seen)), 'nor what a place is worth');
+
+  const crowd = await Promise.all([1, 2, 3, 4].map(() => watchRoom(roomCode)));
+  assert.deepEqual(crowd.map((one) => one.status).sort(), [200, 200, 200, 409], 'four screens are enough for one room');
+  for (const one of crowd) one.hangUp();
+  tv.hangUp();
+  const alone = await (async () => {
+    for (let i = 0; ; i++) {
+      const state = (await call(`/api/rooms/${roomCode}/state`, undefined, { ...bearer(host.sessionToken), 'X-Player-Id': host.playerId })).data.snapshot as RoomSnapshot;
+      if (!state.hasTv || i > 40) return state;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  })();
+  assert.equal(alone.hasTv, false, 'phones hear it when the TV is off');
+  assert.equal((await watchRoom('ZZZZ')).status, 404);
+});
+
 test('stamps reach the table, are throttled and leave the clock alone', async () => {
   const { host, guest, send, view, until } = await startRoom();
   await send(host, { type: 'auction:revealComplete' });

@@ -33,7 +33,7 @@ interface RevealCeremonyProps {
 }
 
 /** Smoothly counts a numeric display value up with ascending ratchet ticks for suspenseful score unsealing. */
-function useCountUp(
+export function useCountUp(
   target: number,
   durationMs = 500,
   triggerKey?: string,

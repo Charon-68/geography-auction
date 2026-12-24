@@ -78,6 +78,7 @@ interface SetupViewProps {
   onClearOnlineError: () => void;
   onCreateOnlineRoom: (playerName: string, settings: Partial<RoomSettings>) => void;
   onJoinOnlineRoom: (roomCode: string, playerName: string) => void;
+  onShowOnTv: (roomCode: string) => void;
   onStart: (
     names: string[],
     mode: GameMode,
@@ -110,6 +111,7 @@ export function SetupView({
   onClearOnlineError,
   onCreateOnlineRoom,
   onJoinOnlineRoom,
+  onShowOnTv,
   onStart,
   onPlayDaily,
 }: SetupViewProps) {
@@ -240,6 +242,7 @@ export function SetupView({
                   onClearError={onClearOnlineError}
                   onCreateRoom={onCreateOnlineRoom}
                   onJoinRoom={onJoinOnlineRoom}
+                  onShowOnTv={onShowOnTv}
                 />
               ) : (
                 <form onSubmit={handleSubmit} id="setup-form">

@@ -188,6 +188,8 @@ export interface RoomSnapshot {
   /** The receiving player's own note on this lot. Never includes anyone else's. */
   myNote?: FieldNote | null;
   race?: RaceState | null;
+  /** A TV shows this room, so the phones in front of it can keep to bidding. */
+  hasTv?: boolean;
   /** The receiving player's own answers in the race, to continue after a reload. */
   myAnswers?: string[] | null;
   serverTime: number;

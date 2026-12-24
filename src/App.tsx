@@ -30,6 +30,7 @@ import { clearLocalMatch, isUnfinished, loadLocalMatch, storeLocalMatch } from '
 import { crewToday, localDay } from './utils/crewSave';
 import { countPlay } from './utils/notes';
 import { loadSettings, storeSettings } from './utils/settings';
+import { useAwake } from './hooks/useAwake';
 import { useMultiplayerRoom } from './hooks/useMultiplayerRoom';
 import { leaveSite, stayOnSite, usePages } from './hooks/usePages';
 import type { MusicScene } from './utils/music';
@@ -58,6 +59,10 @@ const CrewView = lazy(() => loadCrew().then((m) => ({ default: m.CrewView })));
 
 const NotesView = lazy(() => import('./components/NotesView').then((m) => ({ default: m.NotesView })));
 
+const loadTv = () => import('./components/tv/TvView');
+const TvStart = lazy(() => loadTv().then((m) => ({ default: m.TvStart })));
+const TvRoom = lazy(() => loadTv().then((m) => ({ default: m.TvRoom })));
+
 function readRoomCodeFromUrl(): string {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -80,8 +85,12 @@ const readSharedText = () => {
   return ['title', 'text', 'url'].map((name) => params.get(name) ?? '').filter(Boolean).join('\n').slice(0, 5000);
 };
 const NOTES_PAGE = '/notes';
-/** Pages that are only reached by their address. */
-const readSidePage = () => (window.location.pathname === NOTES_PAGE ? NOTES_PAGE : null);
+const TV_PAGE = '/tv';
+/** Pages beside the start screen: the owner's notes, and TV mode, with a room in addresses like /tv/K7PQ. */
+const readSidePage = (path = window.location.pathname): string | null => {
+  const room = /^\/tv\/([a-z0-9]{4})$/i.exec(path)?.[1].toUpperCase();
+  return room ? `${TV_PAGE}/${room}` : path === NOTES_PAGE || path === TV_PAGE ? path : null;
+};
 /** The code of a friend's challenge, in links like /c/K7PQ2XM. */
 const readChallenge = () => /^\/c\/([A-Z0-9]{7})$/i.exec(window.location.pathname)?.[1].toUpperCase() ?? null;
 const isMapplePage = (path: string) => path === '/mapple' || path.startsWith('/mapple/');
@@ -143,7 +152,7 @@ export default function App() {
   /** Stays open underneath when Mapple, the Daily or a room is opened from it, so that they lead back to it. */
   const [crew, setCrew] = useState(() => window.location.pathname === CREW_PAGE && !initialUrlRoom);
   /** The address of a page nothing on the start screen leads to. */
-  const [sidePage, setSidePage] = useState(() => (initialUrlRoom ? null : readSidePage()));
+  const [sidePage, setSidePage] = useState<string | null>(() => (initialUrlRoom ? null : readSidePage()));
   /** The crew in the address the player came with, until they join or put it away. */
   const [joinCode, setJoinCode] = useState(() => (crew ? readJoinCode() : ''));
   /** Kept until the player has said whether to save it. The address forgets it at once. */
@@ -208,6 +217,11 @@ export default function App() {
   const inOnlineLobby = Boolean(mp.snapshot && mp.snapshot.status === 'LOBBY');
   const inOnlineGame = Boolean(mp.snapshot && mp.snapshot.status === 'PLAYING' && mp.snapshot.gameState);
   const onlineRecordedKeyRef = useRef<string | null>(null);
+  /** The room this device shows and sounds in full, although a TV is on: its player sits somewhere else. */
+  const [fullRoom, setFullRoom] = useState('');
+  const isPaddle = Boolean(mp.snapshot?.hasTv) && fullRoom !== mp.snapshot?.roomCode;
+  const showEverything = () => setFullRoom(mp.snapshot?.roomCode ?? '');
+  useAwake(inOnlineRoom && !inOnlineLobby);
 
   const [state, setState] = useState<AuctionGameState>(() => ({
     ...createNewGameState(settings.names, settings.mode),
@@ -215,10 +229,12 @@ export default function App() {
   }));
 
   useEffect(() => {
-    audio.apply(sound);
     const { soundEnabled, voiceEnabled, musicVolume, effects, haptics } = sound;
     storeSettings({ soundEnabled, voiceEnabled, musicVolume, effects, haptics });
   }, [sound]);
+  // In front of a TV one auctioneer is enough.
+  useEffect(() => audio.apply({ ...sound, soundEnabled: sound.soundEnabled && !isPaddle }), [sound, isPaddle]);
+  const toggleSound = () => setSound((s) => ({ ...s, soundEnabled: !s.soundEnabled }));
 
   // Silently bind the signed-in account to active room seat prior to RESULTS
   useEffect(() => {
@@ -478,6 +494,12 @@ export default function App() {
   const showMapple = !inOnlineRoom && mapple !== null;
   const showCrew = !inOnlineRoom && crew && !showMapple && !showDaily;
   const showSide = !inOnlineRoom && sidePage !== null && !showMapple && !showDaily;
+  /** Fills the whole screen, without the menu bar. */
+  const tvRoom = showSide && sidePage.startsWith(`${TV_PAGE}/`) ? sidePage.slice(4) : null;
+  const showOnTv = (code: string) => {
+    setMapple(null);
+    setSidePage(`${TV_PAGE}/${code}`);
+  };
 
   const leaveRoom = () => {
     mp.leaveRoom();
@@ -512,7 +534,7 @@ export default function App() {
       setCrew(false);
       setJoinCode('');
       setSharedText('');
-    } else if (showSide) setSidePage(null);
+    } else if (showSide) setSidePage(tvRoom ? TV_PAGE : null);
     else if (isSetup) {
       setAuction(false);
       setLinkRoom('');
@@ -572,6 +594,7 @@ export default function App() {
   const trail = ['/'];
   if (auction) trail.push(linkRoom ? `/?room=${linkRoom}` : AUCTION_PAGE);
   if (crew) trail.push(joinCode ? `${CREW_PAGE}?join=${joinCode}` : CREW_PAGE);
+  if (sidePage?.startsWith(`${TV_PAGE}/`)) trail.push(TV_PAGE);
   if (sidePage) trail.push(sidePage);
   if (mapple !== null) trail.push(challenge ? `/c/${challenge}` : '/mapple');
   else if (daily) trail.push(daily.play === 'daily' ? '/daily' : `/practice/${daily.play}`);
@@ -589,6 +612,7 @@ export default function App() {
     (path) => {
       if (path === LEARN_PAGE && (isStart || (showMapple && mapple === 'home'))) setMapple('learn');
       else if (DAILY_PAGES[path] && isSetup) handlePlayDaily(DAILY_PAGES[path]);
+      else if (path.startsWith(TV_PAGE) && (isSetup || showSide)) setSidePage(readSidePage(path));
       else if (!isStart && !showCrew) return false;
       else if (path === CREW_PAGE && isStart) openCrew();
       else if (path === AUCTION_PAGE && isStart) openAuction();
@@ -766,15 +790,15 @@ export default function App() {
       {showSplash && <LogoSplash onDone={() => setShowSplash(false)} />}
 
       <div className="relative z-10 flex min-h-screen flex-col">
-        <TopBar
+        {tvRoom === null && <TopBar
           phase={inOnlineLobby || mp.snapshot?.race || showDaily || showMapple || showCrew || showSide ? 'REVEALING' : displayState.phase}
           mode={activeMode}
           theme={theme}
-          soundEnabled={sound.soundEnabled}
+          soundEnabled={sound.soundEnabled && !isPaddle}
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-          onToggleSound={() => setSound((s) => ({ ...s, soundEnabled: !s.soundEnabled }))}
+          onToggleSound={isPaddle ? showEverything : toggleSound}
           onOpenSound={() => setSoundOpen(true)}
-          backTo={showMapple && mapple !== 'home' && !challenge ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? 'Auction' : 'Meridian') : showCrew || showSide || (isSetup && !isStart) ? 'Meridian' : undefined}
+          backTo={showMapple && mapple !== 'home' && !challenge ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? 'Auction' : 'Meridian') : showSide && auction ? 'Auction' : showCrew || showSide || (isSetup && !isStart) ? 'Meridian' : undefined}
           isHome={isStart}
           onOpenRules={isStart || showSide || (showMapple && mapple === 'learn') ? undefined : () => setRulesOpen(true)}
           onOpenCloud={() => setCloudOpen(true)}
@@ -789,7 +813,7 @@ export default function App() {
           hideHeaderStart={!inOnlineRoom && playFormat !== 'local'}
           restartLabel={inOnlineRoom ? 'Leave Room' : 'New Game'}
           onStartFromHeader={handleStartFromHeader}
-        />
+        />}
 
         {inOnlineRoom && mp.connectionState === 'reconnecting' && (
           <div className="atlas-late pointer-events-none sticky top-16 z-30 flex h-0 justify-center">
@@ -864,6 +888,7 @@ export default function App() {
                     onClearError={mp.clearError}
                     onCreateRoom={handleCreateRoom}
                     onJoinRoom={handleJoinRoom}
+                    onShowOnTv={showOnTv}
                   />
                 )}
               />
@@ -891,7 +916,13 @@ export default function App() {
             </Suspense>
           ) : showSide ? (
             <Suspense fallback={<LoadingNote>One moment…</LoadingNote>}>
-              <NotesView onOpenCloud={() => setCloudOpen(true)} />
+              {tvRoom !== null ? (
+                <TvRoom key={tvRoom} code={tvRoom} night={theme === 'dark'} soundOn={sound.soundEnabled} onToggleSound={toggleSound} onLeave={leavePage} />
+              ) : sidePage === TV_PAGE ? (
+                <TvStart night={theme === 'dark'} onOpen={showOnTv} />
+              ) : (
+                <NotesView onOpenCloud={() => setCloudOpen(true)} />
+              )}
             </Suspense>
           ) : isStart ? (
             <HomeView
@@ -927,6 +958,7 @@ export default function App() {
                   onClearOnlineError={mp.clearError}
                   onCreateOnlineRoom={handleCreateRoom}
                   onJoinOnlineRoom={handleJoinRoom}
+                  onShowOnTv={showOnTv}
                   onStart={(...match) => {
                     mp.clearError();
                     handleStartGame(...match);
@@ -963,6 +995,8 @@ export default function App() {
                   onRevealComplete={inOnlineGame ? mp.revealComplete : handleRevealComplete}
                   onNextLot={inOnlineGame ? mp.nextLot : handleNextLot}
                   onRevealAutoPickSlot={inOnlineGame ? mp.revealAutoPickSlot : undefined}
+                  isPaddle={isPaddle}
+                  onShowEverything={showEverything}
                   onConfirmAutoAward={inOnlineGame ? mp.confirmAutoAward : handleConfirmAutoAward}
                   onStartRevealCeremony={
                     inOnlineGame ? mp.startRevealCeremony : handleStartRevealCeremony

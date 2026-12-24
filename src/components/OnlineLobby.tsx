@@ -10,12 +10,14 @@ import {
   LogOut,
   Minus,
   Plus,
+  Tv,
   Users,
   X,
 } from 'lucide-react';
 import { formatClock, quizTotal, raceQuiz } from '../engine/mapple';
 import type { RoomSettings, RoomSnapshot } from '../types/multiplayer';
 import type { ConnectionState } from '../hooks/useMultiplayerRoom';
+import { openRoomForTv } from '../hooks/useRoomScreen';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
 import { GamePicker } from './GamePicker';
@@ -41,6 +43,8 @@ interface OnlineEntryCardProps {
   onClearError: () => void;
   onCreateRoom: (playerName: string, settings: Partial<RoomSettings>) => void;
   onJoinRoom: (roomCode: string, playerName: string) => void;
+  /** This screen is on a TV: it opened a room to show, and takes no seat in it. */
+  onShowOnTv: (roomCode: string) => void;
 }
 
 export function OnlineEntryCard({
@@ -52,11 +56,13 @@ export function OnlineEntryCard({
   onClearError,
   onCreateRoom,
   onJoinRoom,
+  onShowOnTv,
 }: OnlineEntryCardProps) {
   const [subTab, setSubTab] = useState<'create' | 'join'>(initialRoomCode ? 'join' : 'create');
   const [playerName, setPlayerName] = useState(defaultName);
   const [roomCode, setRoomCode] = useState(initialRoomCode.toUpperCase().slice(0, 4));
   const [slowRequest, setSlowRequest] = useState(false);
+  const [tv, setTv] = useState<'opening' | { error: string } | null>(null);
   const isCountries = settings.mode === 'countries';
 
   useEffect(() => {
@@ -74,6 +80,14 @@ export function OnlineEntryCard({
     const timer = window.setTimeout(() => setSlowRequest(true), 3000);
     return () => window.clearTimeout(timer);
   }, [busy]);
+
+  const handleTv = async () => {
+    onClearError();
+    setTv('opening');
+    const opened = await openRoomForTv(settings);
+    if ('code' in opened) onShowOnTv(opened.code);
+    else setTv(opened);
+  };
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -183,6 +197,18 @@ export function OnlineEntryCard({
             </AtlasButton>
           </div>
         </form>
+
+        {subTab === 'create' && (
+          <div className="mt-3 max-sm:hidden">{/* a phone is no TV */}
+            <AtlasButton variant="paper" size="lg" disabled={tv === 'opening'} onClick={() => void handleTv()} className="w-full text-base">
+              <Tv className="h-4 w-4" />
+              <span>{tv === 'opening' ? 'Opening…' : 'Play on this TV'}</span>
+            </AtlasButton>
+            {tv !== null && tv !== 'opening' && (
+              <p role="alert" className="mt-3 text-xs font-semibold text-[#A03D2A] dark:text-[#E5836B]">{tv.error}</p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -361,7 +387,23 @@ export function OnlineLobbyView({
                 title={`QR code to join room ${roomCode}`}
                 className="shrink-0 rounded-lg border border-[#CBBBA0] dark:border-[#263240]"
               />
-              <p className="text-sm text-[#434B3E] dark:text-[#B8B09E]">Scan with a phone camera to join this room.</p>
+              <div className="text-sm text-[#434B3E] dark:text-[#B8B09E]">
+                <p>Scan with a phone camera to join this room.</p>
+                {snapshot.hasTv ? (
+                  <p className="mt-2 flex items-center gap-1.5 font-semibold text-[#2E5A3E] dark:text-[#6EC292]">
+                    <Tv className="h-4 w-4 shrink-0" /> On the TV
+                  </p>
+                ) : (
+                  <>
+                    <a href={`/tv/${roomCode}`} target="_blank" rel="noopener" className="mt-2 inline-flex min-h-6 items-center gap-1.5 font-semibold text-[#1F2922] underline underline-offset-4 max-sm:hidden dark:text-[#EAE3D2]">
+                      <Tv className="h-4 w-4 shrink-0" /> Show it on a TV
+                    </a>
+                    <p className="mt-2 sm:hidden">
+                      For a TV, open <strong className="text-[#1F2922] dark:text-[#EAE3D2]">{window.location.host}/tv</strong> on it.
+                    </p>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 

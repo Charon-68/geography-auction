@@ -1,6 +1,6 @@
 import { geoGraticule10, geoOrthographic, geoPath } from 'd3-geo';
 import { INK, Pen } from '../tabletop/pen';
-import { meeple, PIECES, type PieceName } from '../tabletop/pieces';
+import { PIECES, winners, type PieceName } from '../tabletop/pieces';
 
 /* The season of a crew as one picture to send around: a sheet from an atlas with the winners on their podium. */
 
@@ -25,9 +25,6 @@ const PAPER = '#FAF4E6';
 const RULE = '#CBBBA0';
 const SOFT = '#434B3E';
 const MUTED = '#66614F';
-
-/** A colour in the shade. */
-const darker = (hex: string) => `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.74).toString(16).padStart(2, '0')).join('')}`;
 
 export async function drawSeason(canvas: HTMLCanvasElement, { title, subtitle, rows, facts, address }: SeasonPicture): Promise<void> {
   // A canvas does not wait for fonts by itself, and a name may need letters no other text on the page has used.
@@ -89,18 +86,7 @@ export async function drawSeason(canvas: HTMLCanvasElement, { title, subtitle, r
   write(title, EDGE + 22, 200, 96, WIDTH - 2 * EDGE - 44, { font: TITLE, weight: 800 });
   write(subtitle, EDGE + 24, 262, 38, WIDTH - 2 * EDGE - 48, { color: SOFT });
 
-  place(330, 670, 480, (pen) => {
-    pen.shade([0.05, 0.08], 0.32, 0.12);
-    // Second, first and third, as on any podium.
-    [[1, -0.27, 0.24], [0, 0, 0.34], [2, 0.27, 0.16]].forEach(([i, x, h]) => {
-      const row = rows[i];
-      pen.box(x - 0.135, -0.13, 0, 0.27, 0.26, h, '#FCF8EE', '#EADFC8', '#D3C09B');
-      if (!row) return;
-      pen.onWall([x, 0.13, h], () => pen.text(String(row.place), 0, h / 2, 0.12, INK, `800 100px ${TITLE}`));
-      pen.shade([x, 0, h], 0.08, 0.2);
-      meeple(pen, [x, 0, h], row.color, darker(row.color), 0, 40);
-    });
-  });
+  place(330, 670, 480, (pen) => winners(pen, rows));
 
   const shown = rows.slice(0, rows.length > MAX_ROWS ? MAX_ROWS - 1 : MAX_ROWS);
   const lines = shown.length + (rows.length > shown.length ? 1 : 0);

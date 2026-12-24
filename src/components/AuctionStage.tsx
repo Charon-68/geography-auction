@@ -8,6 +8,7 @@ import { lastPushes } from '../engine/hotPotato';
 import { canUndo } from '../engine/turns';
 import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
+import { LotCard, lotOnShow } from './LotCard';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { AtlasButton, BrassGavelIcon, CompassRoseIcon } from './AtlasControls';
 import { CommissionNote } from './Commission';
@@ -46,6 +47,9 @@ interface AuctionStageProps {
   stamp?: StampEvent | null;
   onStamp?: (stamp: StampKind) => void;
   onRevealAutoPickSlot?: (slotIdx: number) => void;
+  /** This phone lies in front of a TV that shows the auction, so it keeps to bidding. */
+  isPaddle?: boolean;
+  onShowEverything?: () => void;
 }
 
 function ordinal(n: number): string {
@@ -55,7 +59,7 @@ function ordinal(n: number): string {
 }
 
 /** Smoothly rolls currency values when a player's purse deducts or a bid escalates. */
-function RollingCurrency({ value }: { value: number }) {
+export function RollingCurrency({ value }: { value: number }) {
   const [display, setDisplay] = useState(value);
   const prevRef = useRef(value);
   const rafRef = useRef<number | null>(null);
@@ -110,6 +114,8 @@ export function AuctionStage({
   stamp = null,
   onStamp,
   onRevealAutoPickSlot,
+  isPaddle = false,
+  onShowEverything,
 }: AuctionStageProps) {
   const canControlAutoAward =
     !onlineMode ||
@@ -169,7 +175,6 @@ export function AuctionStage({
   }, [state.deck, isCountries]);
 
   const prevTurnRef = useRef<string | null>(null);
-  const [soldShake, setSoldShake] = useState(false);
 
   // Subtle turn-change chime when focus passes to a different player
   useEffect(() => {
@@ -184,17 +189,6 @@ export function AuctionStage({
       prevTurnRef.current = null;
     }
   }, [state.phase, state.activePlayerId, me?.id, isBotTurn]);
-
-  // Heartbeat hold + micro-shake when the SOLD stamp lands
-  useEffect(() => {
-    if (state.phase !== 'SOLD_BANNER') {
-      setSoldShake(false);
-      return;
-    }
-    audio.playFinalHoldBeat();
-    const t = window.setTimeout(() => setSoldShake(true), 120);
-    return () => window.clearTimeout(t);
-  }, [state.phase, state.lastSold?.lotNumber]);
 
   // Reset bid input whenever a new bid lands or lot changes
   useEffect(() => {
@@ -562,12 +556,7 @@ export function AuctionStage({
               ? hotPotato ? 'You start this one.' : 'You open this lot.'
               : `Waiting for ${activePlayer?.name ?? 'the next lot'}.`;
 
-  const focalLot =
-    state.phase === 'SOLD_BANNER' && state.lastSold
-      ? state.lastSold.city
-      : state.phase === 'UNSOLD_BANNER' && state.lastUnsold
-        ? state.lastUnsold
-        : state.currentCity;
+  const focalLot = lotOnShow(state);
 
   const bidCountOnLot = state.bidHistory.filter((b) => b.type === 'bid').length;
   const isHighStakesBid = Boolean(
@@ -608,7 +597,7 @@ export function AuctionStage({
     </div>
   );
 
-  const lotMap = (
+  const lotMap = isPaddle ? null : (
     <WorldAtlasMap
       compact
       showOrnament={false}
@@ -820,64 +809,24 @@ export function AuctionStage({
         </motion.section>
       ) : (
         /* STANDARD 2-COLUMN AUCTION DESK */
-        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12 lg:gap-8">
+        <div className={isPaddle ? 'mx-auto flex max-w-xl flex-col gap-4' : 'grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12 lg:gap-8'}>
           {/* Left: Single Unified Flag/Photo Postcard with Overlaid Name & Continent */}
           <section className="lg:col-span-7 max-lg:contents flex flex-col justify-between gap-4">
-            <AnimatePresence mode="wait">
-              {focalLot && (
-                <motion.div
-                  key={`lot-card-${focalLot.id}-${
-                    state.phase === 'SOLD_BANNER'
-                      ? 'sold'
-                      : state.phase === 'UNSOLD_BANNER'
-                        ? 'unsold'
-                        : 'live'
-                  }`}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-                  className={`flex-1 flex flex-col ${soldShake ? 'atlas-stamp-shake' : ''}`}
-                >
-                  <LocationPostcard
-                    name={focalLot.name}
-                    country={focalLot.country}
-                    region={focalLot.region}
-                    isoCode={focalLot.isoCode}
-                    kind={isCountries ? 'country' : 'city'}
-                    aspectClass="aspect-[16/10] max-sm:aspect-[2/1]" // on a phone the quick bids must fit under it
-                    showCaption={false}
-                    overlayTitle
-                    className="h-full flex flex-col justify-center"
-                  >
-                    {/* Rubber Stamp for SOLD / UNSOLD */}
-                    {state.phase === 'SOLD_BANNER' && state.lastSold && (
-                      <motion.div
-                        initial={{ scale: 2.05, opacity: 0, rotate: -18 }}
-                        animate={{ scale: 1, opacity: 1, rotate: -7 }}
-                        transition={{ delay: 0.14, type: 'spring', stiffness: 400, damping: 18 }}
-                        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 atlas-stamp px-6 py-2.5 text-xl sm:text-2xl text-[#A03D2A] dark:text-[#E5836B] shadow-md"
-                      >
-                        {!hotPotato ? `Sold · $${state.lastSold.price}` : state.currentBid > 0 ? 'Stuck!' : 'Kept'}
-                      </motion.div>
-                    )}
+            {isPaddle ? (
+              focalLot && (
+                <div className="atlas-plate flex items-center gap-3 rounded-xl px-4 py-2.5">
+                  <CountryFlag country={focalLot.country} isoCode={focalLot.isoCode} className="h-8 w-11 shrink-0" />
+                  <p className="min-w-0">
+                    <strong className="font-display-soft block truncate text-xl leading-tight text-[#1F2922] dark:text-[#EAE3D2]">{focalLot.name}</strong>
+                    <span className="block truncate text-xs text-[#434B3E] dark:text-[#B8B09E]">{isCountries ? focalLot.region : focalLot.country}</span>
+                  </p>
+                </div>
+              )
+            ) : (
+              <LotCard state={state} lot={focalLot} aspectClass="aspect-[16/10] max-sm:aspect-[2/1]" /* on a phone the quick bids must fit under it */ />
+            )}
 
-                    {state.phase === 'UNSOLD_BANNER' && (
-                      <motion.div
-                        initial={{ scale: 1.7, opacity: 0, rotate: 12 }}
-                        animate={{ scale: 1, opacity: 1, rotate: 5 }}
-                        transition={{ type: 'spring', stiffness: 340, damping: 18 }}
-                        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 atlas-stamp px-6 py-2.5 text-xl sm:text-2xl text-[#434B3E] dark:text-[#B8B09E]"
-                      >
-                        Passed
-                      </motion.div>
-                    )}
-                  </LocationPostcard>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            <CommissionNote id={state.commission} taste={state.taste} />
+            {!isPaddle && <CommissionNote id={state.commission} taste={state.taste} />}
             {onlineMode && myNote && <FieldNoteCard note={myNote} />}
 
             {/* Clean Bid / Leader Ledger Strip */}
@@ -1057,7 +1006,7 @@ export function AuctionStage({
                   Everyone names one secret maximum. The highest wins and pays $10 more than the next one, never more
                   than its own. The first envelope in wins a tie.
                 </p>
-                <div className="mt-5">{lotMap}</div>
+                {lotMap && <div className="mt-5">{lotMap}</div>}
               </div>
             ) : activePlayer && deskPlayer ? (
               <>
@@ -1226,9 +1175,7 @@ export function AuctionStage({
                   </div>
 
                   {/* Compact Live Inset World Map (the ONLY map during bidding) */}
-                  <div className="mt-5">
-                    {lotMap}
-                  </div>
+                  {lotMap && <div className="mt-5">{lotMap}</div>}
                 </div>
 
                 {/* Always in place. Online they stay inactive, with the reason below, until it is this player's turn. */}
@@ -1304,8 +1251,16 @@ export function AuctionStage({
         </div>
       )}
 
+      {isPaddle && (
+        <p className="mt-4 text-center">
+          <button type="button" onClick={onShowEverything} className="min-h-11 px-3 text-sm font-semibold text-[#434B3E] underline underline-offset-4 dark:text-[#B8B09E]">
+            Show everything here
+          </button>
+        </p>
+      )}
+
       {/* Player Territory Portfolios */}
-      <section className="mt-10">
+      <section className="mt-10" hidden={isPaddle}>
         <div className="mb-4 pb-3 atlas-rule-b">
           <h3 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">Portfolios</h3>
         </div>

@@ -634,6 +634,76 @@ test('it opens and plays offline after one visit', async () => {
   await context.close();
 });
 
+test('a TV opens a room, two phones bid in front of it, and it finds its own way back', async () => {
+  const tv = await open({ width: 1280, height: 720 });
+  await visit(tv.page, '/tv');
+  await tv.page.getByRole('button', { name: 'Auction', exact: true }).click();
+  await tv.page.waitForURL(/\/tv\/\w{4}$/);
+  const room = tv.page.url().slice(-4);
+  await tv.page.getByRole('img', { name: `QR code to join room ${room}` }).waitFor();
+  /** A TV has no scroll wheel, and is read from the sofa. */
+  const fitsTheTv = async (screen: string) => {
+    assert.deepEqual(await problems(tv.page, screen), []);
+    assert.deepEqual(
+      await tv.page.evaluate(() => {
+        const small = [...document.querySelectorAll('main *')].filter(
+          (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) && el.getClientRects().length && !el.closest('.sr-only, svg') && parseFloat(getComputedStyle(el).fontSize) < 15
+        );
+        return { hidden: Math.max(0, document.documentElement.scrollHeight - innerHeight), small: small.map((el) => el.textContent) };
+      }),
+      { hidden: 0, small: [] },
+      screen
+    );
+  };
+  const phones = [];
+  for (const name of ['Ana', 'Ben']) {
+    const { page, context, errors } = await open({ width: 390, height: 740 });
+    await visit(page, `/?room=${room}`);
+    await page.getByLabel('Your name').fill(name);
+    await page.getByRole('button', { name: 'Join Room' }).click();
+    await tv.page.getByText(name, { exact: true }).waitFor();
+    phones.push({ name, page, context, errors });
+  }
+  await fitsTheTv('TV lobby');
+
+  await phones[0].page.getByRole('button', { name: 'Start Auction' }).click();
+  await tv.page.getByRole('heading', { name: /^Lot 1/ }).waitFor();
+  const turns = phones.map(({ page }) => page.getByRole('heading', { name: 'Your turn' }));
+  await Promise.any(turns.map((turn) => turn.waitFor()));
+  const [bidder, other] = (await turns[0].isVisible()) ? phones : [phones[1], phones[0]];
+  assert.deepEqual(
+    await bidder.page.evaluate(() => ({ postcards: document.querySelectorAll('figure').length, hidden: document.documentElement.scrollHeight - innerHeight > 200 })),
+    { postcards: 0, hidden: false },
+    'a phone in front of the TV is a paddle and nothing else'
+  );
+  await bidder.page.getByRole('button', { name: '$20', exact: true }).click();
+  await tv.page.getByText('$20', { exact: true }).first().waitFor();
+  await fitsTheTv('TV bidding');
+  await other.page.getByRole('button', { name: 'Pass', exact: true }).click();
+  await tv.page.getByText('Sold · $20').waitFor();
+  await tv.page.getByText(`${bidder.name} wins!`).waitFor();
+
+  // Nobody sits next to a TV to press reload.
+  await tv.context.setOffline(true);
+  await tv.page.getByText('Connection lost. Trying again…').waitFor();
+  await tv.context.setOffline(false);
+  await tv.page.getByText('Connection lost. Trying again…').waitFor({ state: 'detached' });
+
+  // A friend who plays along from elsewhere needs the whole auction on their own screen.
+  await other.page.getByRole('button', { name: 'Show everything here' }).click();
+  await other.page.locator('figure').first().waitFor();
+
+  await tv.page.keyboard.press('Escape');
+  await tv.page.waitForURL('**/tv');
+  await tv.page.getByLabel('Room code').fill('ZZZZ');
+  await tv.page.getByRole('button', { name: 'Show it' }).click();
+  await tv.page.getByText('Room ZZZZ is not open.').waitFor();
+  for (const { errors, context } of [...phones, tv]) {
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test('a closed tab can take its online seat back', async () => {
   const { page, context } = await open();
   await openAuction(page);

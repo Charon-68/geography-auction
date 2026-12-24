@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type { PieceName } from '../tabletop/pieces';
-import { layTable, showPiece, type Look } from '../tabletop/scene';
+import { layTable, showPiece, showPlayers, type Look } from '../tabletop/scene';
 
 /** The table full of moving things behind the start screen. `cover` hides part of it, which then costs nothing. */
 export function Tabletop({ look: { night, still }, cover }: { look: Look; cover: RefObject<HTMLElement | null> }) {
@@ -23,5 +23,13 @@ export function Tabletop({ look: { night, still }, cover }: { look: Look; cover:
 export function PieceArt({ piece, look: { night, still }, className }: { piece: PieceName; look: Look; className: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => showPiece(ref.current!, piece, { night, still }), [piece, night, still]);
+  return <canvas ref={ref} aria-hidden="true" className={className} />;
+}
+
+/** One player as a wooden figure, or several as the podium of the best three. */
+export function PlayerArt({ players, night, className }: { players: { place: number; color: string }[]; night: boolean; className: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const looks = JSON.stringify(players.map(({ place, color }) => ({ place, color })));
+  useEffect(() => showPlayers(ref.current!, JSON.parse(looks), night), [looks, night]);
   return <canvas ref={ref} aria-hidden="true" className={className} />;
 }
