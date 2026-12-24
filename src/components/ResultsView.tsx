@@ -31,7 +31,7 @@ import { WorldAtlasMap } from './WorldAtlasMap';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { audio } from '../utils/sound';
 import { buildReceiptText, shareText } from '../utils/share';
-import { COMMISSIONS, matchTag } from '../engine/commissions';
+import { commissionOf, matchTag } from '../engine/commissions';
 import { CommissionNote } from './Commission';
 import { clearMatchHistory, loadMatchHistory, type SavedMatchRecord } from '../utils/history';
 
@@ -132,6 +132,7 @@ export function ResultsView({
   // No place has a price in Hot Potato, so its own two awards replace prices and bargains.
   const { hotPotato } = state;
   const isRanked = state.commission === 'classic' && !hotPotato;
+  const counting = useMemo(() => commissionOf(state.commission, state.taste).factors, [state.commission, state.taste]);
   const [weakest] = [...analytics.allValuations].sort((a, b) => a.city.total - b.city.total);
   const [mostPushed] = [...analytics.allValuations].sort((a, b) => b.bidCount - a.bidCount);
 
@@ -163,14 +164,14 @@ export function ResultsView({
   );
 
   const radarData = useMemo(() => {
-    return COMMISSIONS[state.commission].factors.map((f) => {
+    return counting.map((f) => {
       const point: Record<string, string | number> = { factor: f.shortLabel };
       analytics.standings.forEach((s) => {
         point[s.player.id] = toPoints(s.factorAverages[f.index]);
       });
       return point;
     });
-  }, [analytics.standings, state.commission]);
+  }, [analytics.standings, counting]);
 
   const scatterData = useMemo(
     () =>
@@ -263,7 +264,7 @@ export function ResultsView({
               ${champion?.unspent} left
             </span>
           </div>
-          <CommissionNote id={state.commission} className="mt-4 inline-block" />
+          <CommissionNote id={state.commission} taste={state.taste} className="mt-4 inline-block" />
           {(matchReceipt?.sig || cloudSyncStatus || onOpenCloud) && (
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
               {onlineMode && cloudSyncStatus === 'synced' && matchReceipt?.sig && (
@@ -579,7 +580,7 @@ export function ResultsView({
         <div className="atlas-plate rounded-xl p-6 lg:col-span-7">
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <h2 className="font-display-soft text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">{COMMISSIONS[state.commission].factors.length}-Factor Profile</h2>
+              <h2 className="font-display-soft text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">{counting.length}-Factor Profile</h2>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {analytics.standings.map((s) => {
@@ -885,7 +886,7 @@ export function ResultsView({
                               {FACTORS.map((f) => {
                                 const val = item.city.scores[f.index];
                                 return (
-                                  <div key={f.key} className={COMMISSIONS[state.commission].factors.includes(f) ? '' : 'opacity-60'}>
+                                  <div key={f.key} className={counting.includes(f) ? '' : 'opacity-60'}>
                                     <div className="flex items-center justify-between text-xs mb-1">
                                       <span className="text-[#434B3E] dark:text-[#B8B09E] truncate pr-2">{f.shortLabel}</span>
                                       <span className="font-mono-tabular font-bold text-[#1F2922] dark:text-[#EAE3D2]">{formatPoints(val)}</span>
@@ -940,11 +941,11 @@ export function ResultsView({
                   return (
                     <tr
                       key={f.key}
-                      className={`hover:bg-[#EFE5CE]/35 dark:hover:bg-[#1C2733]/75 transition-colors ${COMMISSIONS[state.commission].factors.includes(f) ? '' : 'opacity-60'}`}
+                      className={`hover:bg-[#EFE5CE]/35 dark:hover:bg-[#1C2733]/75 transition-colors ${counting.includes(f) ? '' : 'opacity-60'}`}
                     >
                       <td className="px-5 py-3.5 font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
                         {f.label}
-                        {!COMMISSIONS[state.commission].factors.includes(f) && (
+                        {!counting.includes(f) && (
                           <span className="ml-2 text-xs font-normal">not counted</span>
                         )}
                       </td>

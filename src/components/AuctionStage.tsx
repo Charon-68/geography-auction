@@ -877,7 +877,7 @@ export function AuctionStage({
               )}
             </AnimatePresence>
 
-            <CommissionNote id={state.commission} />
+            <CommissionNote id={state.commission} taste={state.taste} />
             {onlineMode && myNote && <FieldNoteCard note={myNote} />}
 
             {/* Clean Bid / Leader Ledger Strip */}

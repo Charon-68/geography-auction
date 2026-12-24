@@ -1,6 +1,7 @@
 import type { AuctionGameState, BidEntry, City, CommissionId, GameMode, Player } from '../types/game';
 import { getNextEligiblePlayerId, getOpeningPlayerId, getPoolForMode, shuffle, validateBidAmount } from './auction';
 import { applyCommission } from './commissions';
+import type { TasteRules } from './taste';
 
 /** Share of the pool, from the weakest up, that a Hot Potato deck is drawn from. */
 const WEAK_SHARE = 0.4;
@@ -9,9 +10,10 @@ export function buildWeakDeck(
   playerCount: number,
   mode: GameMode,
   citiesPerPlayer: number,
-  commission: CommissionId
+  commission: CommissionId,
+  taste?: TasteRules
 ): { deck: City[]; reserveDeck: City[] } {
-  const pool = applyCommission(getPoolForMode(mode), commission);
+  const pool = applyCommission(getPoolForMode(mode), commission, taste);
   const needed = playerCount * citiesPerPlayer;
   const weakest = [...pool].sort((a, b) => a.total - b.total).slice(0, Math.max(needed, Math.ceil(pool.length * WEAK_SHARE)));
   const cards = shuffle(weakest);

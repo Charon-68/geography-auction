@@ -1,6 +1,7 @@
 import { CITIES } from '../data/cities';
 import { COUNTRIES } from '../data/countries';
-import { applyCommission, COMMISSIONS } from './commissions';
+import { applyCommission, commissionOf } from './commissions';
+import type { TasteRules } from './taste';
 import { buildWeakDeck } from './hotPotato';
 import {
   AuctionGameState,
@@ -8,6 +9,7 @@ import {
   City,
   CityValuation,
   CommissionId,
+  FactorKey,
   FACTORS,
   GameAnalytics,
   GameMode,
@@ -39,12 +41,13 @@ export function buildBalancedGameDeck(
   playerCount: number,
   mode: GameMode = 'cities',
   citiesPerPlayer = CITIES_PER_PLAYER,
-  commission: CommissionId = 'classic'
+  commission: CommissionId = 'classic',
+  taste?: TasteRules
 ): {
   deck: City[];
   reserveDeck: City[];
 } {
-  const sourcePool = applyCommission(getPoolForMode(mode), commission);
+  const sourcePool = applyCommission(getPoolForMode(mode), commission, taste);
   const totalNeeded = Math.max(1, Math.min(sourcePool.length, playerCount * citiesPerPlayer));
   const highPool = shuffle(sourcePool.filter((c) => c.tier === 'high'));
   const medPool = shuffle(sourcePool.filter((c) => c.tier === 'medium'));
@@ -148,13 +151,14 @@ export function createNewGameState(
   startingBudget = STARTING_BUDGET,
   citiesPerPlayer = CITIES_PER_PLAYER,
   commission: CommissionId = 'classic',
-  hotPotato = false
+  hotPotato = false,
+  taste?: TasteRules
 ): AuctionGameState {
   const safeBudget = Math.max(MIN_BID, Math.round(startingBudget / 10) * 10);
   const safePicks = Math.max(2, Math.min(12, Math.round(citiesPerPlayer)));
   const players = createInitialPlayers(playerNames, safeBudget);
   const buildDeck = hotPotato ? buildWeakDeck : buildBalancedGameDeck;
-  const { deck, reserveDeck } = buildDeck(players.length, mode, safePicks, commission);
+  const { deck, reserveDeck } = buildDeck(players.length, mode, safePicks, commission, taste);
   const firstCity = deck[0] ?? null;
   const remainingDeck = deck.slice(1);
   const openingPlayerId = getOpeningPlayerId(players, null, safePicks);
@@ -162,6 +166,7 @@ export function createNewGameState(
   return {
     mode,
     commission,
+    ...(commission === 'crew' && taste && { taste: taste.factors }),
     hotPotato,
     phase: 'REVEALING',
     players,
@@ -212,11 +217,11 @@ export function formatPoints(score: number): string {
 }
 
 /** One line on what helped and hurt a revealed score. */
-export function scoreInsight({ scores }: City, commission: CommissionId = 'classic'): string {
-  const { factors } = COMMISSIONS[commission];
+export function scoreInsight({ scores, favour }: City, commission: CommissionId = 'classic', taste?: FactorKey[]): string {
+  const { factors } = commissionOf(commission, taste);
   const best = factors.reduce((a, b) => (scores[b.index] > scores[a.index] ? b : a));
   const worst = factors.reduce((a, b) => (scores[b.index] < scores[a.index] ? b : a));
-  return `Carried by ${best.shortLabel} ${toPoints(scores[best.index])}, held back by ${worst.shortLabel} ${toPoints(scores[worst.index])}.`;
+  return `Carried by ${best.shortLabel} ${toPoints(scores[best.index])}, held back by ${worst.shortLabel} ${toPoints(scores[worst.index])}.${favour ? ` Your crew's taps: ${favour > 0 ? '+' : '−'}${toPoints(Math.abs(favour))}.` : ''}`;
 }
 
 /** Lot ids in the order they are unsealed: players take turns, each saving their best lot for last. */

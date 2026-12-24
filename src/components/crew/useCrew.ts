@@ -74,6 +74,9 @@ export function useCrew(user: User, displayName: string | undefined) {
     [call]
   );
 
+  /** Saves in the background: nothing on the page waits for it. */
+  const save = useCallback(async (path: string, body: object): Promise<boolean> => 'crews' in (await call(path, body)), [call]);
+
   const send = useCallback(
     async (body: { text: string } | { game: GameId; dayKey: string; score: string }): Promise<void> => {
       setIsBusy(true);
@@ -128,6 +131,6 @@ export function useCrew(user: User, displayName: string | undefined) {
     };
   }, [refresh]);
 
-  return { crews, isLoading, isBusy, note, setNote, act, send, loadHistory, refresh };
+  return { crews, isLoading, isBusy, note, setNote, act, save, send, loadHistory, refresh };
 }
 export type CrewActions = ReturnType<typeof useCrew>;

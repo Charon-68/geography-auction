@@ -8,6 +8,7 @@ import {
 import { STAMPS, type StampKind } from '../src/types/multiplayer';
 import { allWeeks, crewHistory } from '../src/engine/crewHistory';
 import { getUtcDayKey } from '../src/engine/daily';
+import { favoursOf, tasteView, withTaps, type TasteRules } from '../src/engine/taste';
 import type { DurableMatchLedger, VerifiedFirebaseUser } from './firebaseAdmin';
 
 /** No letters or digits that look alike. */
@@ -242,6 +243,14 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
     await ledger.updateWeek(crew.id, weekOf(on.dayKey), (week) => withStamp(week, user.uid, on));
   });
 
+  route('post', '/taste', async ({ user, body }) => {
+    await update(body.crewId, user.uid, (crew) => {
+      const taste = Array.isArray(body.taps) && withTaps(crew.taste, user.uid, body.taps);
+      if (!taste) throw new Refusal(400, 'INVALID_TAPS', 'Those places cannot be compared.');
+      return { ...crew, taste };
+    });
+  });
+
   route('post', '/settings', async ({ user, body, now }) => {
     const { crewId, name, word, map, wild, remove, newLink } = body;
     await update(crewId, user.uid, (crew) => {
@@ -289,7 +298,7 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
       await Promise.all(weeks.map((week) => ledger.updateWeek(crew.id, week, (stored) => withoutPlayer(stored, user.uid))));
     }
     const left = await update(crewId, user.uid, (crew) => {
-      const rest: Crew = eraseMine === true ? { ...crew, members: crew.members.filter((m) => m.uid !== user.uid) } : withoutMember(crew, user.uid, getUtcDayKey(new Date(now)));
+      const rest: Crew = eraseMine === true ? { ...crew, members: crew.members.filter((m) => m.uid !== user.uid), ...(crew.taste && { taste: withTaps(crew.taste, user.uid, null)! }) } : withoutMember(crew, user.uid, getUtcDayKey(new Date(now)));
       return { ...rest, ownerUid: crew.ownerUid === user.uid ? (membersHere(rest)[0]?.uid ?? '') : crew.ownerUid };
     });
     if (membersHere(left).length === 0) await ledger.deleteCrew(left.id);
@@ -297,12 +306,15 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
 
   return {
     /** For a new room. Refuses anyone who is not in that crew. */
-    async openNight(uid: string | undefined, request: unknown): Promise<CrewNight> {
+    async openNight(uid: string | undefined, request: unknown, settings: unknown): Promise<{ night: CrewNight; taste?: TasteRules }> {
       if (!uid) throw new Refusal(401, 'AUTH_REQUIRED', 'Sign in to start a game night.');
       const { crewId, today } = (request ?? {}) as Record<string, unknown>;
       const crew = (await crewsOf(uid)).find((c) => c.id === crewId);
       if (!crew) throw notFound();
-      return crewNight(ledger, { crewId: crew.id, crewName: crew.name, today });
+      const { factors } = tasteView(crew.taste, uid);
+      const { commission } = (settings ?? {}) as Record<string, unknown>;
+      if (commission === 'crew' && factors.length === 0) throw new Refusal(409, 'NO_TASTE_YET', 'Your crew needs a few more taps first.');
+      return { night: crewNight(ledger, { crewId: crew.id, crewName: crew.name, today }), taste: factors.length > 0 ? { factors, favours: favoursOf(crew.taste!) } : undefined };
     },
 
     /** Enters a daily of our own that this server has just scored. A failure here must not touch the daily itself. */

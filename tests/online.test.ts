@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { PROJECT_ID, signInTestUser } from './emulator';
 import { revealOrder } from '../src/engine/auction';
-import { dailyMode, dailySeed, dailyStandings, getUtcDayKey, playDaily } from '../src/engine/daily';
+import { createSeededRng, dailyMode, dailySeed, dailyStandings, getUtcDayKey, playDaily } from '../src/engine/daily';
 import { addDays, weekOf, type CrewView } from '../src/engine/crew';
 import type { CrewHistory } from '../src/engine/crewHistory';
 import { dailyBoard, quizForBoard, raceQuiz, type QuizPick } from '../src/engine/mapple';
@@ -13,6 +13,7 @@ import { CITIES } from '../src/data/cities';
 import { FACTORS } from '../src/types/game';
 import { CHALLENGE_CODE, type ChallengeRow } from '../src/engine/challenge';
 import type { LearnRecord } from '../src/engine/learn';
+import { nextPair } from '../src/engine/taste';
 import type { Notes } from '../src/types/notes';
 import type { RoomSettings, RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
 
@@ -1037,6 +1038,42 @@ test('a game night is recorded by the server, once, for the crew it was opened f
   // A room opened the usual way leaves no trace in the crew.
   await playSignedMatch(['nina', 'omar'], 'classic');
   assert.equal((await two.week()).nights.length, 1);
+});
+
+test('a crew taps its own taste, and an auction is scored by it', async () => {
+  const [ada, ben, eve] = [await signInTestUser('ada2'), await signInTestUser('ben2'), await signInTestUser('eve2')];
+  const { crew, asAda, asBen } = await crewOfTwo(ada, ben);
+  const rng = createSeededRng('online');
+  const taps = (n: number) => Array.from({ length: n }, (_, i) => nextPair(i, rng).map((c) => c.id));
+  const tasteOf = (res: Awaited<ReturnType<typeof asAda>>) => (res.data.crews as CrewView[])[0].taste;
+  const open = async (user: TestUser, settings: object = { commission: 'crew' }) =>
+    (await call('/api/rooms/create', { playerName: 'Host', settings, night: { crewId: crew.id, today: getUtcDayKey() } }, { 'X-Firebase-Id-Token': user.idToken })).data as Seat & { code?: string; roomCode: string; snapshot: RoomSnapshot };
+
+  assert.deepEqual(tasteOf(await asAda('/taste', { crewId: crew.id, taps: taps(12) })), { taps: 12, mine: 12, factors: [] });
+  assert.deepEqual(tasteOf(await asBen('')), { taps: 12, mine: 0, factors: [] });
+  for (const bad of [undefined, [['x', 'y']], 'x']) assert.equal((await asBen('/taste', { crewId: crew.id, taps: bad })).status, 400);
+  assert.equal((await crewCaller(eve, 'Eve')('/taste', { crewId: crew.id, taps: taps(1) })).data.code, 'CREW_NOT_FOUND');
+  assert.equal((await open(ada)).code, 'NO_TASTE_YET');
+
+  const enough = tasteOf(await asBen('/taste', { crewId: crew.id, taps: taps(20) }));
+  assert.deepEqual([enough.taps, enough.mine, enough.factors.length], [32, 20, 3]);
+  const { snapshot, roomCode, ...host } = await open(ada);
+  assert.deepEqual([snapshot.settings.commission, snapshot.settings.taste, snapshot.crewName], ['crew', enough.factors, 'Night Owls']);
+  const act = async (message: object) => (await call('/api/rooms/action', { roomCode, playerId: host.playerId, message }, bearer(host.sessionToken))).data.snapshot as RoomSnapshot;
+  assert.equal((await act({ type: 'room:updateSettings', settings: { commission: 'refuge', taste: ['tech'] } })).settings.commission, 'refuge');
+  const back = await act({ type: 'room:updateSettings', settings: { commission: 'crew' } });
+  assert.deepEqual([back.settings.commission, back.settings.taste], ['crew', enough.factors], 'nobody else decides what the taste is');
+  await call('/api/rooms/join', { roomCode, playerName: 'Ben' });
+  const started = await act({ type: 'room:start' });
+  assert.deepEqual([started.gameState!.commission, started.gameState!.taste], ['crew', enough.factors]);
+  assert.ok(!JSON.stringify(started).includes('favour'), 'what the taps add stays sealed with the score');
+
+  // Elsewhere there is no such commission.
+  const plain = (await call('/api/rooms/create', { playerName: 'Host', settings: { commission: 'crew', taste: ['tech'] } })).data;
+  assert.deepEqual([plain.snapshot.settings.commission, plain.snapshot.settings.taste], ['classic', undefined]);
+
+  await asBen('/leave', { crewId: crew.id, eraseMine: true });
+  assert.deepEqual(tasteOf(await asAda('')), { taps: 12, mine: 12, factors: [] });
 });
 
 test('a quick game can be raced: ten questions, the whole world only', async () => {

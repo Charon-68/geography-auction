@@ -1,12 +1,14 @@
 import type { FieldNote } from '../engine/hidden';
 import type { QuizPick } from '../engine/mapple';
-import type { AuctionGameState, City, CommissionId, GameMode } from './game';
+import type { AuctionGameState, City, CommissionId, FactorKey, GameMode } from './game';
 
 export type RoomStatus = 'LOBBY' | 'PLAYING';
 
 export interface RoomSettings {
   mode: GameMode;
   commission: CommissionId;
+  /** What a crew cares for. Set by the server, and only then is there a `crew` commission to choose. */
+  taste?: FactorKey[];
   startingBudget: number;
   citiesPerPlayer: number;
   /** Pay to push places away instead of bidding for them. Has no sealed lots. */
@@ -339,6 +341,7 @@ export function maskCityForClient(city: City): City {
     tier: 'medium',
     scores: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     total: 0,
+    favour: undefined,
   };
 }
 

@@ -16,6 +16,7 @@ import {
   revealOrder,
 } from './src/engine/auction';
 import { isCommissionId } from './src/engine/commissions';
+import type { TasteRules } from './src/engine/taste';
 import { GAMES } from './src/engine/crew';
 import { dailyMode, dailySeed, dailyStandings, isLimitList, isOpenDay, playDaily, resolveSealedLot } from './src/engine/daily';
 import { dealFieldNotes, SEALED_EVERY, type FieldNote } from './src/engine/hidden';
@@ -107,6 +108,8 @@ interface RoomRecord {
   race: RaceRecord | null;
   /** Set when the room was opened from a crew's page. */
   crewNight: CrewNight | null;
+  /** What that crew's own taps add to a place. Its factors are in `settings.taste`. */
+  favours?: Record<string, number>;
   timers: Set<NodeJS.Timeout>;
   phaseToken: number;
   turnDeadlineAt: number | null;
@@ -198,7 +201,7 @@ function validateReceiptStructure(raw: unknown): SignedMatchReceipt | null {
   if (typeof raw.nonce !== 'string' || !/^[a-f0-9]{32}$/.test(raw.nonce)) return null;
   if (typeof raw.roomCode !== 'string' || !/^[A-Z0-9]{4}$/.test(raw.roomCode)) return null;
   if (raw.mode !== 'cities' && raw.mode !== 'countries') return null;
-  if (!isCommissionId(raw.commission)) return null;
+  if (!isCommissionId(raw.commission) && raw.commission !== 'crew') return null;
   if (typeof raw.championName !== 'string' || raw.championName.length < 1 || raw.championName.length > 40) return null;
   if (typeof raw.citiesPerPlayer !== 'number' || !Number.isInteger(raw.citiesPerPlayer) || raw.citiesPerPlayer < 2 || raw.citiesPerPlayer > 12) return null;
   if (typeof raw.playerCount !== 'number' || !Number.isInteger(raw.playerCount) || raw.playerCount < 2 || raw.playerCount > 8) return null;
@@ -347,13 +350,14 @@ function sanitizeSettings(
       : current.startingBudget;
   const minBudget = Math.max(50, citiesPerPlayer * MIN_BID);
   const startingBudget = Math.max(minBudget, Math.min(50_000, rawBudget));
-  const commission = isCommissionId(patch.commission) ? patch.commission : current.commission;
+  const { taste } = current; // never from a browser
+  const commission = isCommissionId(patch.commission) || (taste && patch.commission === 'crew') ? patch.commission! : current.commission;
   const hotPotato = typeof patch.hotPotato === 'boolean' ? patch.hotPotato : current.hotPotato;
   const sealedLots = !hotPotato && (typeof patch.sealedLots === 'boolean' ? patch.sealedLots : current.sealedLots);
   const fieldNotes =
     commission === 'classic' && (typeof patch.fieldNotes === 'boolean' ? patch.fieldNotes : current.fieldNotes);
   const quiz = isQuizPick(patch.quiz) ? { mode: patch.quiz.mode, region: patch.quiz.region } : current.quiz;
-  return { mode, commission, startingBudget, citiesPerPlayer, hotPotato, sealedLots, fieldNotes, quiz };
+  return { mode, commission, ...(taste && { taste }), startingBudget, citiesPerPlayer, hotPotato, sealedLots, fieldNotes, quiz };
 }
 
 function generateRoomCode(): string {
@@ -1154,7 +1158,8 @@ function startNewMatchInRoom(room: RoomRecord, shuffleOrder: boolean): void {
     room.settings.startingBudget,
     room.settings.citiesPerPlayer,
     room.settings.commission,
-    room.settings.hotPotato
+    room.settings.hotPotato,
+    room.settings.taste && { factors: room.settings.taste, favours: room.favours ?? {} }
   );
 
   // Align game player IDs & colors strictly to authoritative room member IDs
@@ -1284,7 +1289,8 @@ function createRoomRecord(
   rawSettings: Partial<RoomSettings> | undefined,
   socket: WebSocket | null,
   firebaseUid: string | null = null,
-  crewNight: CrewNight | null = null
+  crewNight: CrewNight | null = null,
+  taste?: TasteRules
 ): { ok: true; room: RoomRecord; host: InternalMember } | { ok: false; code: string; message: string } {
   if (rooms.size >= MAX_ACTIVE_ROOMS) {
     return { ok: false, code: 'SERVER_BUSY', message: 'Server room capacity reached. Please try again shortly.' };
@@ -1297,6 +1303,7 @@ function createRoomRecord(
     {
       mode: 'cities',
       commission: 'classic',
+      ...(taste && { taste: taste.factors }),
       startingBudget: STARTING_BUDGET,
       citiesPerPlayer: CITIES_PER_PLAYER,
       hotPotato: false,
@@ -1342,6 +1349,7 @@ function createRoomRecord(
     lastStamp: null,
     race: null,
     crewNight,
+    favours: taste?.favours,
     timers: new Set(),
     phaseToken: 0,
     turnDeadlineAt: null,
@@ -2402,17 +2410,17 @@ async function startServer(): Promise<void> {
     const idTokenHeader = req.headers['x-firebase-id-token'];
     const idToken = typeof idTokenHeader === 'string' ? idTokenHeader.trim() : '';
     const verifiedUser = idToken ? await firebaseRuntime.verifyFirebaseIdToken(idToken, true) : null;
-    let night: CrewNight | null = null;
+    let opened: Partial<Awaited<ReturnType<typeof crew.openNight>>> = {};
     if (body.night !== undefined) {
       try {
-        night = await crew.openNight(verifiedUser?.uid, body.night);
+        opened = await crew.openNight(verifiedUser?.uid, body.night, body.settings);
       } catch (err) {
         const { status, code, message } = err instanceof Refusal ? err : { status: 503, code: 'PERSISTENCE_UNAVAILABLE', message: 'Could not reach your crew right now. Try again in a moment.' };
         res.status(status).json({ ok: false, code, message });
         return;
       }
     }
-    const created = createRoomRecord(body.playerName, body.settings, null, verifiedUser?.uid ?? null, night);
+    const created = createRoomRecord(body.playerName, body.settings, null, verifiedUser?.uid ?? null, opened.night, opened.taste);
     if (!created.ok) {
       res.status(503).json({ ok: false, code: created.code, message: created.message });
       return;

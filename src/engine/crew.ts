@@ -1,6 +1,7 @@
 import { createSeededRng, getUtcDayKey, seededShuffle } from './daily';
 import type { StampKind } from '../types/multiplayer';
 import { formatPoints } from './auction';
+import { tasteView, type Taste, type TasteView } from './taste';
 
 /*
  * Crew: a private group of friends who play the same three daily games. Everything here is pure and shared by the browser
@@ -150,6 +151,8 @@ export interface Crew {
   /** Wildcards somebody chose, by Monday. */
   wild: Record<string, GameId>;
   startedWeek: string;
+  /** What they said on "This or that". */
+  taste?: Taste;
 }
 /** A match the crew played together, with what each player is ranked by, by uid. */
 export interface Night {
@@ -554,6 +557,7 @@ export interface CrewView {
   season: { number: number; weeks: string[]; rows: SeasonRow[] };
   /** The first week whose games can still be changed. */
   next: { week: string; games: GameId[]; pickerUid?: string };
+  taste: TasteView;
 }
 
 export function nightView({ at, name, scores }: Night): NightView {
@@ -607,5 +611,6 @@ export function crewView(crew: Crew, weeks: Record<string, CrewWeek>, viewer: st
     champions: weekTable(crew, lastWeek, weeks[lastWeek]).filter((row) => row.place === 1 && row.points > 0).map((row) => row.uid),
     season: { ...season, rows: seasonTable(crew, season.weeks, weeks) },
     next: { week: next, games: gamesOf(crew, next), pickerUid: pickerOf(crew, next) },
+    taste: tasteView(crew.taste, viewer),
   };
 }

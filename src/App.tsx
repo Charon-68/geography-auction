@@ -974,6 +974,7 @@ export default function App() {
                 <RevealCeremony
                   mode={displayState.mode}
                   commission={displayState.commission}
+                  taste={displayState.taste}
                   hotPotato={displayState.hotPotato}
                   players={displayState.players}
                   citiesPerPlayer={displayState.citiesPerPlayer}

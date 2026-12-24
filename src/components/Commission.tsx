@@ -1,33 +1,35 @@
-import { House, Landmark, Palmtree, Scale, type LucideIcon } from 'lucide-react';
-import type { CommissionId } from '../types/game';
-import { COMMISSION_IDS, COMMISSIONS } from '../engine/commissions';
+import { Heart, House, Landmark, Palmtree, Scale, type LucideIcon } from 'lucide-react';
+import type { CommissionId, FactorKey } from '../types/game';
+import { COMMISSION_IDS, commissionOf } from '../engine/commissions';
 import { AtlasTiles, TileIcon } from './AtlasControls';
 
-function countingFactors(id: CommissionId): string {
-  return new Intl.ListFormat('en-GB').format(COMMISSIONS[id].factors.map((f) => f.shortLabel));
+type Taste = FactorKey[] | undefined;
+
+function describe(id: CommissionId, taste: Taste): string {
+  if (id === 'classic') return 'All ten factors count.';
+  const counting = new Intl.ListFormat('en-GB').format(commissionOf(id, taste).factors.map((f) => f.shortLabel));
+  return `Only ${counting} count${id === 'crew' ? ', and places that won your taps score a little more' : ''}.`;
 }
 
-function describe(id: CommissionId): string {
-  return id === 'classic' ? 'All ten factors count.' : `Only ${countingFactors(id)} count.`;
-}
-
-const ICONS: Record<CommissionId, LucideIcon> = { classic: Scale, heritage: Landmark, escape: Palmtree, refuge: House };
+const ICONS: Record<CommissionId, LucideIcon> = { classic: Scale, heritage: Landmark, escape: Palmtree, refuge: House, crew: Heart };
 
 interface CommissionPickerProps {
   value: CommissionId;
+  /** What the crew of this room cares for. Adds their own commission to the choice. */
+  taste?: FactorKey[];
   /** Leave out to show the choice without letting this player change it. */
   onChange?: (id: CommissionId) => void;
 }
 
 /** Who the table bids for, which decides what counts. */
-export function CommissionPicker({ value, onChange }: CommissionPickerProps) {
+export function CommissionPicker({ value, taste, onChange }: CommissionPickerProps) {
   if (!onChange) {
     return (
       <div className="flex items-center gap-3">
         <TileIcon icon={ICONS[value]} isActive />
         <div>
-          <p className="font-display-soft text-xl leading-tight font-bold text-[#1F2922] dark:text-[#EAE3D2]">{COMMISSIONS[value].label}</p>
-          <p className="text-sm text-[#434B3E] dark:text-[#B8B09E]">{describe(value)}</p>
+          <p className="font-display-soft text-xl leading-tight font-bold text-[#1F2922] dark:text-[#EAE3D2]">{commissionOf(value).label}</p>
+          <p className="text-sm text-[#434B3E] dark:text-[#B8B09E]">{describe(value, taste)}</p>
         </div>
       </div>
     );
@@ -38,23 +40,23 @@ export function CommissionPicker({ value, onChange }: CommissionPickerProps) {
         label="Commission"
         value={value}
         onChange={onChange}
-        options={COMMISSION_IDS.map((id) => ({ value: id, label: COMMISSIONS[id].label, icon: ICONS[id] }))}
-        className="grid-cols-4 max-[349px]:[&_span]:text-[0.6875rem]"
+        options={[...(taste ? (['crew'] as const) : []), ...COMMISSION_IDS].map((id) => ({ value: id, label: commissionOf(id).label, icon: ICONS[id] }))}
+        className={`${taste ? 'grid-cols-3' : 'grid-cols-4'} max-[349px]:[&_span]:text-[0.6875rem]`}
       />
-      <p aria-live="polite" className="mt-2 text-sm text-[#434B3E] dark:text-[#B8B09E]">{describe(value)}</p>
+      <p aria-live="polite" className="mt-2 text-sm text-[#434B3E] dark:text-[#B8B09E]">{describe(value, taste)}</p>
     </div>
   );
 }
 
 /** Reminder of what counts. Classic needs none. */
-export function CommissionNote({ id, className = '' }: { id: CommissionId; className?: string }) {
+export function CommissionNote({ id, taste, className = '' }: { id: CommissionId; taste?: FactorKey[]; className?: string }) {
   if (id === 'classic') return null;
   return (
     <p
       className={`atlas-plate-soft rounded-lg px-4 py-2.5 text-sm text-[#434B3E] dark:text-[#B8B09E] ${className}`}
     >
-      <strong className="text-[#1F2922] dark:text-[#EAE3D2]">{COMMISSIONS[id].label} commission.</strong>{' '}
-      {describe(id)}
+      <strong className="text-[#1F2922] dark:text-[#EAE3D2]">{id === 'crew' ? 'Your crew\u2019s taste.' : `${commissionOf(id).label} commission.`}</strong>{' '}
+      {describe(id, taste)}
     </p>
   );
 }

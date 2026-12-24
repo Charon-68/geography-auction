@@ -408,7 +408,7 @@ export function OnlineLobbyView({
             ) : (
             <div className="mt-6 space-y-6">
               <GamePicker hotPotato={settings.hotPotato} mode={settings.mode} onChange={isHost ? onUpdateSettings : undefined} />
-              <CommissionPicker value={settings.commission} onChange={isHost ? (commission) => onUpdateSettings({ commission }) : undefined} />
+              <CommissionPicker value={settings.commission} taste={settings.taste} onChange={isHost ? (commission) => onUpdateSettings({ commission }) : undefined} />
 
               <fieldset>
                 <legend className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-2">Hidden information</legend>

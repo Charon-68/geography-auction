@@ -123,6 +123,15 @@ test('a crew from the first invitation to leaving it', async () => {
   await adaContext.setOffline(false);
   await ada.getByText('Saved MapTap 812.').waitFor();
 
+  // Two places, one tap: saved a moment later, and counted for the whole crew.
+  const places = ada.getByRole('group', { name: 'Two places' }).getByRole('button');
+  const asked = await places.evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')).join());
+  await places.first().click();
+  await ada.getByText('1 of 30').waitFor();
+  await ada.waitForFunction((old) => [...document.querySelectorAll('[aria-label="Two places"] button')].map((b) => b.getAttribute('aria-label')).join() !== old, asked);
+  await Promise.all([ada.waitForResponse((r) => r.url().endsWith('/api/crew/taste') && r.ok()), places.last().click()]);
+  await ada.getByText('2 of 30').waitFor();
+
   await ada.getByRole('button', { name: /^Place \d: Ben/ }).waitFor();
   await check(ada, 'race');
   await ada.getByRole('button', { name: /^Place \d: Ben/ }).click();

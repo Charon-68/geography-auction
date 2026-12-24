@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Eye, FastForward, Pause, Play } from 'lucide-react';
-import type { City, CommissionId, GameMode, Player } from '../types/game';
+import type { City, CommissionId, FactorKey, GameMode, Player } from '../types/game';
 import { computeGameAnalytics, formatPoints, revealOrder, scoreInsight } from '../engine/auction';
 import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
@@ -15,6 +15,7 @@ import type { RevealSyncState } from '../types/multiplayer';
 interface RevealCeremonyProps {
   mode: GameMode;
   commission: CommissionId;
+  taste?: FactorKey[];
   /** No place has a price in Hot Potato, so prices and bargains are left out. */
   hotPotato?: boolean;
   players: Player[];
@@ -75,6 +76,7 @@ function useCountUp(
 export function RevealCeremony({
   mode,
   commission,
+  taste,
   hotPotato = false,
   players,
   citiesPerPlayer,
@@ -917,7 +919,7 @@ export function RevealCeremony({
                     transition={{ duration: 0.26 }}
                     className="basis-full text-sm text-[#434B3E] dark:text-[#B8B09E]"
                   >
-                    {scoreInsight(displayItem.city, commission)}
+                    {scoreInsight(displayItem.city, commission, taste)}
                   </motion.p>
                 </>
               ) : (

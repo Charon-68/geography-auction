@@ -21,6 +21,7 @@ import { CrewDialog, Field, Invite, PasteDialog, SettingsDialog, SharedDialog, T
 import { FriendDialog, Trophies } from './CrewHistory';
 import { friendsOf, NoteLine } from './CrewParts';
 import { CrewRaces } from './CrewRace';
+import { CrewTaste } from './CrewTaste';
 import { CrewDay } from './CrewToday';
 import { listOf, useCrew, type CrewActions } from './useCrew';
 
@@ -245,7 +246,7 @@ interface CrewBoardProps {
 
 /** Everything about the crew on one page: the games of the day, the race, and what comes next. */
 function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, night, look, onAnother }: CrewBoardProps) {
-  const { isBusy, note, setNote, act, send } = actions;
+  const { isBusy, note, setNote, act, save, send } = actions;
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [notePlace, setNotePlace] = useState<NotePlace>('top');
   const close = () => {
@@ -320,6 +321,7 @@ function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, nig
     window.setTimeout(() => setIsNudged(false), 2500);
   };
 
+  const openNight = (settings: Partial<RoomSettings>) => night.onStart(crew.id, crew.members.find((m) => m.uid === me)?.name ?? '', settings);
   const canInstall = useInstallOffer();
   const topNote = notePlace === 'top' ? note : null;
   const isNew = !crew.season.rows.some((r) => r.uid === me && r.points > 0);
@@ -401,7 +403,8 @@ function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, nig
 
         <div className="grid min-w-0 content-start gap-4 lg:col-span-5 lg:row-span-2 lg:gap-6">
           <CrewRaces {...{ crew, me }} onFriend={openFriend} />
-          <GameNight {...{ crew, me, look }} isOpening={night.isOpening} error={night.error} onStart={(settings) => night.onStart(crew.id, crew.members.find((m) => m.uid === me)?.name ?? '', settings)} />
+          <GameNight {...{ crew, me, look }} isOpening={night.isOpening} error={night.error} onStart={openNight} />
+          <CrewTaste crew={crew} isOpening={night.isOpening} onTaps={(taps) => save('/taste', { crewId: crew.id, taps })} onAuction={() => openNight({ commission: 'crew', hotPotato: false })} />
           <NextWeek
             {...{ crew, me, isBusy }}
             note={notePlace === 'next' ? note : null}
