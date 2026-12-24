@@ -8,9 +8,11 @@ import { CITIES } from '../src/data/cities';
 import { COUNTRY_FACTS } from '../src/data/countryFacts';
 import { resolveFeatureIso2 } from '../src/data/isoNumeric';
 import {
-  boardOf, buildQuiz, countryName, dailyBoard, DAILY_QUESTIONS, isAnswerList, isComplete, isOpenBoard, isQuizPick, missedCodes, practiceQuiz,
-  QUIZ_MODES, QUIZ_REGIONS, quizForBoard, quizTotal, RACE_QUESTIONS, raceQuiz, regionCodes, scoreQuiz, TWIN_FLAGS,
+  boardOf, buildQuiz, countryName, dailyBoard, DAILY_QUESTIONS, isAnswerList, isComplete, isOpenBoard, isQuizPick, isRight, missedCodes, practiceQuiz,
+  QUICK_MODES, QUIZ_MODES, QUIZ_REGIONS, quizForBoard, quizTotal, RACE_QUESTIONS, raceQuiz, regionCodes, scoreQuiz, titleOf, TWIN_FLAGS,
+  type Question, type QuickMode,
 } from '../src/engine/mapple';
+import { figureOf, MIN_RATIO, NOT_ASKED, promptOf, reasonOf } from '../src/engine/quickGames';
 import { continuesName, exactCountry, guessCountry } from '../src/engine/countryNames';
 import { buildMappleShareText } from '../src/utils/share';
 
@@ -185,4 +187,90 @@ test('every country in the game has a real flag file', () => {
   const files = new Set(fs.readdirSync(new URL('../src/assets/flags', import.meta.url)));
   const codes = new Set([...regionCodes('world'), ...CITIES.map((c) => c.isoCode)]);
   assert.deepEqual([...codes].filter((code) => !files.has(`${code}.svg`)), []);
+});
+
+const SEEDS = Array.from({ length: 300 }, (_, i) => `s${i}`);
+const questionsOf = (mode: QuickMode): Question[] => SEEDS.flatMap((seed) => buildQuiz(mode, 'world', seed).questions!);
+const touches = (a: string, b: string) => COUNTRY_FACTS[a].neighbours.includes(b);
+const isUnclear = (a: string, b: string) => NOT_ASKED.has([a, b].sort().join('-'));
+
+test('quick games ask ten questions, never two with the same answer', () => {
+  for (const mode of QUICK_MODES) {
+    for (const seed of SEEDS) {
+      const quiz = buildQuiz(mode, 'world', seed);
+      assert.equal(new Set(quiz.questions!.map((q) => q.code)).size, 10, `${mode} ${seed}`);
+      assert.equal(quiz.limitMs, 120_000);
+      assert.equal(scoreQuiz(quiz, quiz.questions!.map((q) => q.answer ?? q.code)), 10);
+      assert.ok(isAnswerList(quiz.questions!.map((q) => q.answer ?? q.code), quiz));
+    }
+    assert.deepEqual(buildQuiz(mode, 'world', 'a'), buildQuiz(mode, 'world', 'a'), 'same seed, same quiz');
+    assert.notDeepEqual(buildQuiz(mode, 'world', 'a'), buildQuiz(mode, 'world', 'b'));
+    assert.deepEqual(raceQuiz({ mode, region: 'world' }, 'a'), buildQuiz(mode, 'world', 'a'), 'a race is the same length');
+  }
+});
+
+test('Neighbours: exactly one choice touches the country', () => {
+  for (const q of questionsOf('border')) {
+    assert.equal(new Set([q.of, ...q.options!]).size, 5, JSON.stringify(q));
+    assert.deepEqual(q.options!.filter((code) => touches(q.of!, code)), [q.code], JSON.stringify(q));
+    assert.ok(!q.options!.some((code) => isUnclear(q.of!, code)), JSON.stringify(q));
+  }
+});
+
+test('Odd one out: the rule holds for three and not for the fourth', () => {
+  const regionOf = (code: string) => QUIZ_REGIONS.find((r) => r !== 'world' && regionCodes(r).includes(code))!;
+  const fits: Record<NonNullable<Question['rule']>, (code: string, of: string) => boolean> = {
+    landlocked: (code) => COUNTRY_FACTS[code].landlocked,
+    coast: (code) => !COUNTRY_FACTS[code].landlocked,
+    alone: (code) => COUNTRY_FACTS[code].neighbours.length === 0,
+    continent: (code, of) => regionOf(code) === of.toLowerCase().replace(' ', '-'),
+    touch: (code, of) => touches(of, code),
+  };
+  const unclear: Partial<Record<NonNullable<Question['rule']>, string>> = {
+    landlocked: 'AZ KZ TM', coast: 'AZ KZ TM', alone: 'CU CY', continent: 'RU TR EG KZ CY GE AM AZ ID TL',
+  };
+  const rules = new Map<string, number>();
+  for (const q of questionsOf('odd')) {
+    const rule = q.rule!;
+    rules.set(rule, (rules.get(rule) ?? 0) + 1);
+    assert.equal(new Set(q.options).size, 4);
+    assert.deepEqual(q.options!.filter((code) => !fits[rule](code, q.of ?? '')), [q.code], JSON.stringify(q));
+    assert.ok(!q.options!.some((code) => unclear[rule]?.split(' ').includes(code) || (rule === 'touch' && isUnclear(q.of!, code))), JSON.stringify(q));
+  }
+  assert.deepEqual(Object.fromEntries(rules), { landlocked: 600, coast: 300, alone: 600, continent: 900, touch: 600 });
+});
+
+test('Order it: the right gap keeps the list in order, and only that gap counts', () => {
+  for (const q of questionsOf('order')) {
+    const of = (code: string) => COUNTRY_FACTS[code][q.by!];
+    const at = q.answer === q.code ? q.placed!.length : q.placed!.indexOf(q.answer!);
+    const list = [...q.placed!.slice(0, at), q.code, ...q.placed!.slice(at)];
+    list.slice(1).forEach((code, i) => assert.ok(of(list[i]) >= of(code) * MIN_RATIO, `${q.by} ${list.join(' ')}`));
+    assert.equal([...q.placed!, q.code].filter((gap) => isRight(q, gap)).length, 1);
+  }
+  const { questions } = buildQuiz('order', 'world', 'a');
+  assert.deepEqual(questions!.map((q) => `${q.by} ${q.placed!.length}`), [1, 2, 3, 4, 5].flatMap((n) => `size ${n}`).concat([1, 2, 3, 4, 5].map((n) => `people ${n}`)));
+});
+
+test('quick games cover the world only', () => {
+  assert.ok(isQuizPick({ mode: 'border', region: 'world' }) && !isQuizPick({ mode: 'border', region: 'asia' }));
+  assert.ok(isOpenBoard('order_world') && !isOpenBoard('order_africa'));
+  assert.equal(quizForBoard('order_africa', 's'), null);
+  assert.equal(titleOf({ mode: 'order', region: 'world' }), 'Order it');
+  assert.equal(titleOf({ mode: 'find', region: 'africa' }), 'Find it · Africa');
+});
+
+test('quick games say what they ask, and why an answer is right', () => {
+  const said = (q: Omit<Question, 'kind'>, kind: QuickMode) => [promptOf({ kind, ...q }), reasonOf({ kind, ...q })];
+  assert.deepEqual(said({ code: 'NL', of: 'DE' }, 'border'), ['Which of these touches Germany?', 'Netherlands touches Germany.']);
+  assert.deepEqual(said({ code: 'KH', rule: 'landlocked' }, 'odd'), ['Three of these have no coast. Which one does?', 'Cambodia has a coast.']);
+  assert.deepEqual(said({ code: 'MD', rule: 'coast' }, 'odd'), ['Three of these have a coast. Which one does not?', 'Moldova has no coast.']);
+  assert.deepEqual(said({ code: 'TN', rule: 'alone' }, 'odd'), ['Three of these have no land border. Which one does?', 'Tunisia touches Algeria and Libya.']);
+  assert.equal(reasonOf({ kind: 'odd', code: 'PT', rule: 'alone' }), 'Portugal touches Spain.');
+  assert.equal(reasonOf({ kind: 'odd', code: 'RO', rule: 'alone' }), 'Romania touches Bulgaria, Hungary and 3 more.');
+  assert.deepEqual(said({ code: 'ES', rule: 'continent', of: 'Africa' }, 'odd'), ['Three of these are in Africa. Which one is not?', 'Spain is in Europe.']);
+  assert.deepEqual(said({ code: 'PA', rule: 'touch', of: 'BR' }, 'odd'), ['Three of these touch Brazil. Which one does not?', 'Panama does not touch Brazil.']);
+  assert.deepEqual(said({ code: 'KE', by: 'size', placed: ['ES'], answer: 'ES' }, 'order'), ['Where does Kenya go?', 'Kenya: 583,000 km².']);
+  assert.deepEqual(['CN', 'KE', 'VA', 'AD'].map((code) => figureOf(code, 'people')), ['1.41 billion people', '57.5 million people', '921 people', '82,900 people']);
+  assert.equal(figureOf('VA', 'size'), '0.44 km²');
 });

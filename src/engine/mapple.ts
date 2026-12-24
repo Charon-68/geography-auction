@@ -1,8 +1,12 @@
 import { COUNTRIES } from '../data/countries';
 import { createSeededRng, getUtcDayKey, isOpenDay, seededShuffle } from './daily';
+import { quickQuestions } from './quickGames';
 
 export const QUIZ_MODES = ['all', 'find', 'name', 'flag', 'pick'] as const;
-export type QuizMode = (typeof QUIZ_MODES)[number];
+/** Ten questions about the whole world, with a reason after every answer. Made in `quickGames.ts`. */
+export const QUICK_MODES = ['border', 'odd', 'order'] as const;
+export type QuickMode = (typeof QUICK_MODES)[number];
+export type QuizMode = (typeof QUIZ_MODES)[number] | QuickMode;
 /** What a single question can ask. `all` has no questions: any country counts at any time. */
 export type QuestionKind = Exclude<QuizMode, 'all'>;
 
@@ -15,6 +19,9 @@ export const MODE_LABELS: Record<QuizMode, string> = {
   name: 'Name it',
   flag: 'Name the flag',
   pick: 'Pick the flag',
+  border: 'Neighbours',
+  odd: 'Odd one out',
+  order: 'Order it',
 };
 export const REGION_LABELS: Record<QuizRegion, string> = {
   world: 'World',
@@ -35,8 +42,17 @@ export interface Question {
   kind: QuestionKind;
   /** ISO code of the answer. */
   code: string;
-  /** The four flags to choose from, for `pick`. */
+  /** The four to choose from, for `pick`, `border` and `odd`. */
   options?: string[];
+  /** What `border` and `odd` ask about: a country code, or the name of a continent. */
+  of?: string;
+  /** `odd`: what the other three have in common. */
+  rule?: 'landlocked' | 'coast' | 'alone' | 'continent' | 'touch';
+  by?: 'size' | 'people';
+  /** `order`: the countries already in place, biggest first. */
+  placed?: string[];
+  /** The right answer where it is not `code`. In `order`: the country just below the right gap, or `code` for the bottom one. */
+  answer?: string;
 }
 
 export interface Quiz {
@@ -72,6 +88,14 @@ const CODES_BY_REGION = Object.fromEntries(
   ])
 ) as Record<QuizRegion, string[]>;
 
+export function isQuick(mode: QuizMode): mode is QuickMode {
+  return QUICK_MODES.includes(mode as QuickMode);
+}
+
+export function titleOf({ mode, region }: QuizPick): string {
+  return isQuick(mode) ? MODE_LABELS[mode] : `${MODE_LABELS[mode]} · ${REGION_LABELS[region]}`;
+}
+
 export function regionCodes(region: QuizRegion): readonly string[] {
   return CODES_BY_REGION[region];
 }
@@ -104,6 +128,10 @@ export function buildQuiz(mode: QuizMode, region: QuizRegion, seed: string, maxQ
     return { region, codes, questions: null, limitMs: region === 'world' ? 15 * 60_000 : limitFor(codes.length) };
   }
   const rng = createSeededRng(`mapple:${mode}:${region}:${seed}`);
+  if (isQuick(mode)) {
+    const questions = quickQuestions(mode, rng);
+    return { region, codes, questions, limitMs: limitFor(questions.length) };
+  }
   const questions = seededShuffle([...codes], rng)
     .slice(0, maxQuestions)
     .map((code) => ({
@@ -139,7 +167,8 @@ function buildDailyQuiz(dayKey: string): Quiz {
 
 export function isQuizPick(raw: unknown): raw is QuizPick {
   const pick = raw as QuizPick | null | undefined;
-  return QUIZ_MODES.includes(pick?.mode as QuizMode) && QUIZ_REGIONS.includes(pick?.region as QuizRegion);
+  if (QUICK_MODES.includes(pick?.mode as QuickMode)) return pick?.region === 'world';
+  return (QUIZ_MODES as readonly unknown[]).includes(pick?.mode) && QUIZ_REGIONS.includes(pick?.region as QuizRegion);
 }
 
 /** Names the leaderboard a result belongs to, and with a seed the quiz itself. */
@@ -183,7 +212,7 @@ export function isAnswerList(raw: unknown, quiz: Quiz): raw is string[] {
 }
 
 export function isRight(question: Question, answer: string | undefined): boolean {
-  return answer === question.code || (question.kind === 'flag' && answer !== undefined && answer === TWIN_FLAGS[question.code]);
+  return answer === (question.answer ?? question.code) || (question.kind === 'flag' && answer !== undefined && answer === TWIN_FLAGS[question.code]);
 }
 
 /** Codes that were not answered correctly, the ones never reached included. */
