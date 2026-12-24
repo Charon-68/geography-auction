@@ -104,8 +104,12 @@ export function passTurn(state: AuctionGameState): AuctionGameState {
   return leader ? sellLot(state, leader, state.currentBid, bidHistory) : shelveLot(state, passedPlayerIds, bidHistory);
 }
 
-/** Moves on from a settled lot: the next one, free picks for whoever is left, or the reveal. */
-export function nextLot(state: AuctionGameState): AuctionGameState {
+/**
+ * Moves on from a settled lot: the next one, free picks for whoever is left, or the reveal.
+ * Nobody would ever bid again if all who still need places are away, so they fill up for free too, unless a lot was
+ * just sold: then one more is drawn, which is their time to come back.
+ */
+export function nextLot(state: AuctionGameState, awayIds: string[] = []): AuctionGameState {
   const wasUnsold = state.phase === 'UNSOLD_BANNER';
   const { players, citiesPerPlayer } = state;
   const eligible = getEligiblePlayers(players, citiesPerPlayer);
@@ -118,10 +122,10 @@ export function nextLot(state: AuctionGameState): AuctionGameState {
   };
   if (eligible.length === 0) return { ...state, ...reveal };
 
-  const isLastOne = eligible.length === 1;
-  if (isLastOne || eligible.every((p) => p.balance < MIN_BID)) {
+  const fillsUp = eligible.length === 1 || (state.phase !== 'SOLD_BANNER' && eligible.every((p) => awayIds.includes(p.id)));
+  if (fillsUp || eligible.every((p) => p.balance < MIN_BID)) {
     const taker = [...eligible].sort((a, b) => a.cities.length - b.cities.length)[0];
-    const count = isLastOne ? citiesPerPlayer - taker.cities.length : 1;
+    const count = fillsUp ? citiesPerPlayer - taker.cities.length : 1;
     const { awarded, deck, reserveDeck } = collectCitiesForAutoAward(count, null, state.deck, state.reserveDeck);
     return {
       ...state,
@@ -133,7 +137,7 @@ export function nextLot(state: AuctionGameState): AuctionGameState {
         playerId: taker.id,
         playerName: taker.name,
         cities: awarded,
-        reason: isLastOne ? 'last_eligible' : 'no_funds',
+        reason: fillsUp ? 'last_eligible' : 'no_funds',
       },
       bidHistory: [],
       passedPlayerIds: [],

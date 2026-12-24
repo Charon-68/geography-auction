@@ -875,6 +875,8 @@ function openEnvelopes(room: RoomRecord): void {
   );
 }
 
+const isAway = (room: RoomRecord, playerId: string): boolean => !room.members.find((m) => m.id === playerId)?.connected;
+
 function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_MS): void {
   clearRoomTimers(room);
   const gs = room.gameState;
@@ -882,14 +884,13 @@ function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_
     room.turnDeadlineAt = null;
     return;
   }
-  const isAway = (playerId: string) => !room.members.find((m) => m.id === playerId)?.connected;
   if (room.members.every((m) => !m.connected)) return; // an empty table waits; `presenceChanged` starts it again
   room.fullTurnEndsAt = deadline;
   if (gs.isSealedLot) {
     room.turnDeadlineAt = deadline;
     const msLeft = Math.max(0, deadline - Date.now());
     const waiting = getEligiblePlayers(gs.players, gs.citiesPerPlayer).some(
-      (p) => p.balance >= MIN_BID && !room.bidLimits.has(p.id) && !isAway(p.id)
+      (p) => p.balance >= MIN_BID && !room.bidLimits.has(p.id) && !isAway(room, p.id)
     );
     scheduleRoomTimer(room, waiting ? msLeft : Math.min(LIMIT_BID_DELAY_MS, msLeft), () => openEnvelopes(room));
     return;
@@ -897,7 +898,7 @@ function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_
   const activeIdAtStart = gs.activePlayerId;
   const lotAtStart = gs.lotNumber;
   const histLenAtStart = gs.bidHistory.length;
-  if (isAway(activeIdAtStart)) deadline = Math.min(deadline, Date.now() + ABSENT_TURN_MS);
+  if (isAway(room, activeIdAtStart)) deadline = Math.min(deadline, Date.now() + ABSENT_TURN_MS);
   room.turnDeadlineAt = deadline;
   const msLeft = Math.max(0, deadline - Date.now());
   const isStuck = gs.hotPotato && !gs.players.some((p) => p.id === activeIdAtStart && p.balance >= MIN_BID); // cannot open
@@ -947,7 +948,8 @@ function startRevealingPhaseTimer(room: RoomRecord): void {
 function advanceRoom(room: RoomRecord): void {
   if (!room.gameState) return;
   clearRoomTimers(room);
-  const next = nextLot(room.gameState);
+  const away = room.gameState.players.filter((p) => isAway(room, p.id)).map((p) => p.id);
+  const next = nextLot(room.gameState, away.length < room.members.length ? away : []); // an empty table waits
   room.gameState = next;
   room.autoAwardSync = null;
   if (next.phase === 'REVEALING') {

@@ -68,6 +68,23 @@ test('with nobody able to open, free picks go to the shortest portfolio one at a
   assert.deepEqual([free.phase, free.autoAwardQueue?.reason, free.autoAwardQueue?.cities.length], ['AUTO_AWARD', 'no_funds', 1]);
 });
 
+test('players who have gone get their places free once nobody else needs any', () => {
+  const full = table([100, 500, 500, 500]);
+  full.players[0].cities = full.deck.slice(0, 2).map((city, i) => ({ city, price: 10, lotNumber: i + 1, isFreeAutoAward: false, bidCount: 1 }));
+  const gone = ['player-2', 'player-3', 'player-4'];
+  assert.equal(nextLot({ ...full, phase: 'SOLD_BANNER' }, gone).phase, 'REVEALING', 'they have one more lot to come back');
+
+  const unsold: AuctionGameState = { ...full, phase: 'UNSOLD_BANNER' };
+  assert.equal(nextLot(unsold, ['player-2', 'player-3']).phase, 'REVEALING', 'player 4 can still bid');
+  let state = nextLot(unsold, gone);
+  for (const taker of gone) {
+    assert.deepEqual([state.phase, state.autoAwardQueue?.playerId, state.autoAwardQueue?.cities.length], ['AUTO_AWARD', taker, 2]);
+    state = nextLot(grantFreePicks(state), gone);
+  }
+  assert.equal(state.phase, 'REVEAL_CEREMONY');
+  assert.ok(state.players.every((p) => p.cities.length === 2));
+});
+
 test('undo takes back the last human move, along with what the computer did since', () => {
   const start = table([500, 500, 500], { bots: [false, true, true] });
   assert.equal(canUndo(start), false);

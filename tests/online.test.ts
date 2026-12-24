@@ -523,6 +523,41 @@ test('an empty table stops, and carries on when somebody returns', async () => {
   assert.deepEqual([gameState!.phase, gameState!.lotNumber, gameState!.bidHistory.length], ['BIDDING', 1, 0]);
 });
 
+test('a match ends when everyone who still needs places has gone', async () => {
+  const { data: host } = await call('/api/rooms/create', { playerName: 'Host', settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100 } });
+  const { roomCode } = host;
+  const guests: Seat[] = [];
+  for (const playerName of ['Ann', 'Ben']) guests.push((await call('/api/rooms/join', { roomCode, playerName })).data);
+  const send = async (seat: Seat, message: object): Promise<RoomSnapshot> =>
+    (await call('/api/rooms/action', { roomCode, playerId: seat.playerId, message }, bearer(seat.sessionToken))).data.snapshot;
+  const view = async (): Promise<RoomSnapshot> =>
+    (await call(`/api/rooms/${roomCode}/state`, undefined, { ...bearer(host.sessionToken), 'X-Player-Id': host.playerId })).data.snapshot;
+  await send(host, { type: 'room:start' });
+
+  const isFull = ({ gameState }: RoomSnapshot) => gameState!.players.find((p) => p.id === host.playerId)!.cities.length === 2;
+  let snap = await view();
+  for (let i = 0; i < 300 && !isFull(snap); i++) {
+    const { phase, activePlayerId } = snap.gameState!;
+    if (phase === 'REVEALING') await send(host, { type: 'auction:revealComplete' });
+    else if (phase !== 'BIDDING') await send(host, { type: 'auction:nextLot' });
+    else if (activePlayerId === host.playerId) await send(host, { type: 'auction:bid', amount: 10 });
+    else await send(guests.find((g) => g.playerId === activePlayerId)!, { type: 'auction:pass' });
+    await new Promise((r) => setTimeout(r, 50));
+    snap = await view();
+  }
+  assert.ok(isFull(snap));
+  for (const guest of guests) await send(guest, { type: 'room:leave' });
+
+  const { lotNumber } = snap.gameState!;
+  for (let i = 0; i < 200 && snap.gameState!.phase !== 'AUTO_AWARD' && snap.gameState!.lotNumber < lotNumber + 2; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    snap = await view();
+  }
+  const { phase, autoAwardQueue } = snap.gameState!;
+  assert.equal(phase, 'AUTO_AWARD');
+  assert.ok(guests.some((g) => g.playerId === autoAwardQueue!.playerId));
+});
+
 test('a match goes on after the server was restarted', async () => {
   const { roomCode, host, guest, send, view, until } = await startRoom();
   await until('BIDDING');
