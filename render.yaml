@@ -1,3 +1,4 @@
+# The settings of the Render service, for reference: no Blueprint reads this file since 2026-12-25, so change them on Render too.
 services:
   - type: web
     name: huhdle
