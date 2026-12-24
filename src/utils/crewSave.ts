@@ -8,7 +8,7 @@ interface Saved<T> {
   uid: string;
   value: T;
 }
-const BOARD_KEY = 'meridian_crew_v1';
+const BOARD_KEY = 'meridian_crew_v2'; // a new number whenever CrewView gains a required field
 const UNSENT_KEY = 'meridian_crew_unsent';
 
 function load<T>(key: string, uid: string): T | null {

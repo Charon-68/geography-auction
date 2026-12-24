@@ -27,6 +27,11 @@ const mapTap = (score: number) => `www.maptap.gg ${new Date().toLocaleDateString
 const pathOf = (page: Page) => new URL(page.url()).pathname + new URL(page.url()).search;
 const score = (page: Page, text: string) => page.locator('li').filter({ hasText: text });
 
+async function giveUp(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Give up' }).click();
+  await page.getByRole('button', { name: 'End now?' }).click();
+}
+
 async function paste(page: Page, text: string): Promise<void> {
   await page.bringToFront(); // only the page in front may read the clipboard
   await page.evaluate((t) => navigator.clipboard.writeText(t), text);
@@ -122,6 +127,29 @@ test('a crew from the first invitation to leaving it', async () => {
   await check(ben, 'wildcard');
   await ben.getByRole('button', { name: 'Choose Farflung' }).click();
   await ben.getByText('Farflung is the next wildcard.').waitFor();
+
+  // A game night: a room for the crew, a race that both give up at once, and back to the board.
+  await ada.getByRole('button', { name: 'Start one' }).click();
+  await check(ada, 'choose a night');
+  await ada.getByRole('button', { name: 'Open a room for Mapple race' }).click();
+  await ada.getByText('Game night of The Atlas Club', { exact: false }).waitFor();
+  await check(ada, 'night lobby');
+  await visitApp(ben, pathOf(ada));
+  await ben.getByRole('button', { name: /^Join/ }).last().click();
+  await ben.getByText('Game night of The Atlas Club', { exact: false }).waitFor();
+  await ada.getByRole('button', { name: 'Start Race' }).click();
+  for (const page of [ada, ben]) await giveUp(page);
+  for (const page of [ada, ben]) await page.getByText('Waiting for host…').or(page.getByRole('button', { name: 'Race again' })).waitFor();
+  for (const page of [ada, ben]) {
+    await page.goBack();
+    await page.getByRole('dialog').getByRole('button', { name: 'Leave Room' }).click();
+  }
+  await ada.getByRole('heading', { name: 'The Atlas Club' }).waitFor();
+  assert.equal(pathOf(ada), '/crew');
+  await ada.getByRole('tab', { name: 'Table' }).click();
+  await ada.getByText(/Mapple race: .+, and it counts double/).waitFor();
+  await check(ada, 'week with a night');
+  await visitApp(ben, '/crew');
 
   await ada.goBack();
   await ada.getByText('2 of 3 played today.').waitFor();

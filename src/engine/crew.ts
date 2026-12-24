@@ -89,7 +89,7 @@ export interface Crew {
   wild: Record<string, GameId>;
   startedWeek: string;
 }
-/** A match the crew played together, with everybody's score by uid. */
+/** A match the crew played together, with what each player is ranked by, by uid. */
 export interface Night {
   at: number;
   name: string;
@@ -280,6 +280,14 @@ export function withoutResult(week: CrewWeek, uid: string, game: GameId, dayKey:
   return { ...week, results: { ...week.results, [dayKey]: { ...day, [game]: others } } };
 }
 
+const MAX_NIGHTS = 20;
+
+/** The week with one more match in it, or null when fewer than two friends played it. */
+export function withNight(week: CrewWeek, night: Night): CrewWeek | null {
+  if (Object.keys(night.scores).length < 2 || week.nights.length >= MAX_NIGHTS) return null;
+  return { ...week, nights: [...week.nights, night] };
+}
+
 // ---- Points and tables ----
 
 /** One point for playing, one for each friend beaten, half for each tie. Friends who did not play are not beaten. */
@@ -310,6 +318,8 @@ export interface WeekRow extends Row {
   /** Points of the seven days, and which of them count. */
   days: number[];
   counts: boolean[];
+  /** Points of the week's first game night, which counts double. Always on top of the days. */
+  night: number;
 }
 export interface SeasonRow extends Row {
   weeks: number[];
@@ -326,12 +336,15 @@ export function weekTable(crew: Crew, week: string, data: CrewWeek | undefined, 
     const results = data?.results[day];
     return results && isDayDone(crew, day, results, now) ? games.map((g) => points(valuesOf(results[g]))) : [];
   });
+  const nightPoints = data?.nights[0] ? points(data.nights[0].scores) : {};
   const rows = crew.members
     .map(({ uid, name, joined, left }) => {
+      const night = 2 * (nightPoints[uid] ?? 0);
       const perDay = earned.map((all) => all.reduce((sum, one) => sum + (one[uid] ?? 0), 0));
       const best = perDay.map((p, i) => ({ p, i })).filter(({ p }) => p > 0).sort((a, b) => b.p - a.p).slice(0, COUNTED_DAYS);
       const counts = days.map((_, i) => best.some((b) => b.i === i));
-      return { uid, name, points: best.reduce((sum, { p }) => sum + p, 0), days: perDay, counts, isShown: (!left && joined <= days[6]) || best.length > 0 };
+      const total = best.reduce((sum, { p }) => sum + p, night);
+      return { uid, name, points: total, days: perDay, counts, night, isShown: (!left && joined <= days[6]) || total > 0 };
     })
     .filter((row) => row.isShown)
     .map(({ isShown: _, ...row }) => row);
@@ -367,6 +380,9 @@ export interface DayView {
   isClosed: boolean;
   games: GameView[];
 }
+export interface NightView extends Pick<Night, 'at' | 'name'> {
+  winners: string[];
+}
 export interface CrewView {
   id: string;
   code: string;
@@ -375,12 +391,18 @@ export interface CrewView {
   members: Pick<Member, 'uid' | 'name' | 'left'>[];
   /** The last two days, today, and tomorrow once it has started somewhere. All in UTC: the browser picks its own. */
   days: DayView[];
-  week: { monday: string; rows: WeekRow[] };
+  /** In the order they were played: only the first night counts. */
+  week: { monday: string; rows: WeekRow[]; nights: NightView[] };
   /** Left out in a crew's first week. */
   lastWeek?: { monday: string; rows: WeekRow[] };
   season: { number: number; weeks: string[]; rows: SeasonRow[] };
   /** The first week whose games can still be changed. */
   next: { week: string; games: GameId[]; pickerUid?: string };
+}
+
+function nightView({ at, name, scores }: Night): NightView {
+  const best = Math.max(...Object.values(scores));
+  return { at, name, winners: Object.keys(scores).filter((uid) => scores[uid] === best) };
 }
 
 function daysToShow(now: number): string[] {
@@ -426,7 +448,7 @@ export function crewView(crew: Crew, weeks: Record<string, CrewWeek>, viewer: st
     ownerUid: crew.ownerUid,
     members: crew.members.map(({ uid, name, left }) => ({ uid, name, ...(left && { left }) })),
     days: daysToShow(now).filter((day) => weekOf(day) >= crew.startedWeek).map(dayView),
-    week: { monday, rows: weekTable(crew, monday, weeks[monday], now) },
+    week: { monday, rows: weekTable(crew, monday, weeks[monday], now), nights: (weeks[monday]?.nights ?? []).map(nightView) },
     ...(before >= crew.startedWeek && { lastWeek: { monday: before, rows: weekTable(crew, before, weeks[before], now) } }),
     season: { ...season, rows: seasonTable(crew, season.weeks, weeks, now) },
     next: { week: next, games: gamesOf(crew, next), pickerUid: pickerOf(crew, next) },

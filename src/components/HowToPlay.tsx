@@ -64,6 +64,7 @@ const GUIDES = {
       { title: 'Paste your result', text: 'Tap the game\u2019s Share or Copy button, come back and press Paste. The board reads the game and the score. You can also type it.' },
       { title: 'Break the seals', text: 'You see your friends\u2019 scores for a game once you have posted yours, or when the day has closed.' },
       { title: 'Earn points', text: 'One for playing, one for every friend you beat, half for a tie. A failed puzzle still earns the point for playing.' },
+      { title: 'Meet for a game night', text: 'Open a room from the board and play an auction, Hot Potato or a Mapple race together. The first match of the week counts double.' },
     ],
     tip: 'Your best five days of the week count, so two days off cost nothing. Your first result stands, but you can undo a wrong paste for ten minutes.',
   },

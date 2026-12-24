@@ -171,6 +171,8 @@ export interface RoomSnapshot {
   hostId: string;
   members: RoomMember[];
   settings: RoomSettings;
+  /** The crew whose game night this is. */
+  crewName?: string;
   gameState: AuctionGameState | null;
   autoAwardSync: AutoAwardSyncState | null;
   revealSync: RevealSyncState | null;
@@ -187,6 +189,12 @@ export interface RoomSnapshot {
   /** The receiving player's own answers in the race, to continue after a reload. */
   myAnswers?: string[] | null;
   serverTime: number;
+}
+
+/** Marks a new room as a crew's game night. `today` is the date on the player's own calendar. */
+export interface NightRequest {
+  crewId: string;
+  today: string;
 }
 
 export interface StoredRoomSession {

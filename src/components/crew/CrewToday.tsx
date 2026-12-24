@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight, ChevronDown, ClipboardPaste, Pencil, Undo2 } from 'lucide-react';
-import { gameInfo, isOwnGame, type CrewView, type DayView, type GameId, type GameView, type Slot } from '../../engine/crew';
+import { gameInfo, isOwnGame, type CrewView, type DayView, type GameId, type GameView, type NightView, type Slot } from '../../engine/crew';
 import { getUtcDayKey } from '../../engine/daily';
 import { answerInstall, useInstallOffer } from '../../utils/install';
 import { shareText } from '../../utils/share';
@@ -134,7 +134,7 @@ function GameRow({ crew, day, view, me, now, number, isToday, isFirstSealed, isB
   const isOpen = isToday && !hasPlayed && !day.isClosed;
   const label = `Play ${name}`;
   return (
-    <article className="px-4 py-4 atlas-rule-b last:border-b-0 sm:px-6 sm:py-5">
+    <article className="px-4 py-4 atlas-rule-b last:border-b-0! sm:px-6 sm:py-5">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <h2 className={`${HEADING} text-xl leading-tight`}>{name}</h2>
@@ -171,6 +171,12 @@ function GameRow({ crew, day, view, me, now, number, isToday, isFirstSealed, isB
   );
 }
 
+/** "Tuesday, Auction: Ada won" */
+export function nightLine(crew: CrewView, { at, name, winners }: NightView, me: string): string {
+  const names = winners.map((uid) => nameOf(crew, uid, me));
+  return `${new Date(at).toLocaleDateString('en-GB', { weekday: 'long' })}, ${name}: ${names.length > 1 ? `${listOf(names)} tied` : `${names[0] ?? 'Someone'} won`}`;
+}
+
 interface CrewDayProps {
   crew: CrewView;
   day: DayView;
@@ -183,10 +189,11 @@ interface CrewDayProps {
   onType: () => void;
   onUndo: (game: GameId) => void;
   onChooseWildcard: () => void;
+  onStartNight: () => void;
 }
 
 /** One day's three games, the paste button, and who is still missing. */
-export function CrewDay({ crew, day, isToday, me, isBusy, note, onPlayOwn, onPaste, onType, onUndo, onChooseWildcard }: CrewDayProps) {
+export function CrewDay({ crew, day, isToday, me, isBusy, note, onPlayOwn, onPaste, onType, onUndo, onChooseWildcard, onStartNight }: CrewDayProps) {
   const [now, setNow] = useState(Date.now);
   const [isNudged, setIsNudged] = useState(false);
   useEffect(() => {
@@ -199,6 +206,7 @@ export function CrewDay({ crew, day, isToday, me, isBusy, note, onPlayOwn, onPas
   const firstSealed = day.games.findIndex((g) => !g.results && g.played.length > 0);
   const canInstall = useInstallOffer();
   const { week, games: nextGames, pickerUid } = crew.next;
+  const [night] = crew.week.nights;
   const nudge = async () => {
     const text = `${crew.name} is waiting on ${listOf(waiting.map((m) => m.name))}. ${isToday ? 'Today' : 'Still open'}: ${listOf(day.games.map((g) => gameInfo(g.game).name))}.\n${window.location.origin}/crew`;
     if ((await shareText(text)) === 'copied') {
@@ -275,6 +283,19 @@ export function CrewDay({ crew, day, isToday, me, isBusy, note, onPlayOwn, onPas
             </div>
           )}
         </div>
+        {isToday && (
+          <section className="flex items-center justify-between gap-4 pt-4 atlas-rule-t lg:mt-5">
+            <div>
+              <h2 className={`${HEADING} text-lg`}>Game night</h2>
+              <p className={`text-sm ${BODY}`}>
+                {night ? `${nightLine(crew, night, me)}. The next one is just for fun.` : 'Play a match together. The first one of the week counts double.'}
+              </p>
+            </div>
+            <AtlasButton variant="paper" onClick={onStartNight} className="shrink-0">
+              Start one
+            </AtlasButton>
+          </section>
+        )}
         {canInstall && (
           <section className="rounded-lg border-[1.5px] border-[#CBBBA0] p-4 lg:mt-5 dark:border-[#263240]">
             <h2 className={`${HEADING} text-lg`}>Share straight from a game</h2>

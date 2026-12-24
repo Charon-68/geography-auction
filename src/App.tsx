@@ -24,7 +24,7 @@ import { isTextField, openDialog, runShortcut } from './utils/shortcuts';
 import { audio, type SoundSettings } from './utils/sound';
 import { saveMatchRecord } from './utils/history';
 import { clearLocalMatch, isUnfinished, loadLocalMatch, storeLocalMatch } from './utils/localMatch';
-import { crewProgress } from './utils/crewSave';
+import { crewProgress, localDay } from './utils/crewSave';
 import { loadSettings, storeSettings } from './utils/settings';
 import { useMultiplayerRoom } from './hooks/useMultiplayerRoom';
 import { leaveSite, stayOnSite, usePages } from './hooks/usePages';
@@ -518,6 +518,11 @@ export default function App() {
     setMapple('home');
   };
 
+  const openCrew = () => {
+    mp.clearError();
+    setCrew(true);
+  };
+
   /** Our own dailies open here. The other games are links. */
   const playForCrew = (game: GameId) => {
     if (game === 'mapple') openMapple();
@@ -542,7 +547,7 @@ export default function App() {
     (path) => {
       if (path === LEARN_PAGE && (isStart || (showMapple && mapple === 'home'))) setMapple('learn');
       else if (!isStart && !showCrew) return false;
-      else if (path === CREW_PAGE && isStart) setCrew(true);
+      else if (path === CREW_PAGE && isStart) openCrew();
       else if (path === '/mapple') openMapple();
       else if (DAILY_PAGES[path]) handlePlayDaily(DAILY_PAGES[path]);
       else return false;
@@ -584,6 +589,8 @@ export default function App() {
     storeSettings({ onlineName: playerName });
     withIdToken((token) => mp.createRoom(playerName, settings, token));
   };
+  const startNight = (crewId: string, playerName: string, settings: Partial<RoomSettings>) =>
+    withIdToken((token) => mp.createRoom(playerName, settings, token, { crewId, today: localDay() }));
   const handleJoinRoom = (roomCode: string, playerName: string) => {
     storeSettings({ onlineName: playerName });
     withIdToken((token) => mp.joinRoom(roomCode, playerName, token));
@@ -633,7 +640,7 @@ export default function App() {
       : displayState.mode;
 
   const confirmText = inOnlineRoom
-    ? { title: 'Leave online room?', body: 'You will exit the room and return to the start screen.', stay: 'Stay', leave: 'Leave Room' }
+    ? { title: 'Leave online room?', body: `You will exit the room and return to ${crew ? 'your crew' : 'the start screen'}.`, stay: 'Stay', leave: 'Leave Room' }
     : showMapple
       ? {
           title: 'Leave this quiz?',
@@ -784,7 +791,15 @@ export default function App() {
             />
           ) : showCrew ? (
             <Suspense fallback={<LoadingNote>Opening your crew…</LoadingNote>}>
-              <CrewView joinCode={joinCode} onJoinDone={forgetJoinCode} sharedText={sharedText} onSharedDone={forgetSharedText} onPlayOwn={playForCrew} onOpenCloud={() => setCloudOpen(true)} />
+              <CrewView
+                joinCode={joinCode}
+                onJoinDone={forgetJoinCode}
+                sharedText={sharedText}
+                onSharedDone={forgetSharedText}
+                onPlayOwn={playForCrew}
+                night={{ isOpening: mp.busy, error: mp.error, onStart: startNight }}
+                onOpenCloud={() => setCloudOpen(true)}
+              />
             </Suspense>
           ) : (
             <>
@@ -818,7 +833,7 @@ export default function App() {
                   onStart={handleStartGame}
                   onPlayDaily={handlePlayDaily}
                   onOpenMapple={openMapple}
-                  onOpenCrew={() => setCrew(true)}
+                  onOpenCrew={openCrew}
                   crewNote={crewProgress(user?.uid) ?? 'Three daily games, one table with your friends.'}
                 />
               )}
