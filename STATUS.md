@@ -4,7 +4,7 @@ Updated 2026-12-25.
 
 ## Names and addresses
 - Since 2026-12-25 the site is **Huhdle** (https://huhdle.onrender.com), the auction game is **Auctionle** and its daily **Daily Auctionle**. All of it was called Meridian before. Stored things keep the old name on purpose: `meridian_*` keys in browsers, the game id `meridian` in crews, the seed of the Daily, the cache name in `src/sw.js` and the Firebase project.
-- Two Render services run this repository. `huhdle` is the site. `meridian-auction` only sends people there: it knows itself by the host name Render gives it (`server/address.ts`; `MOVED_TO` does the same for any other old address). Its pages bring along, once, what the browser had saved, and its `/api` hands every call to the new server, so rooms live in one place. Google accounts have to sign in again. Keep that service for as long as old links are around.
+- The first address, `meridian-auction.onrender.com`, was switched off on 2026-12-25 and is no longer an authorized domain in Firebase, because somebody else could take that name. The code that forwarded it is in the history (#35).
 - For search engines: `public/robots.txt`, `/sitemap.xml` and a canonical link on every page, from the one list of pages in `server/address.ts`. The Search Console tag in `index.html` has to stay.
 
 ## Working (covered by `npm test` or checked by hand)
@@ -39,12 +39,12 @@ Updated 2026-12-25.
 
 ## Before production is fully live
 - [x] `VITE_FIREBASE_*` variables are in the live build, but with quotes around them, which broke Google sign-in until `envValue` removed them (found 2026-12-23)
-- [x] Google provider enabled and `meridian-auction.onrender.com` authorized; `huhdle.onrender.com` added by the owner on 2026-12-24
+- [x] Google provider enabled and `huhdle.onrender.com` authorized (added by the owner on 2026-12-24)
 - [x] `firestore.rules` and `firestore.indexes.json` deployed to `meridian-production-12b4a` on 2026-12-22. Indexes are built; `/api/leaderboard` answers 200.
 - [x] Phase 3 `firestore.rules` and `firestore.indexes.json` deployed on 2026-12-22. The index is built; `/api/daily/leaderboard` answers 200.
 - [x] Email/Password provider enabled (2026-12-23, from `firebase.json` with `firebase deploy --only auth`; that command can only switch providers on)
-- [ ] Set Render → Settings → Auto-Deploy to "After CI Checks Pass", on both services (`render.yaml` only applies if the service is managed by a Blueprint)
-- [ ] Set `OWNER_UID` in Render (service `huhdle`) to open `/notes` (the page shows the value to whoever is signed in)
+- [ ] Set Render → Settings → Auto-Deploy to "After CI Checks Pass" (`render.yaml` only applies if the service is managed by a Blueprint)
+- [ ] Set `OWNER_UID` in Render to open `/notes` (the page shows the value to whoever is signed in)
 - [ ] Search Console: press Verify, submit `sitemap.xml`, ask for indexing of the main pages
 - [ ] On production: Google sign-in on the new address, a two-account match, leaderboard after a restart, match history
 

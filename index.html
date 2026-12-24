@@ -28,18 +28,6 @@
     <meta property="og:image:alt" content="An antique globe and brass compass beside the name Huhdle" />
     <meta name="twitter:card" content="summary_large_image" />
     <script>
-      // The old address sends along, once, what this browser saved there (server/address.ts).
-      try {
-        const [, sent] = /^#moved=(.+)/.exec(location.hash) || [];
-        if (sent) {
-          history.replaceState(null, '', location.pathname + location.search);
-          if (document.referrer === 'https://meridian-auction.onrender.com/' && !localStorage.getItem('meridian_moved')) {
-            localStorage.setItem('meridian_moved', 'yes');
-            for (const [key, value] of Object.entries(JSON.parse(decodeURIComponent(sent))))
-              if (key.startsWith('meridian_') && localStorage.getItem(key) === null) localStorage.setItem(key, value);
-          }
-        }
-      } catch (e) {}
       try {
         if (localStorage.getItem('meridian_theme') === 'dark') {
           document.documentElement.classList.add('dark');

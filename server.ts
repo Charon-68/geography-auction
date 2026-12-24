@@ -54,7 +54,7 @@ import { crewNight, mountCrew, Refusal, type CrewNight } from './server/crew';
 import { mountMapple } from './server/mapple';
 import { mountNotes } from './server/notes';
 import { withPreview } from './server/preview';
-import { MOVED_TO, passOn, SITE, SITEMAP, withAddress, withForwarding } from './server/address';
+import { SITE, SITEMAP, withAddress } from './server/address';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1996,8 +1996,6 @@ async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  // The host's own check asks this server; everything else is for the one in charge.
-  if (MOVED_TO) app.use('/api', (req, res, next) => (req.path === '/health' ? next() : passOn(req, res, next)));
   app.use(express.json({ limit: '32kb' }));
 
   app.use((_req, res, next) => {
@@ -2591,8 +2589,7 @@ async function startServer(): Promise<void> {
     app.use('/api', (_req, res) => {
       res.status(404).json({ ok: false, code: 'NOT_FOUND', message: 'API route not found.' });
     });
-    const html = fs.readFileSync(path.join(staticRoot, 'index.html'), 'utf8');
-    const index = MOVED_TO ? withForwarding(html) : html;
+    const index = fs.readFileSync(path.join(staticRoot, 'index.html'), 'utf8');
     app.use(
       express.static(staticRoot, {
         index: false, // pages are sent below
@@ -2725,8 +2722,6 @@ async function startServer(): Promise<void> {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Huhdle server running on http://0.0.0.0:${PORT}`);
     void firebaseRuntime.rooms.sweep().catch(() => {}); // next time, then
-    // Both servers sleep when nobody plays: whoever wakes this one is about to need the other.
-    if (MOVED_TO && process.env.RENDER) void fetch(`${MOVED_TO}/api/health`).catch(() => {});
   });
 }
 
