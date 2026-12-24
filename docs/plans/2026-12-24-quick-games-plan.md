@@ -4,7 +4,7 @@
 
 **Goal:** three two-minute country games inside Mapple, each with one thing to touch and a one-line reason after every answer.
 
-**Status:** plan only. No game code is written yet.
+**Status:** built on 2026-12-24. Two things differ from the text below: only the first question of a round writes "Put it here" in the gaps, and after an answer the reason takes the place of the rule line in Order it.
 
 **Approach:** they are three new Mapple modes. A question's answer is still one country code and a quiz is still rebuilt from its board name and seed, so scoring on the server, leaderboards, best scores, races, sharing, practice and Crew game nights work without a new route, Firestore rule or index.
 
@@ -176,11 +176,11 @@ export const COUNTRY_FACTS: Readonly<Record<string, CountryFacts>>;
 ```
 Kept in the file as one line per country (`AF|647500|…|1|PK IR …`) and split when loaded: 5.8 kB, 3.1 kB zipped. The header names GeoNames, its licence, the date, and which columns come from where. Serbia is the one figure changed by hand: 77,474 km², because GeoNames counts Kosovo in it and we list Kosovo separately.
 
-- [ ] Write the test `the facts table agrees with the map`: 197 entries; every `size` and `people` above 0; `neighbours` equal to what `topojson-client`'s `neighbors` finds in `world-atlas/countries-50m.json`, both ways; 45 landlocked, with `AZ`, `KZ` and `TM` among them.
-- [ ] Run `node --import tsx --test tests/mapple.test.ts`. Expected: fails, module not found.
-- [ ] Add the table. Learn's "Next to" reads `COUNTRY_FACTS[code].neighbours`, and its filter to the 197 goes.
-- [ ] Run the test and `npm run lint`. Expected: both pass. Open Learn, pick Germany: the same nine neighbours as before.
-- [ ] Commit.
+- [x] Write the test `the facts table agrees with the map`: 197 entries; every `size` and `people` above 0; `neighbours` equal to what `topojson-client`'s `neighbors` finds in `world-atlas/countries-50m.json`, both ways; 45 landlocked, with `AZ`, `KZ` and `TM` among them.
+- [x] Run `node --import tsx --test tests/mapple.test.ts`. Expected: fails, module not found.
+- [x] Add the table. Learn's "Next to" reads `COUNTRY_FACTS[code].neighbours`, and its filter to the 197 goes.
+- [x] Run the test and `npm run lint`. Expected: both pass. Open Learn, pick Germany: the same nine neighbours as before.
+- [x] Commit.
 
 ### Task 2: the questions
 
@@ -219,15 +219,15 @@ export function figureOf(code: string, by: 'size' | 'people'): string; // "1,960
 - `isRight` compares with `question.answer ?? question.code`. For the bottom gap of Order it the answer is the country's own code.
 - The words in `promptOf` and `reasonOf` are those in section 2. Order it: `Where does Kenya go?` and `Kenya: 583,000 km².` Figures have three significant digits. An `alone` reason names at most two neighbours, then "and 3 more".
 
-- [ ] Write the tests, over 300 seeds:
+- [x] Write the tests, over 300 seeds:
   - `quick games ask ten questions, never two with the same answer`: also same seed, same quiz; another seed, another quiz.
   - `Neighbours: exactly one choice touches the country`: four different choices, none is the country itself, none is on the pair list.
   - `Odd one out: the rule holds for three and not for the fourth`: checked against `COUNTRY_FACTS` and `COUNTRIES[].region`, with the left-out countries absent.
   - `Order it: the right gap keeps the list in order`: put `code` above `answer` and the list still falls; every pair differs by 1.4 or more; exactly one possible gap passes `isRight`; `placed` is complete in each question.
   - `quick games cover the world only`: `isQuizPick({ mode: 'border', region: 'asia' })` is false; `quizForBoard('order_africa', 's')` is null; `isOpenBoard('order_world')` is true.
-- [ ] Run them. Expected: fail.
-- [ ] Build it. Run `tests/mapple.test.ts`. Expected: all pass, and the old tests are untouched.
-- [ ] Commit.
+- [x] Run them. Expected: fail.
+- [x] Build it. Run `tests/mapple.test.ts`. Expected: all pass, and the old tests are untouched.
+- [x] Commit.
 
 ### Task 3: choosing a quick game, Neighbours and Odd one out
 
@@ -252,10 +252,10 @@ export function Options(props: OptionsProps): JSX.Element;
 - `StartPanel` says "10 questions." where it now says "N countries.", and titles come from `titleOf`, here and in `RaceView`.
 - `QuizResult`: under a missed country, `reasonOf(question)` in place of "You picked …" for quick games.
 
-- [ ] Write the browser test `quick games: play Neighbours and Odd one out with keys and touch` at 390×740 (`open()` gains a `height`, 844 as now if left out): start each game; the four choices are inside the window without scrolling; press `1`; the reason appears; Enter moves on; play to the end; the result says "of 10"; run `check()` (accessibility, no sideways scroll) in the picker, in play, on a reason and on the result.
-- [ ] In the same test, with the page's clock moved forward while a reason shows: one result, and the answer counted.
-- [ ] Run `npm run build` and this test file. Expected: fails, then passes once built.
-- [ ] Play both by hand at phone and desktop size, light and dark. Commit.
+- [x] Write the browser test `quick games: play Neighbours and Odd one out with keys and touch` at 390×740 (`open()` gains a `height`, 844 as now if left out): start each game; the four choices are inside the window without scrolling; press `1`; the reason appears; Enter moves on; play to the end; the result says "of 10"; run `check()` (accessibility, no sideways scroll) in the picker, in play, on a reason and on the result.
+- [x] In the same test, with the page's clock moved forward while a reason shows: one result, and the answer counted.
+- [x] Run `npm run build` and this test file. Expected: fails, then passes once built.
+- [x] Play both by hand at phone and desktop size, light and dark. Commit.
 
 ### Task 4: Order it
 
@@ -277,19 +277,19 @@ export function OrderBoard(props: OrderBoardProps): JSX.Element;
 - Rows use `layout`, so they make room and a wrong card slides to its place. With reduced motion they jump.
 - Under the list, small: "Figures: GeoNames, CC BY 4.0", linked to the licence in a new tab. The licence asks for this credit.
 
-- [ ] Write the browser test `Order it: drag, tap and keys all place a card`: drag the card a little and let go, and it is still question 1; drag it onto a gap, and it is question 2; tap a gap; press `1`; every gap is inside the window at 390×740 with five countries placed; `check()` passes in play and on a reason.
-- [ ] Run it. Expected: fails, then passes once built.
-- [ ] Try the drag by hand in the browser with touch turned on. Commit.
+- [x] Write the browser test `Order it: drag, tap and keys all place a card`: drag the card a little and let go, and it is still question 1; drag it onto a gap, and it is question 2; tap a gap; press `1`; every gap is inside the window at 390×740 with five countries placed; `check()` passes in play and on a reason.
+- [x] Run it. Expected: fails, then passes once built.
+- [x] Try the drag by hand in the browser with touch turned on. Commit.
 
 ### Task 5: races, help and release
 
 **Files:** change `src/components/HowToPlay.tsx`, `src/components/ShortcutsModal.tsx:53`, `STATUS.md:15`, `README.md:79`, `CLAUDE.md`; test `tests/online.test.ts`. `server.ts` and `server/mapple.ts` need no change.
 
-- [ ] Add to `tests/online.test.ts`: a ranked `order_world` run with all right answers stores 10 of 10 and shows on its board; `/api/mapple/start` refuses `order_africa`; a room accepts `{ mode: 'border', region: 'world' }`, keeps its old quiz when sent `{ mode: 'border', region: 'asia' }`, and its race has ten questions.
-- [ ] Help: a step "Quick games" ("Ten questions in two minutes. Every answer tells you why."). Shortcuts: `1 – 4` "Pick an answer", `1 – 6` "Order it: choose a gap".
-- [ ] `STATUS.md:15` and `README.md:79`: eight games, not five. `CLAUDE.md`: where the questions are made, that the pair list and the 1.4 rule exist for fairness, and that an answer in Order it is a gap.
-- [ ] Run `npm run lint` and `npm test`. Expected: all pass. Compare the first download with the 270 kB noted in `STATUS.md` and write down the new number.
-- [ ] Pull request, wait for CI, merge, then play one of each on the live site.
+- [x] Add to `tests/online.test.ts`: a ranked `order_world` run with all right answers stores 10 of 10 and shows on its board; `/api/mapple/start` refuses `order_africa`; a room accepts `{ mode: 'border', region: 'world' }`, keeps its old quiz when sent `{ mode: 'border', region: 'asia' }`, and its race has ten questions.
+- [x] Help: a step "Quick games" ("Ten questions in two minutes. Every answer tells you why."). Shortcuts: `1 – 4` "Pick an answer", `1 – 6` "Order it: choose a gap".
+- [x] `STATUS.md:15` and `README.md:79`: eight games, not five. `CLAUDE.md`: where the questions are made, that the pair list and the 1.4 rule exist for fairness, and that an answer in Order it is a gap.
+- [x] Run `npm run lint` and `npm test`. Expected: all pass. Compare the first download with the 270 kB noted in `STATUS.md` and write down the new number.
+- [x] Pull request, wait for CI, merge, then play one of each on the live site.
 
 ## 8. Costs, risks and what is left out
 

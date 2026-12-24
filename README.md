@@ -76,7 +76,7 @@ Set your secret maximum, beat the rivals, share your squares.
 <img src="docs/readme/mapple.webp" alt="Mapple: a world map filling in as countries are named" />
 <h3>🗺️ Mapple</h3>
 <b>Name all 197 countries. Go.</b><br />
-Five map and flag quizzes. Play alone or race your friends.<br />
+Five map and flag quizzes and three quick games. Play alone or race your friends.<br />
 New to the map? <b>Learn</b> lets you wander it first.
 </td>
 </tr>

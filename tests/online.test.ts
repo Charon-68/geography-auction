@@ -577,13 +577,13 @@ test('Mapple scores a run itself and ranks only the best one per player', async 
   /** Plays with the first `right` answers correct, after waiting `waitMs`. */
   const run = async (right: number, waitMs: number, on = board) => {
     const { ticket, seed } = (await call('/api/mapple/start', { board: on })).data;
-    const answers = quizForBoard(on, seed)!.questions!.map((q, i) => (i < right ? q.code : ''));
+    const answers = quizForBoard(on, seed)!.questions!.map((q, i) => (i < right ? (q.answer ?? q.code) : ''));
     await new Promise((r) => setTimeout(r, waitMs));
     return { ticket, answers, timeMs: waitMs };
   };
   const finish = (body: object, idToken?: string) => call('/api/mapple/finish', body, idToken ? bearer(idToken) : {});
 
-  for (const bad of [undefined, 'pick_mars', 'daily_2020-01-01', '../x', ['pick_world']]) {
+  for (const bad of [undefined, 'pick_mars', 'order_africa', 'daily_2020-01-01', '../x', ['pick_world']]) {
     assert.equal((await call('/api/mapple/start', { board: bad })).data.code, 'BOARD_CLOSED', String(bad));
   }
   assert.equal((await call('/api/mapple/leaderboard?board=pick_mars')).status, 400);
@@ -620,6 +620,10 @@ test('Mapple scores a run itself and ranks only the best one per player', async 
   const items = (await call(`/api/mapple/leaderboard?board=${board}`)).data.items;
   assert.deepEqual(items.map((i: { displayName: string; score: number }) => [i.displayName, i.score]), [['Ivan', 3], ['Hana', 2]]);
   assert.deepEqual(Object.keys(items[0]).sort(), ['displayName', 'score', 'timeMs', 'total']);
+
+  // In Order it an answer is a gap, not the country asked about.
+  const ordered = await finish({ ...(await run(10, 4200, 'order_world')), displayName: 'Hana' }, hana.idToken);
+  assert.deepEqual([ordered.data.entry.score, ordered.data.entry.total], [10, 10]);
 
   const today = dailyBoard();
   assert.equal((await finish(await run(1, 500, today), hana.idToken)).data.entry.score, 1);
@@ -836,6 +840,21 @@ test('a game night is recorded by the server, once, for the crew it was opened f
   // A room opened the usual way leaves no trace in the crew.
   await playSignedMatch(['nina', 'omar'], 'classic');
   assert.equal((await two.week()).nights.length, 1);
+});
+
+test('a quick game can be raced: ten questions, the whole world only', async () => {
+  const { host, send, view } = await startRoom({ quiz: { mode: 'order', region: 'world' } });
+  const { race, settings, serverTime } = await view(host);
+  assert.deepEqual(settings.quiz, { mode: 'order', region: 'world' });
+  const answers = raceQuiz(settings.quiz!, race!.seed).questions!.map((q) => q.answer ?? q.code);
+  assert.equal(answers.length, 10);
+  await new Promise((r) => setTimeout(r, race!.startsAt - serverTime + 50));
+  await send(host, { type: 'race:answer', answers, done: true });
+  const after = await view(host);
+  assert.equal(after.race!.racers.find((r) => r.id === host.playerId)!.score, 10);
+
+  const made = (await call('/api/rooms/create', { playerName: 'Host', settings: { quiz: { mode: 'border', region: 'asia' } } })).data;
+  assert.equal(made.snapshot?.settings.quiz ?? null, null, 'refused, so the room is an ordinary one');
 });
 
 test('a race counts for a crew: only its members score, and strangers cannot open one', async () => {

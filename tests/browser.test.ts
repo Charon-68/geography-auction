@@ -33,11 +33,12 @@ after(async () => {
 interface Options {
   theme?: 'light' | 'dark';
   width?: number;
+  height?: number;
   serviceWorkers?: 'allow' | 'block';
 }
 
-async function open({ theme = 'light', width = 1280, serviceWorkers = 'block' }: Options = {}): Promise<{ page: Page; context: BrowserContext; errors: string[] }> {
-  const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers });
+async function open({ theme = 'light', width = 1280, height = 844, serviceWorkers = 'block' }: Options = {}): Promise<{ page: Page; context: BrowserContext; errors: string[] }> {
+  const context = await browser.newContext({ viewport: { width, height }, serviceWorkers });
   await context.route(/^https:/, (route) => route.abort()); // photos come from Wikipedia; tests stay on this machine
   await context.addInitScript((t) => localStorage.setItem('meridian_theme', t), theme);
   const page = await context.newPage();
@@ -193,6 +194,92 @@ test('every daily game opens from the start screen in one tap', async () => {
   await visit(page, '/?room=ABCD');
   const [form, games] = await Promise.all([page.getByLabel('Room code').boundingBox(), list.boundingBox()]);
   assert.ok(form!.y < games!.y, 'the join form comes first');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+/** Opens Mapple at the size of an Android phone with its address bar showing, and starts a quick game. */
+async function openQuickGame(game: string, theme: Options['theme'] = 'light') {
+  const opened = await open({ width: 390, height: 740, theme });
+  const { page } = opened;
+  await visit(page, '/mapple');
+  await page.getByRole('radio', { name: game }).click();
+  const check = async (screen: string) => assert.deepEqual(await problems(page, `${game}: ${screen}`), []);
+  await check('picker');
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.getByText('1 of 10').waitFor();
+  /** Nothing to answer with may lie below the edge of the screen. */
+  const fits = (names: RegExp) =>
+    page.getByRole('button', { name: names }).evaluateAll((all) => all.length > 0 && all.every((el) => el.getBoundingClientRect().bottom <= innerHeight));
+  return { ...opened, check, fits };
+}
+
+for (const [game, reason] of [['Neighbours', / touches .+\./], ['Odd one out', / (touch|touches|coast|is in) ?.*\./]] as const) {
+  test(`${game}: ten questions by key, each with its reason, on one phone screen`, async () => {
+    const { page, context, errors, check } = await openQuickGame(game, game === 'Odd one out' ? 'dark' : 'light');
+    const choices = page.locator('main button[aria-keyshortcuts="1"], main button[aria-keyshortcuts="2"], main button[aria-keyshortcuts="3"], main button[aria-keyshortcuts="4"]');
+    assert.equal(await choices.count(), 4);
+    assert.ok(await choices.evaluateAll((all) => all.every((el) => el.getBoundingClientRect().bottom <= innerHeight)), 'every choice is on the screen');
+    await check('question');
+    await page.keyboard.press('1');
+    await page.getByRole('status').filter({ hasText: reason }).waitFor();
+    await check('reason');
+    for (let i = 2; i <= 10; i++) {
+      await page.keyboard.press('Enter');
+      await page.getByText(`${i} of 10`).waitFor();
+      await page.keyboard.press(i % 2 ? '1' : '3');
+      await page.getByRole('button', { name: 'Next' }).waitFor();
+    }
+    // The last reason closes by itself.
+    await page.getByRole('heading', { name: /^\d+ of 10\.$/ }).waitFor();
+    await check('result');
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+}
+
+test('Order it: drag, tap and keys place a card, and a card let go outside the list costs nothing', async () => {
+  const { page, context, errors, check, fits } = await openQuickGame('Order it');
+  const grip = page.locator('main .cursor-grab');
+  const drag = async (to: { x: number; y: number }) => {
+    const box = (await grip.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x, (box.y + to.y) / 2, { steps: 4 });
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await page.mouse.up();
+  };
+  const next = page.getByRole('button', { name: 'Next' });
+  const box = (await grip.boundingBox())!;
+  await drag({ x: box.x + box.width / 2 + 5, y: box.y + box.height / 2 + 9 });
+  await page.waitForTimeout(500);
+  assert.equal(await next.count(), 0, 'a nudge is not an answer');
+  await check('question');
+
+  const bottom = (await page.getByRole('button', { name: 'Put it here, at the bottom' }).boundingBox())!;
+  await drag({ x: bottom.x + bottom.width / 2, y: bottom.y + bottom.height / 2 });
+  await next.waitFor();
+  await page.getByRole('status').filter({ hasText: /: [\d,.]+ km²\.$/ }).waitFor();
+  await check('reason');
+  await page.keyboard.press('Enter');
+  await page.getByText('2 of 10').waitFor();
+  await page.getByRole('button', { name: 'Put it here, at the bottom' }).click();
+  for (let i = 3; i <= 5; i++) {
+    await next.click();
+    await page.getByText(`${i} of 10`).waitFor();
+    if (i < 5) await page.keyboard.press('1');
+  }
+  await page.waitForTimeout(600);
+  assert.equal(await page.getByRole('button', { name: /^Put it here, / }).count(), 6);
+  assert.ok(await fits(/^Put it here, /), 'the longest list fits the screen');
+  await check('longest list');
+
+  // The clock runs out while a reason is on show: the game ends once, with that answer in it.
+  await page.clock.install();
+  await page.keyboard.press('6');
+  await next.waitFor();
+  await page.clock.runFor(130_000);
+  await page.getByRole('heading', { name: /^\d+ of 10\.$/ }).waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 });

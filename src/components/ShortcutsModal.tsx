@@ -50,7 +50,8 @@ const GROUPS: { title: string; keys: [keys: string, action: string][] }[] = [
     title: 'Mapple',
     keys: [
       ['A – Z', 'Just type the country'],
-      ['1 – 4', 'Pick a flag'],
+      ['1 – 4', 'Pick an answer'],
+      ['1 – 6', 'Order it: choose a gap'],
       ['← ↑ ↓ →', 'Move the pointer on the map'],
       ['Enter', 'Choose, or next question'],
       ['S', 'Skip (Tab, then Enter, while typing)'],

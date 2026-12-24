@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { ArrowRight, Compass } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import {
-  boardOf, buildQuiz, dailyBoard, DAILY_QUESTIONS, formatClock, missedCodes, MODE_LABELS, practiceQuiz, quizForBoard, quizTotal, REGION_LABELS, scoreQuiz,
+  boardOf, buildQuiz, dailyBoard, DAILY_QUESTIONS, formatClock, isQuick, missedCodes, practiceQuiz, quizForBoard, quizTotal, REGION_LABELS, scoreQuiz, titleOf,
   type Quiz, type QuizMode, type QuizPick, type QuizRegion,
 } from '../../engine/mapple';
 import { finishRankedQuiz, startRankedQuiz } from '../../services/mapple';
@@ -31,10 +31,6 @@ type Screen =
   | { kind: 'practice'; round: number; quiz: Quiz; title: string; startedAt: number; end?: { answers: string[]; timeMs: number } };
 
 const dayOf = (board: string) => board.slice('daily_'.length);
-
-function titleOf({ mode, region }: QuizPick): string {
-  return `${MODE_LABELS[mode]} · ${REGION_LABELS[region]}`;
-}
 
 interface MappleViewProps {
   onPhase: (phase: MapplePhase) => void;
@@ -291,7 +287,7 @@ function StartPanel({ board, title, dailyRun, isStarting, onStart }: StartPanelP
       <p className={`mt-4 text-base leading-relaxed ${BODY}`}>
         {isDaily
           ? `${DAILY_QUESTIONS} questions about maps and flags, the same for everyone today. You get one try, and leaving does not stop the clock.`
-          : `${quizTotal(quiz)} countries. ${best ? `Your best: ${best.score} in ${formatClock(best.timeMs)}.` : 'You have not played this one yet.'}`}
+          : `${quizTotal(quiz)} ${quiz.questions && isQuick(quiz.questions[0].kind) ? 'questions' : 'countries'}. ${best ? `Your best: ${best.score} in ${formatClock(best.timeMs)}.` : 'You have not played this one yet.'}`}
       </p>
       {dailyRun?.timeMs != null && (
         <p className={`mt-2 text-sm font-semibold ${BODY}`}>

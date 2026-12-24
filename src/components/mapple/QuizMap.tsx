@@ -17,12 +17,14 @@ interface QuizMapProps {
   callouts?: { code: string; mark: Mark }[];
   /** Zooms to this country whenever it changes. */
   focus?: string;
+  /** Goes near enough to tell the countries around it apart. */
+  isClose?: boolean;
   /** Called when a country is tapped. Without it, tapping shows the name of a marked country. */
   onPick?: (code: string) => void;
   className?: string;
 }
 
-export function QuizMap({ region, marks, callouts = [], focus, onPick, className = '' }: QuizMapProps) {
+export function QuizMap({ region, marks, callouts = [], focus, isClose = false, onPick, className = '' }: QuizMapProps) {
   const map = useWorldMap(region);
   const { size, drawn, view, viewRef, moveTo } = map;
   const [named, setNamed] = useState<string | null>(null);
@@ -42,9 +44,9 @@ export function QuizMap({ region, marks, callouts = [], focus, onPick, className
     if (!focus || !drawn || !size) return;
     const spot = drawn.spots.get(focus)!;
     beforeFocus.current ??= viewRef.current;
-    const k = zoomFor(focus, drawn, inPlay, Math.min(size.w, size.h));
+    const k = zoomFor(focus, drawn, inPlay, Math.min(size.w, size.h), isClose ? { max: 14, shapePx: 120 } : undefined);
     moveTo({ k, x: size.w / 2 - spot.x * k, y: size.h / 2 - spot.y * k }, 'fly');
-  }, [focus, drawn, size, inPlay, viewRef, moveTo]);
+  }, [focus, isClose, drawn, size, inPlay, viewRef, moveTo]);
 
   /** Only what is already answered may show its name. */
   const showName = (code: string | null) => setNamed(code && (marks[code] === 'right' || marks[code] === 'missed') ? code : null);
