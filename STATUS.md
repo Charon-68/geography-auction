@@ -40,6 +40,8 @@ Updated 2026-12-25.
 ## Bug hunt of 2026-12-25
 Ten fixes, each with a test that failed before: the results page fits a phone; an auction ends when everybody who still needs places has gone; Pass & Play saves an account's own score; the map's zoom buttons cover no country; Botswana and Zambia are not asked as neighbours; every visitor has limits of their own; one visitor cannot use up the free database or all rooms (`/ws` is gone); one Daily per account on a shared browser; 20 places got the right photo (Saly has none on Wikipedia and shows Senegal).
 
+Nine more: a room starts only with two players who are really there; whoever left a crew or was removed can still erase their results (`/api/crew/leave` with `eraseMine`; the page offers it only while leaving); our own dailies cannot be typed into a crew; guessing Crew codes is limited; names must be readable; after ten lots in a row that nobody wanted, everybody's missing places are free (a new rule); the bids of a sold lot scroll with the keyboard; a whole crew can post in the same second; the Mapple daily and Learn are kept per account on a shared browser.
+
 ## Before production is fully live
 - [x] `VITE_FIREBASE_*` variables are in the live build, but with quotes around them, which broke Google sign-in until `envValue` removed them (found 2026-12-23)
 - [x] Google provider enabled and `huhdle.onrender.com` authorized (added by the owner on 2026-12-24)
