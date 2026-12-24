@@ -2,7 +2,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import { neighbors } from 'topojson-client';
+import world from 'world-atlas/countries-50m.json';
 import { CITIES } from '../src/data/cities';
+import { COUNTRY_FACTS } from '../src/data/countryFacts';
+import { resolveFeatureIso2 } from '../src/data/isoNumeric';
 import {
   boardOf, buildQuiz, countryName, dailyBoard, DAILY_QUESTIONS, isAnswerList, isComplete, isOpenBoard, isQuizPick, missedCodes, practiceQuiz,
   QUIZ_MODES, QUIZ_REGIONS, quizForBoard, quizTotal, RACE_QUESTIONS, raceQuiz, regionCodes, scoreQuiz, TWIN_FLAGS,
@@ -14,6 +18,25 @@ test('the regions add up to the 197 countries of the world', () => {
   const sizes = Object.fromEntries(QUIZ_REGIONS.map((r) => [r, regionCodes(r).length]));
   assert.deepEqual(sizes, { world: 197, africa: 54, asia: 48, europe: 46, 'north-america': 23, 'south-america': 12, oceania: 14 });
   assert.equal(new Set(regionCodes('world')).size, 197);
+});
+
+test('the facts table agrees with the map', () => {
+  const codes = regionCodes('world');
+  assert.deepEqual(Object.keys(COUNTRY_FACTS).sort(), [...codes].sort());
+  const lands = world.objects.countries.geometries as (Parameters<typeof resolveFeatureIso2>[0] & { id?: string })[];
+  const codeAt = lands.map((land) => (land.id === '732' ? '' : resolveFeatureIso2(land))); // Western Sahara is nobody's
+  const onMap = new Map(codes.map((code) => [code, new Set<string>()]));
+  neighbors(world.objects.countries.geometries as never).forEach((others, i) => {
+    for (const j of others) if (codeAt[j] !== codeAt[i] && codes.includes(codeAt[j])) onMap.get(codeAt[i])?.add(codeAt[j]);
+  });
+  for (const code of codes) {
+    const { size, people, neighbours } = COUNTRY_FACTS[code];
+    assert.ok(size > 0 && people > 0, code);
+    assert.deepEqual([...neighbours].sort(), [...onMap.get(code)!].sort(), code);
+  }
+  const landlocked = codes.filter((code) => COUNTRY_FACTS[code].landlocked);
+  assert.equal(landlocked.length, 45);
+  for (const code of ['AZ', 'KZ', 'TM', 'LI', 'LA', 'BO']) assert.ok(landlocked.includes(code), code);
 });
 
 test('every country is accepted under the name the game shows', () => {

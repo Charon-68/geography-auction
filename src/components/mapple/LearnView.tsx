@@ -6,6 +6,7 @@ import {
 } from '../../engine/learn';
 import { shuffle } from '../../engine/auction';
 import { continentOf, countryName, QUIZ_REGIONS, REGION_LABELS, regionCodes, type QuizRegion } from '../../engine/mapple';
+import { COUNTRY_FACTS } from '../../data/countryFacts';
 import type { LabelLook } from '../../utils/mapLabels';
 import { loadLearn, storeLearn } from '../../utils/mappleSave';
 import { isTextField, openDialog } from '../../utils/shortcuts';
@@ -16,7 +17,7 @@ import { BODY, HEADING, MUTED } from '../DailyView';
 import { LearnMap, type Aim } from './LearnMap';
 import { LearnSearch } from './LearnSearch';
 import type { Mark } from './WorldMap';
-import { neighboursOf, placeOf } from './worldData';
+import { placeOf } from './worldData';
 
 const LOOKS: { value: LabelLook; label: string }[] = [
   { value: 'names', label: 'Names' },
@@ -355,7 +356,7 @@ function CountryCard({ code, record, onVisit, onSay, onClose }: CountryCardProps
           <CloseButton label="Close" onClick={onClose} />
         </div>
       </div>
-      <CountryChips title="Next to" codes={neighboursOf(code).filter((other) => regionCodes('world').includes(other))} onVisit={onVisit} />
+      <CountryChips title="Next to" codes={COUNTRY_FACTS[code].neighbours} onVisit={onVisit} />
       <CountryChips title="Flags like this one" codes={lookAlikes(code)} onVisit={onVisit} />
     </>
   );

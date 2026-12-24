@@ -1,6 +1,6 @@
 import { geoGraticule10, geoNaturalEarth1, geoPath } from 'd3-geo';
 import type { Feature, MultiPolygon, Polygon } from 'geojson';
-import { feature, neighbors } from 'topojson-client';
+import { feature } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 import worldData from 'world-atlas/countries-50m.json';
 import { resolveFeatureIso2 } from '../../data/isoNumeric';
@@ -23,7 +23,7 @@ type Land = Feature<Polygon | MultiPolygon, { name?: string }>;
 const topo = worldData as unknown as Topology<{ countries: GeometryCollection }>;
 
 // Western Sahara is nobody's answer, so it must not light up with Morocco.
-const codeOf = (land: { id?: string | number; properties?: { name?: string } }) => (String(land.id) === '732' ? '' : resolveFeatureIso2(land));
+const codeOf = (land: Land) => (String(land.id) === '732' ? '' : resolveFeatureIso2(land));
 
 const LANDS: { land: Land; code: string }[] = (feature(topo, topo.objects.countries) as unknown as { features: Land[] }).features
   .filter((land) => String(land.id) !== '010') // Antarctica
@@ -53,24 +53,6 @@ export const NAME_ANCHORS: Record<string, [number, number]> = {
 export function placeOf(code: string): { code: string; x: number; y: number } {
   const [lon, lat] = NAME_ANCHORS[code] ?? HEARTS.get(code)!.at;
   return { code, x: lon < -168 ? lon + 360 : lon, y: -lat };
-}
-
-let borders: Map<string, string[]> | null = null;
-
-/** The countries that share a land border with this one. */
-export function neighboursOf(code: string): readonly string[] {
-  if (!borders) {
-    const { geometries } = topo.objects.countries;
-    const codes = geometries.map((g) => codeOf(g as Parameters<typeof codeOf>[0]));
-    const found = new Map<string, Set<string>>();
-    neighbors(geometries).forEach((others, i) => {
-      const mine = found.get(codes[i]) ?? new Set<string>();
-      others.forEach((j) => codes[j] && codes[j] !== codes[i] && mine.add(codes[j]));
-      found.set(codes[i], mine);
-    });
-    borders = new Map([...found].map(([c, others]) => [c, [...others]]));
-  }
-  return borders.get(code) ?? [];
 }
 
 export interface Spot {
