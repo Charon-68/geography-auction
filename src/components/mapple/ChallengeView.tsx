@@ -30,7 +30,7 @@ interface ChallengeViewProps {
 
 /** A friend's finished quiz, opened from a link: the same questions, one go, one table. */
 export function ChallengeView({ code, onPhase, onAllGames }: ChallengeViewProps) {
-  const { user } = useAuth();
+  const { user, authReady } = useAuth();
   const [board, setBoard] = useState<string | null>(null);
   const [rows, setRows] = useState<ChallengeRow[]>([]);
   const [run, setRun] = useState<ChallengeRun | null>(() => loadChallengeRun(code));
@@ -54,7 +54,7 @@ export function ChallengeView({ code, onPhase, onAllGames }: ChallengeViewProps)
       if (!active) return;
       if ('message' in answer) return setMessage(answer.message);
       setBoard(answer.board);
-      setRows(answer.rows);
+      setRows((had) => (had.length > answer.rows.length ? had : answer.rows)); // our own go may have arrived meanwhile
     });
     return () => {
       active = false;
@@ -69,6 +69,11 @@ export function ChallengeView({ code, onPhase, onAllGames }: ChallengeViewProps)
       update({ ...done, rowId: answer.rowId });
     } else if ('message' in answer) setMessage(answer.message);
   };
+
+  // A go that never reached the server is sent on the next visit.
+  useEffect(() => {
+    if (authReady && run?.ticket && run.timeMs !== null && !run.rowId) void send(run);
+  }, [authReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = async () => {
     if (!user) storeSettings({ onlineName: name.trim() });

@@ -131,6 +131,12 @@ test('a crew from the first invitation to leaving it', async () => {
   await ada.waitForFunction((old) => [...document.querySelectorAll('[aria-label="Two places"] button')].map((b) => b.getAttribute('aria-label')).join() !== old, asked);
   await Promise.all([ada.waitForResponse((r) => r.url().endsWith('/api/crew/taste') && r.ok()), places.last().click()]);
   await ada.getByText('2 of 30').waitFor();
+  // A tap just before leaving the page is kept too.
+  await places.first().click();
+  await ada.getByText('3 of 30').waitFor();
+  await Promise.all([ada.waitForResponse((r) => r.url().endsWith('/api/crew/taste') && r.ok(), { timeout: 5000 }), ada.goBack()]);
+  await ada.goForward();
+  await ada.getByText('3 of 30').waitFor();
 
   await ada.getByRole('button', { name: /^Place \d: Ben/ }).waitFor();
   await check(ada, 'race');

@@ -587,6 +587,11 @@ test('a finished quiz becomes a link, and a friend plays the same questions once
   assert.equal(await play(ben.page, 8, () => ben.page.getByRole('button', { name: 'Beat that' }).click()), seed);
   await ben.page.getByRole('heading', { name: 'You beat Ada.' }).waitFor();
   assert.deepEqual(await problems(ben.page, 'challenge result'), []);
+  // As if his score had never arrived: the next visit sends it.
+  await ben.page.evaluate(() => {
+    const key = 'meridian_mapple_challenges_v1';
+    localStorage.setItem(key, localStorage.getItem(key)!.replace(/,"rowId":"\w+"/, ''));
+  });
   await visit(ben.page, link);
   await ben.page.getByRole('heading', { name: 'You beat Ada.' }).waitFor(); // no second go
   await ben.page.getByRole('button', { name: 'All games' }).click();

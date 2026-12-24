@@ -760,6 +760,7 @@ function reviveRoom(saved: ReturnType<typeof packRoom>): void {
   firebaseRuntime.rooms.watch(handOver);
   // Everybody lost the line at once, so nobody is treated as away before they had time to come back.
   for (const m of room.members) if (m.connected) scheduleMemberOffline(room, m, COMEBACK_MS);
+  promoteNextHostIfNeeded(room);
   if (room.race && !room.race.over) return scheduleRaceEnd(room, room.race.endsAt);
   switch (room.gameState?.phase) {
     case 'REVEALING':
@@ -1269,7 +1270,8 @@ function promoteNextHostIfNeeded(room: RoomRecord, immediate = false): void {
     }
     promoteNow();
   } else if (!room.hostTransferTimer) {
-    room.hostTransferTimer = setTimeout(promoteNow, HOST_FAILOVER_MS);
+    // Counted from when the host left, which can be long ago in a room that was empty or moved to this server.
+    room.hostTransferTimer = setTimeout(promoteNow, Math.max(0, HOST_FAILOVER_MS - (Date.now() - (currentHost?.disconnectedAt ?? 0))));
   }
 }
 
@@ -1426,6 +1428,7 @@ function joinRoomRecord(
 
   room.members.push(member);
   room.hostId ||= memberId;
+  promoteNextHostIfNeeded(room);
   broadcastRoom(room);
   return { ok: true, room, member };
 }
@@ -1492,6 +1495,7 @@ function markMemberConnected(room: RoomRecord, member: InternalMember): void {
   }
   if (wasOffline) {
     presenceChanged(room, member);
+    promoteNextHostIfNeeded(room);
     broadcastRoom(room);
   }
 }

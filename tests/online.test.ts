@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
 import { after, before, test } from 'node:test';
 import { PROJECT_ID, signInTestUser } from './emulator';
 import { revealOrder } from '../src/engine/auction';
@@ -528,6 +531,33 @@ test('a match goes on after the server was restarted', async () => {
   const stranger = await call(`/api/rooms/${roomCode}/state`, undefined, { ...bearer('x'.repeat(48)), 'X-Player-Id': host.playerId });
   assert.equal(stranger.status, 401, 'a seat still needs its own key');
   assert.equal((await call('/api/rooms/join', { roomCode: 'ZZZZ', playerName: 'X' })).status, 404);
+});
+
+test('a room whose host is gone gets another one, also after a restart', async () => {
+  const match = await startRoom();
+  const lobby = (await call('/api/rooms/create', { playerName: 'Ada', settings: {} })).data;
+  const waiting: string = lobby.roomCode;
+  await stopServer();
+  // As if both hosts had lost their connection a minute before the restart.
+  const saved = getFirestore(initializeApp({ projectId: PROJECT_ID }, 'saved rooms')).collection('savedRooms');
+  for (const code of [match.roomCode, waiting]) {
+    const doc = saved.doc(code);
+    const room = JSON.parse(gunzipSync((await doc.get()).get('state') as Buffer).toString());
+    Object.assign(room.members[0], { connected: false, disconnectedAt: Date.now() - 60_000 });
+    await doc.update({ state: gzipSync(JSON.stringify(room)) });
+  }
+  await startServer();
+  const hostIs = async (seat: Seat, room: string) => {
+    for (let i = 0; i < 30; i++) {
+      const { hostId } = (await call(`/api/rooms/${room}/state`, undefined, { ...bearer(seat.sessionToken), 'X-Player-Id': seat.playerId })).data.snapshot as RoomSnapshot;
+      if (hostId === seat.playerId) return true;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  };
+  assert.ok(await hostIs(match.guest, match.roomCode), 'the one who is still there runs the match');
+  const ben = (await call('/api/rooms/join', { roomCode: waiting, playerName: 'Ben' })).data as Seat;
+  assert.ok(await hostIs(ben, waiting), 'and whoever comes to a lobby without its host can start it');
 });
 
 test('during an update the new server takes a running room over from the old one', async () => {

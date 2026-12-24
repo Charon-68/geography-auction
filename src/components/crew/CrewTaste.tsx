@@ -31,7 +31,11 @@ export function CrewTaste({ crew, isOpening, onTaps, onAuction }: CrewTasteProps
   const [chosen, setChosen] = useState<City | null>(null);
   const [unsent, setUnsent] = useState<string[][]>([]);
   const turn = useRef(mine + 1);
-  const isSending = useRef(false);
+  /** How many of the first `unsent` are on their way. */
+  const sending = useRef(0);
+  const [failures, setFailures] = useState(0);
+  const waiting = useRef(unsent);
+  waiting.current = unsent;
   const [pair, next] = pairs;
   const count = taps + unsent.length;
 
@@ -46,15 +50,24 @@ export function CrewTaste({ crew, isOpening, onTaps, onAuction }: CrewTasteProps
 
   // Taps come quickly, so they are saved in small bundles.
   useEffect(() => {
-    if (unsent.length === 0 || isSending.current) return;
+    if (unsent.length === 0 || sending.current > 0) return;
     const timer = window.setTimeout(async () => {
-      isSending.current = true;
+      sending.current = unsent.length;
       const isSaved = await onTaps(unsent);
-      isSending.current = false;
+      sending.current = 0;
+      setFailures(isSaved ? 0 : failures + 1);
       if (isSaved) setUnsent((all) => all.slice(unsent.length));
-    }, SAVE_AFTER_MS);
+    }, SAVE_AFTER_MS * 2 ** Math.min(failures, 6));
     return () => window.clearTimeout(timer);
-  }, [unsent]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [unsent, failures]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Leaving the page does not wait for the timer.
+  useEffect(
+    () => () => {
+      const left = waiting.current.slice(sending.current);
+      if (left.length > 0) void onTaps(left);
+    },
+    [] // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   const choose = (place: City) => {
     if (chosen) return;

@@ -11,6 +11,8 @@ export function useLearnRecord() {
   const latest = useRef(record);
   /** Set by answers the account does not have yet. */
   const isAhead = useRef(false);
+  const uidNow = useRef(user?.uid);
+  uidNow.current = user?.uid;
 
   const keep = (next: LearnRecord) => {
     latest.current = next;
@@ -22,19 +24,18 @@ export function useLearnRecord() {
     if (!user) return;
     isAhead.current = false;
     const all = await syncLearn(user, latest.current);
+    if (uidNow.current !== user.uid) return; // somebody else is signed in by now
     if (all) keep(mergeLearn(latest.current, all)); // an answer given meanwhile stays
     else isAhead.current = true;
   };
-  const syncRef = useRef(sync);
-  syncRef.current = sync;
 
   useEffect(() => {
     if (!user) return;
     latest.current = loadLearn(user.uid);
     setRecord(latest.current);
-    void syncRef.current();
+    void sync();
     const send = () => {
-      if (isAhead.current) void syncRef.current();
+      if (isAhead.current) void sync(); // this effect's own user, also when another one has just signed in
     };
     const onHide = () => document.visibilityState === 'hidden' && send();
     document.addEventListener('visibilitychange', onHide);
@@ -42,7 +43,7 @@ export function useLearnRecord() {
       document.removeEventListener('visibilitychange', onHide);
       send(); // the page is left in the middle of a round
     };
-  }, [user]);
+  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
     record,
