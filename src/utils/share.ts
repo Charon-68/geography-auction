@@ -78,3 +78,21 @@ export async function shareText(text: string): Promise<'shared' | 'copied' | 'fa
   }
   return (await copyText(text)) ? 'copied' : 'failed';
 }
+
+/** Call it straight from the tap: Safari opens its share sheet only then. Browsers that cannot share files save them. */
+export async function sharePicture(file: File): Promise<'shared' | 'saved'> {
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return 'shared';
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return 'shared';
+    }
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  return 'saved';
+}

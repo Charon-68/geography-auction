@@ -749,7 +749,8 @@ const abacus: Piece = {
   },
 };
 
-function meeple(pen: Pen, at: Point, color: string, shade: string, lean: number): void {
+/** Large ones need more `slices`, or their side shows steps. */
+export function meeple(pen: Pen, at: Point, color: string, shade: string, lean: number, slices = 5): void {
   const { ctx } = pen;
   const body = () => {
     ctx.beginPath();
@@ -769,10 +770,10 @@ function meeple(pen: Pen, at: Point, color: string, shade: string, lean: number)
   // Its thickness is the same figure drawn a few times, each a little further to the front.
   pen.facing(at, lean, () => {
     ctx.translate(0.05, -0.025);
-    for (let i = 0; i <= 5; i++) {
+    for (let i = 0; i <= slices; i++) {
       body();
-      pen.finish(i === 5 ? color : shade, i % 5 ? 0 : 1);
-      ctx.translate(-0.012, 0.006);
+      pen.finish(i === slices ? color : shade, i % slices ? 0 : 1);
+      ctx.translate(-0.06 / slices, 0.03 / slices);
     }
   });
 }

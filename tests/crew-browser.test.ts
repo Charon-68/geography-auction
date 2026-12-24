@@ -154,6 +154,15 @@ test('a crew from the first invitation to leaving it', async () => {
   await ben.getByRole('dialog', { name: /can.t read this one/ }).waitFor();
   await ben.keyboard.press('Escape');
 
+  // The season as a picture. This browser cannot share files, so it saves one.
+  await ben.evaluate(() => Object.defineProperty(navigator, 'canShare', { value: undefined }));
+  await ben.getByRole('heading', { name: 'Trophies' }).scrollIntoViewIfNeeded();
+  await ben.getByRole('img', { name: /^The Atlas Club\. Season 1, so far\. 1\. Ben, \d+ points\. .*Best day: Ben, / }).waitFor();
+  const [picture] = await Promise.all([ben.waitForEvent('download'), ben.getByRole('button', { name: 'Share the picture' }).click()]);
+  assert.equal(picture.suggestedFilename(), 'The Atlas Club season 1.png');
+  await ben.getByText('Saved with your downloads.').waitFor();
+  await check(ben, 'season');
+
   // The second to join chooses the second wildcard.
   await ada.getByText('Ben picks the wildcard').waitFor();
   await check(ben, 'wildcard');

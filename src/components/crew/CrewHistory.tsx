@@ -1,16 +1,16 @@
-import { useEffect, useRef } from 'react';
-import { Anchor, Crown, TrendingUp, type LucideIcon } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Anchor, Crown, Image as ImageIcon, TrendingUp, type LucideIcon } from 'lucide-react';
 import { gameInfo, type CrewView } from '../../engine/crew';
 import type { CrewHistory, FriendStats } from '../../engine/crewHistory';
 import { AtlasButton } from '../AtlasControls';
 import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
 import { CrewDialog } from './CrewDialogs';
 import { nameOf, STRONG, Token } from './CrewParts';
+import { lastDayOf, SeasonCard } from './SeasonCard';
 
 const NUMBER = 'py-2 text-right font-mono-tabular text-sm';
 /** How full a day is, from none to all three games. */
 const DAY_FILL = ['', 'bg-[#2E5A3E]/35 dark:bg-[#52A875]/35', 'bg-[#2E5A3E]/65 dark:bg-[#52A875]/65', 'bg-[#2E5A3E] dark:bg-[#52A875]'];
-const lastDayOf = (monday: string) => formatDay(new Date(Date.parse(monday) + 6 * 86_400_000).toISOString());
 
 interface HistoryProps {
   /** What was read, why it could not be, or null while it is on its way. */
@@ -83,6 +83,13 @@ export function Trophies({ crew, me, history, onRetry, onSeen, onFriend }: Troph
   const read = history !== null && typeof history !== 'string' ? history : undefined;
   const titles = read?.titles;
   const named = (uids?: string[]) => uids?.map((uid) => ({ uid, name: nameOf(crew, uid, me) }));
+  const [chosen, setChosen] = useState<number | null>(null);
+  const shown = read?.seasons.find((s) => s.number === chosen) ?? read?.seasons[0] ?? read?.running;
+  const card = useRef<HTMLDivElement>(null);
+  const choose = (number: number) => {
+    setChosen(number);
+    card.current?.scrollIntoView({ block: 'nearest' });
+  };
   const won = read?.records.filter((r) => r.seasons + r.weeks + r.nights > 0) ?? [];
   return (
     <section ref={shelf} aria-labelledby="trophies" className="atlas-plate rounded-xl px-4 pt-4 pb-5 sm:px-5">
@@ -97,7 +104,12 @@ export function Trophies({ crew, me, history, onRetry, onSeen, onFriend }: Troph
         <Trophy crew={crew} icon={TrendingUp} name="Climber" winners={named(titles?.climber)} why={titles?.climb ? `${titles.climb} points above their own average` : 'Furthest above their own average'} />
       </ul>
 
-      <div className="grid gap-x-8 md:grid-cols-2">
+      <div className="grid items-start gap-x-8 md:grid-cols-2 md:grid-rows-[auto_1fr]">
+        {shown && (
+          <div ref={card} className="mt-5 scroll-my-20 md:col-start-2 md:row-span-2 md:row-start-1">
+            <SeasonCard crew={crew} season={shown} isRunning={shown === read?.running} />
+          </div>
+        )}
         {won.length > 0 && (
           <table className="mt-5 h-fit w-full">
             <caption className={`pb-1 text-left ${HEADING} text-lg`}>Won so far</caption>
@@ -131,7 +143,14 @@ export function Trophies({ crew, me, history, onRetry, onSeen, onFriend }: Troph
             <h3 className={`${HEADING} text-lg`}>Past seasons</h3>
             {read.seasons.map((season) => (
               <div key={season.number} className="py-2 atlas-rule-b last:border-b-0!">
-                <p className={`text-sm ${MUTED}`}>Season {season.number}, {formatDay(season.weeks[0])} to {lastDayOf(season.weeks.at(-1)!)}</p>
+                <div className="flex items-center justify-between gap-3">
+                  <p className={`text-sm ${MUTED}`}>Season {season.number}, {formatDay(season.weeks[0])} to {lastDayOf(season.weeks.at(-1)!)}</p>
+                  {read.seasons.length > 1 && (
+                    <AtlasButton variant={season === shown ? 'mustard' : 'paper'} size="sm" aria-pressed={season === shown} aria-label={`Picture of season ${season.number}`} onClick={() => choose(season.number)}>
+                      <ImageIcon className="h-4 w-4" />
+                    </AtlasButton>
+                  )}
+                </div>
                 <ol className={`mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm ${STRONG}`}>
                   {season.rows.map((row) => (
                     <li key={row.uid} className="flex items-center gap-1.5">
