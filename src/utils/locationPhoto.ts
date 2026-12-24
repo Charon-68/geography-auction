@@ -9,7 +9,7 @@ export interface LocationPhotoData {
 }
 
 const MEMORY_CACHE = new Map<string, LocationPhotoData | null>();
-const STORAGE_PREFIX = 'meridian_photo_v1:';
+const STORAGE_PREFIX = 'meridian_photo_v2:';
 
 function readSessionCache(key: string): LocationPhotoData | null | undefined {
   if (MEMORY_CACHE.has(key)) return MEMORY_CACHE.get(key);
@@ -41,17 +41,17 @@ interface WikiSummaryResponse {
   coordinates?: { lat?: number; lon?: number };
 }
 
-/**
- * Upgrade Wikipedia thumbnail resolution cleanly while keeping aspect ratio reasonable
- * (e.g., 800px wide) so photography looks crisp on postcard plates without huge downloads.
- */
-function pickGoodImageUrl(data: WikiSummaryResponse): string | null {
+/** Wikimedia serves these widths and refuses others (https://www.mediawiki.org/wiki/Common_thumbnail_sizes). */
+const PHOTO_WIDTHS = [960, 500];
+
+/** The sharpest version that is still a small download, or null when there is no photograph. */
+export function pickGoodImageUrl(data: WikiSummaryResponse): string | null {
   const thumb = data.thumbnail?.source;
   if (thumb) {
     // Avoid SVG flag/map thumbnails when a real photograph is desired
     if (/\.svg(\?|$)/i.test(thumb)) return null;
-    // Scale thumb width parameter up to 800px when supported
-    return thumb.replace(/\/\d+px-/, '/800px-');
+    const width = PHOTO_WIDTHS.find((w) => w < (data.originalimage?.width ?? 0)); // nothing is scaled up
+    return width ? thumb.replace(/\/\d+px-/, `/${width}px-`) : thumb;
   }
   const orig = data.originalimage?.source;
   if (orig && !/\.svg(\?|$)/i.test(orig)) {
