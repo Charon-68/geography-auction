@@ -82,6 +82,7 @@ New to the map? <b>Learn</b> lets you wander it first.
 </tr>
 </table>
 
+**Got a group chat?** Start a <b>Crew</b>: three daily games, Wordle and MapTap among them, and one table that remembers who won.<br />
 **Nobody around?** Give the other seats to the computer. It guesses scores as badly as people do, and never peeks.<br />
 **No signal?** After one visit, everything but online rooms and leaderboards works offline.<br />
 **Closed the tab?** Your match is waiting where you left it.
