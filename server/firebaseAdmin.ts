@@ -6,6 +6,7 @@ import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firesto
 import { isCommissionId } from '../src/engine/commissions';
 import type { CommissionId, GameMode } from '../src/types/game';
 import { getUtcDayKey } from '../src/engine/daily';
+import { membersHere, type Crew, type CrewWeek } from '../src/engine/crew';
 import { sortValue, type QuizScore } from '../src/engine/mapple';
 import { envValue } from '../src/lib/envValue';
 import type { DailyEntry, ServerLeaderboardEntry, ServerVerifiedMatch } from '../src/types/multiplayer';
@@ -72,6 +73,16 @@ export interface DurableMatchLedger {
   /** Keeps a player's best Mapple score on a board, or their first on a daily board. Returns the one that counts. */
   saveQuizScore(board: string, uid: string, score: QuizScore): Promise<QuizScore>;
   getQuizBoard(board: string): Promise<QuizScore[]>;
+  /** The crews a player is in, or the one an invite code opens. */
+  crewsWhere(field: 'memberUids' | 'code', value: string): Promise<Crew[]>;
+  /** Changes or starts a crew in one transaction. `change` gets what is stored and returns the new version, or null to leave it. It may run twice, or throw to stop. */
+  updateCrew(id: string, change: (crew: Crew | null) => Crew | null): Promise<Crew | null>;
+  /** Removes a crew with all its weeks. */
+  deleteCrew(id: string): Promise<void>;
+  /** Weeks by their Monday. One without results is empty, never missing. */
+  loadWeeks(crewId: string, mondays: string[]): Promise<Record<string, CrewWeek>>;
+  /** Like `updateCrew`, for one week. */
+  updateWeek(crewId: string, monday: string, change: (week: CrewWeek) => CrewWeek | null): Promise<CrewWeek>;
 }
 
 const MAX_VERIFIED_MATCHES_MEM = 1000;
@@ -80,6 +91,9 @@ const MAX_USED_KEYS_MEM = 5000;
 const LEADERBOARD_CACHE_TTL_MS = 60_000;
 /** Mapple has 35 boards. Only this server writes them, and a new score clears its board from the cache. */
 const QUIZ_CACHE_TTL_MS = 60 * 60_000;
+const CREW_CACHE_TTL_MS = 60_000;
+const CREW_CACHE_SIZE = 500;
+const NO_RESULTS: CrewWeek = { results: {}, nights: [] };
 const DAILY_BOARD_SIZE = 20;
 const FIRESTORE_ALREADY_EXISTS = 6; // gRPC status
 const GOOGLE_CERTS_URL =
@@ -306,6 +320,22 @@ function toQuizScore(d: Record<string, unknown>): QuizScore {
   };
 }
 
+/** Remembers answers for a while, so a busy crew does not spend the free read quota. */
+class Remembered<T> {
+  private readonly entries = new Map<string, { expiresAt: number; value: T }>();
+  get(key: string): T | undefined {
+    const entry = this.entries.get(key);
+    return entry && Date.now() < entry.expiresAt ? entry.value : undefined;
+  }
+  set(key: string, value: T): void {
+    if (this.entries.size >= CREW_CACHE_SIZE) this.entries.clear();
+    this.entries.set(key, { expiresAt: Date.now() + CREW_CACHE_TTL_MS, value });
+  }
+  clear(): void {
+    this.entries.clear();
+  }
+}
+
 /**
  * Durable Firestore ledger backed by firebase-admin atomic transactions.
  * Keeps daily Spark read/write usage minimal via a 60s per-mode server cache.
@@ -315,6 +345,8 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
   private readonly lbCache = new Map<string, { expiresAt: number; items: ServerLeaderboardEntry[] }>();
   private readonly dailyCache = new Map<string, { expiresAt: number; items: DailyEntry[] }>();
   private readonly quizCache = new Map<string, { expiresAt: number; items: QuizScore[] }>();
+  private readonly crewCache = new Remembered<Crew[]>();
+  private readonly weekCache = new Remembered<CrewWeek>();
 
   constructor(private readonly db: Firestore) {}
 
@@ -572,6 +604,60 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
     this.quizCache.set(board, { expiresAt: Date.now() + QUIZ_CACHE_TTL_MS, items });
     return items;
   }
+
+  async crewsWhere(field: 'memberUids' | 'code', value: string): Promise<Crew[]> {
+    const cached = this.crewCache.get(`${field} ${value}`);
+    if (cached) return cached;
+    const snap = await this.db.collection('crews').where(field, field === 'code' ? '==' : 'array-contains', value).get();
+    const crews = snap.docs.map((docSnap) => toCrew(docSnap.data()));
+    this.crewCache.set(`${field} ${value}`, crews);
+    return crews;
+  }
+
+  async updateCrew(id: string, change: (crew: Crew | null) => Crew | null): Promise<Crew | null> {
+    const ref = this.db.collection('crews').doc(id);
+    const crew = await this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const old = snap.exists ? toCrew(snap.data()!) : null;
+      const next = change(old);
+      if (next) tx.set(ref, { ...next, memberUids: membersHere(next).map((m) => m.uid) });
+      return next ?? old;
+    });
+    this.crewCache.clear(); // crews change rarely, and one change can touch several players' lists
+    return crew;
+  }
+
+  async deleteCrew(id: string): Promise<void> {
+    await this.db.recursiveDelete(this.db.collection('crews').doc(id));
+    this.crewCache.clear();
+    this.weekCache.clear();
+  }
+
+  async loadWeeks(crewId: string, mondays: string[]): Promise<Record<string, CrewWeek>> {
+    const missing = mondays.filter((monday) => !this.weekCache.get(`${crewId} ${monday}`));
+    const weeks = this.db.collection('crews').doc(crewId).collection('weeks');
+    const fetched = missing.length > 0 ? await this.db.getAll(...missing.map((monday) => weeks.doc(monday))) : [];
+    const fresh = Object.fromEntries(fetched.map((snap) => [snap.id, snap.exists ? (snap.data() as CrewWeek) : NO_RESULTS]));
+    for (const [monday, week] of Object.entries(fresh)) this.weekCache.set(`${crewId} ${monday}`, week);
+    return Object.fromEntries(mondays.map((monday) => [monday, fresh[monday] ?? this.weekCache.get(`${crewId} ${monday}`) ?? NO_RESULTS]));
+  }
+
+  async updateWeek(crewId: string, monday: string, change: (week: CrewWeek) => CrewWeek | null): Promise<CrewWeek> {
+    const ref = this.db.collection('crews').doc(crewId).collection('weeks').doc(monday);
+    const week = await this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const old = snap.exists ? (snap.data() as CrewWeek) : NO_RESULTS;
+      const next = change(old);
+      if (next) tx.set(ref, next);
+      return next ?? old;
+    });
+    this.weekCache.set(`${crewId} ${monday}`, week);
+    return week;
+  }
+}
+
+function toCrew({ memberUids: _, ...crew }: FirebaseFirestore.DocumentData): Crew {
+  return crew as Crew;
 }
 
 /**
@@ -586,6 +672,7 @@ export class MemoryMatchLedger implements DurableMatchLedger {
   private readonly leaderboard: Array<ServerLeaderboardEntry & { ownerUid: string }> = [];
   private readonly daily = new Map<string, DailyEntry>();
   private readonly quizBoards = new Map<string, Map<string, QuizScore>>();
+  private readonly crews = new Map<string, { crew: Crew; weeks: Map<string, CrewWeek> }>();
 
   private prune(s: Set<string>): void {
     while (s.size > MAX_USED_KEYS_MEM) {
@@ -711,6 +798,33 @@ export class MemoryMatchLedger implements DurableMatchLedger {
     return [...(this.quizBoards.get(board)?.values() ?? [])]
       .sort((a, b) => sortValue(b) - sortValue(a))
       .slice(0, DAILY_BOARD_SIZE);
+  }
+
+  async crewsWhere(field: 'memberUids' | 'code', value: string): Promise<Crew[]> {
+    return [...this.crews.values()].map(({ crew }) => crew).filter((crew) => (field === 'code' ? crew.code === value : membersHere(crew).some((m) => m.uid === value)));
+  }
+
+  async updateCrew(id: string, change: (crew: Crew | null) => Crew | null): Promise<Crew | null> {
+    const stored = this.crews.get(id);
+    const next = change(stored?.crew ?? null);
+    if (next) this.crews.set(id, { crew: next, weeks: stored?.weeks ?? new Map() });
+    return next ?? stored?.crew ?? null;
+  }
+
+  async deleteCrew(id: string): Promise<void> {
+    this.crews.delete(id);
+  }
+
+  async loadWeeks(crewId: string, mondays: string[]): Promise<Record<string, CrewWeek>> {
+    return Object.fromEntries(mondays.map((monday) => [monday, this.crews.get(crewId)?.weeks.get(monday) ?? NO_RESULTS]));
+  }
+
+  async updateWeek(crewId: string, monday: string, change: (week: CrewWeek) => CrewWeek | null): Promise<CrewWeek> {
+    const weeks = this.crews.get(crewId)?.weeks;
+    const old = weeks?.get(monday) ?? NO_RESULTS;
+    const next = change(old);
+    if (next) weeks?.set(monday, next);
+    return next ?? old;
   }
 }
 

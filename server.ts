@@ -15,6 +15,7 @@ import {
   revealOrder,
 } from './src/engine/auction';
 import { isCommissionId } from './src/engine/commissions';
+import { GAMES } from './src/engine/crew';
 import { dailyMode, dailySeed, dailyStandings, isLimitList, isOpenDay, playDaily, resolveSealedLot } from './src/engine/daily';
 import { dealFieldNotes, SEALED_EVERY, type FieldNote } from './src/engine/hidden';
 import { isAnswerList, isComplete, isQuizPick, raceQuiz, scoreQuiz, sortValue } from './src/engine/mapple';
@@ -47,6 +48,7 @@ import {
   type SyncedSoundEvent,
 } from './src/types/multiplayer';
 import { createFirebaseServerRuntime, ReplayDetectedError } from './server/firebaseAdmin';
+import { mountCrew } from './server/crew';
 import { mountMapple } from './server/mapple';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1864,6 +1866,13 @@ async function startServer(): Promise<void> {
   app.use('/api/leaderboard', rateLimitMiddleware(30));
   app.use('/api/daily', rateLimitMiddleware(30));
   app.use('/api/mapple', rateLimitMiddleware(30));
+  app.use('/api/crew', rateLimitMiddleware(20));
+
+  const whoIs = async (req: express.Request) => {
+    const idToken = getBearerToken(req);
+    return idToken ? (await firebaseRuntime.verifyFirebaseIdToken(idToken, true)) ?? ('invalid' as const) : null;
+  };
+  const crew = mountCrew(app, { ledger: firebaseRuntime.ledger, whoIs, submittedName });
 
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -2099,6 +2108,7 @@ async function startServer(): Promise<void> {
         res.status(409).json({ ok: false, code: 'DAILY_ALREADY_PLAYED', message: 'Your first result today stands.', entry });
         return;
       }
+      await crew.recordOwn(verifiedUser.uid, { game: 'meridian', dayKey, value: entry.score, text: formatPoints(entry.score) });
       res.json({ ok: true, entry });
     } catch (err) {
       console.error('Daily persistence failed:', err instanceof Error ? err.message : 'unknown error');
@@ -2124,11 +2134,9 @@ async function startServer(): Promise<void> {
   mountMapple(app, {
     secret: RECEIPT_SECRET,
     ledger: firebaseRuntime.ledger,
-    whoIs: async (req) => {
-      const idToken = getBearerToken(req);
-      return idToken ? (await firebaseRuntime.verifyFirebaseIdToken(idToken, true)) ?? 'invalid' : null;
-    },
+    whoIs,
     submittedName,
+    onDaily: (uid, dayKey, rightAnswers) => crew.recordOwn(uid, { game: 'mapple', dayKey, value: rightAnswers, text: `${rightAnswers}/${GAMES.mapple.max}` }),
   });
 
   app.get('/api/matches/mine', async (req, res) => {

@@ -62,6 +62,11 @@ export interface Share extends Pick<Result, 'value' | 'text' | 'grid'> {
   game: GameId;
   dayKey: string;
 }
+/** What became of one pasted result: saved, there already, its day has closed, or no crew of yours plays it that week. */
+export type Outcome = 'saved' | 'already' | 'closed' | 'other';
+export interface SavedShare extends Pick<Share, 'game' | 'dayKey' | 'text'> {
+  outcome: Outcome;
+}
 
 export interface Member {
   uid: string;
@@ -251,6 +256,24 @@ export function typedResult(game: GameId, raw: string): Pick<Result, 'value' | '
   return n >= GAMES[game].min && n <= GAMES[game].max ? scoreOf(game, n) : null;
 }
 
+/** The week with one more result, or null if that player already has one: the first stands. */
+export function withResult(week: CrewWeek, uid: string, { game, dayKey, value, text, grid }: Share, how: Result['how'], now: number): CrewWeek | null {
+  const day = week.results[dayKey] ?? {};
+  if (day[game]?.[uid]) return null;
+  const result: Result = { value, text, grid, at: now, how };
+  return { ...week, results: { ...week.results, [dayKey]: { ...day, [game]: { ...day[game], [uid]: result } } } };
+}
+
+const canUndo = (mine: Result | undefined, now: number): mine is Result => mine !== undefined && mine.how !== 'auto' && now <= mine.at + UNDO_MS;
+
+/** The week without a player's own fresh result, or null when it is too late for that. */
+export function withoutResult(week: CrewWeek, uid: string, game: GameId, dayKey: string, now: number): CrewWeek | null {
+  const day = week.results[dayKey] ?? {};
+  if (!canUndo(day[game]?.[uid], now)) return null;
+  const { [uid]: _, ...others } = day[game]!;
+  return { ...week, results: { ...week.results, [dayKey]: { ...day, [game]: others } } };
+}
+
 // ---- Points and tables ----
 
 /** One point for playing, one for each friend beaten, half for each tie. Friends who did not play are not beaten. */
@@ -381,12 +404,12 @@ export function crewView(crew: Crew, weeks: Record<string, CrewWeek>, viewer: st
         const { value, text, grid, how } = all[uid];
         return { uid, value, text, grid, how, points: earned[uid] };
       });
-      const canUndo = mine && mine.how !== 'auto' && !isClosed && now <= mine.at + UNDO_MS;
-      return { ...view, results: placed(rows), ...(canUndo && { undoUntil: mine.at + UNDO_MS }) };
+      return { ...view, results: placed(rows), ...(canUndo(mine, now) && { undoUntil: mine.at + UNDO_MS }) };
     });
     return { dayKey, closesAt: dayClosesAt(dayKey), isClosed, games };
   };
-  const monday = thisWeek(now);
+  // A crew started on a Monday morning in India begins while it is still Sunday in UTC.
+  const monday = [thisWeek(now), crew.startedWeek].sort()[1];
   const before = addDays(monday, -7);
   const season = seasonOf(crew, now);
   const next = nextChoiceWeek(now);

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  crewView, dayClosesAt, gamesOf, GAMES, isCrewDayOpen, nextChoiceWeek, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable,
+  crewView, dayClosesAt, gamesOf, GAMES, isCrewDayOpen, nextChoiceWeek, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable, withoutResult, withResult,
   type Crew, type CrewWeek, type GameId, type Result,
 } from '../src/engine/crew';
 
@@ -175,4 +175,18 @@ test('a wrong paste can be undone for ten minutes, a recorded game never', () =>
   assert.equal(undo({}, NOON + 1), NOON + 600_000);
   assert.equal(undo({}, NOON + 600_001), undefined);
   assert.equal(undo({ how: 'auto' }, NOON + 1), undefined);
+});
+
+test('the first result stands, and undo removes only your own, in time', () => {
+  const [share] = readShares('Wordle 2,014 4/6', NOON);
+  const week = withResult({ results: {}, nights: [] }, 'a', share, 'paste', NOON)!;
+  assert.deepEqual(week.results['2026-12-24'].wordle!.a, { value: 3, text: '4/6', grid: '', at: NOON, how: 'paste' });
+  assert.equal(withResult(week, 'a', { ...share, value: 6 }, 'paste', NOON), null);
+  const both = withResult(week, 'b', share, 'typed', NOON)!;
+  assert.deepEqual(Object.keys(both.results['2026-12-24'].wordle!), ['a', 'b']);
+  assert.deepEqual(Object.keys(week.results['2026-12-24'].wordle!), ['a'], 'the old version is not changed');
+  assert.deepEqual(Object.keys(withoutResult(both, 'a', 'wordle', '2026-12-24', NOON + 600_000)!.results['2026-12-24'].wordle!), ['b']);
+  assert.equal(withoutResult(both, 'a', 'wordle', '2026-12-24', NOON + 600_001), null);
+  assert.equal(withoutResult(both, 'c', 'wordle', '2026-12-24', NOON), null);
+  assert.equal(withoutResult(withResult(week, 'c', share, 'auto', NOON)!, 'c', 'wordle', '2026-12-24', NOON), null);
 });
