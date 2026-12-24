@@ -1,6 +1,6 @@
 import { ArrowUpDown, CircleSlash, Flag, Keyboard, LayoutGrid, MapPin, MousePointerClick, Waypoints } from 'lucide-react';
 import {
-  isQuick, MODE_LABELS, QUICK_MODES, QUIZ_MODES, QUIZ_REGIONS, REGION_LABELS, regionCodes, type QuizMode, type QuizPick, type QuizRegion,
+  isQuick, MODE_LABELS, QUICK_MODES, QUIZ_MODES, QUIZ_REGIONS, REGION_LABELS, titleOf, type QuizMode, type QuizPick, type QuizRegion,
 } from '../../engine/mapple';
 import { moveChoice } from '../../utils/shortcuts';
 import { audio } from '../../utils/sound';
@@ -18,91 +18,79 @@ const MODES: Record<QuizMode, { icon: typeof Flag; hint: string }> = {
   order: { icon: ArrowUpDown, hint: 'Put countries in order, one at a time.' },
 };
 
+const ALL_MODES: QuizMode[] = [...QUIZ_MODES, ...QUICK_MODES];
+
+function ModeIcon({ mode, isActive }: { mode: QuizMode; isActive: boolean }) {
+  const { icon: Icon } = MODES[mode];
+  return (
+    <span
+      aria-hidden="true"
+      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1F2922] dark:border-[#39485A] ${
+        isActive ? 'bg-[#E2B857] text-[#161F29] dark:bg-[#D9A744]' : 'bg-[#E8DCC2] text-[#434B3E] dark:bg-[#0B1117] dark:text-[#B8B09E]'
+      }`}
+    >
+      <Icon className="h-5 w-5" strokeWidth={2.1} />
+    </span>
+  );
+}
+
 interface QuizPickerProps {
   value: QuizPick;
   /** Leave out to show the choice without letting this player change it. */
   onChange?: (value: QuizPick) => void;
-  /** One column, for narrow panels. */
-  narrow?: boolean;
 }
 
-export function QuizPicker({ value, onChange, narrow = false }: QuizPickerProps) {
-  const quick = isQuick(value.mode);
-  const card = (mode: QuizMode, className: string) => {
-    const { icon: Icon, hint } = MODES[mode];
-    const active = mode === value.mode;
+export function QuizPicker({ value, onChange }: QuizPickerProps) {
+  const { hint } = MODES[value.mode];
+  if (!onChange) {
     return (
-      <button
-        key={mode}
-        type="button"
-        role="radio"
-        aria-checked={active}
-        tabIndex={active ? 0 : -1}
-        disabled={!onChange}
-        onClick={() => {
-          if (active) return;
-          audio.playToggle(true);
-          onChange?.({ mode, region: isQuick(mode) ? 'world' : value.region });
-        }}
-        className={`flex items-center rounded-xl border-[1.5px] transition-colors ${className} ${
-          active
-            ? 'border-[#1F2922] bg-[#FFF5D6] shadow-[2px_3px_0_rgba(31,41,34,0.16)] dark:border-[#D9A744] dark:bg-[#2E2514] dark:shadow-[2px_3px_0_rgba(0,0,0,0.45)]'
-            : 'border-[#CBBBA0] bg-[#FAF4E6] hover:border-[#1F2922] dark:border-[#263240] dark:bg-[#121A22] dark:hover:border-[#39485A]'
-        }`}
-      >
-        <span
-          aria-hidden="true"
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1F2922] dark:border-[#39485A] ${
-            active ? 'bg-[#E2B857] text-[#161F29] dark:bg-[#D9A744]' : 'bg-[#E8DCC2] text-[#434B3E] dark:bg-[#0B1117] dark:text-[#B8B09E]'
-          }`}
-        >
-          <Icon className="h-5 w-5" strokeWidth={2.1} />
-        </span>
-        {isQuick(mode) ? (
-          <span className="text-sm leading-tight font-bold text-[#1F2922] sm:text-base sm:leading-tight dark:text-[#EAE3D2]">{MODE_LABELS[mode]}</span>
-        ) : (
-          <span className="min-w-0">
-            <span className="block text-base font-bold text-[#1F2922] dark:text-[#EAE3D2]">{MODE_LABELS[mode]}</span>
-            <span className={`block text-sm leading-snug ${BODY}`}>{hint}</span>
-          </span>
-        )}
-      </button>
+      <div className="flex items-center gap-3">
+        <ModeIcon mode={value.mode} isActive />
+        <div>
+          <p className={`${HEADING} text-xl leading-tight`}>{titleOf(value)}</p>
+          <p className={`text-sm ${BODY}`}>{hint}</p>
+        </div>
+      </div>
     );
-  };
+  }
   return (
     <div>
-      <div role="radiogroup" aria-label="Game" onKeyDown={moveChoice}>
-        {(onChange || quick) && (
-          <>
-            <h3 className={`${HEADING} text-lg`}>Quick games</h3>
-            <div className="mt-2 grid grid-cols-3 gap-2.5">
-              {QUICK_MODES.filter((mode) => onChange || mode === value.mode).map((mode) => card(mode, 'flex-col gap-2 px-2 py-3 text-center'))}
-            </div>
-            <p className={`mt-2 text-sm ${BODY}`}>{quick ? MODES[value.mode].hint : 'Ten questions in two minutes, and a reason after every answer.'}</p>
-          </>
-        )}
-        {(onChange || !quick) && (
-          <>
-            {onChange && <h3 className={`${HEADING} mt-5 text-lg`}>Maps and flags</h3>}
-            <div className={`grid grid-cols-1 gap-2.5 ${onChange ? 'mt-2' : ''} ${narrow ? '' : 'sm:grid-cols-2'}`}>
-              {QUIZ_MODES.filter((mode) => onChange || mode === value.mode).map((mode) =>
-                card(mode, `gap-3 px-4 py-3 text-left ${mode === 'all' && !narrow ? 'sm:col-span-2' : ''}`)
-              )}
-            </div>
-          </>
-        )}
+      <div role="radiogroup" aria-label="Game" onKeyDown={moveChoice} className="grid grid-cols-3 gap-2 min-[350px]:grid-cols-4 sm:gap-2.5">
+        {ALL_MODES.map((mode, i) => {
+          const isActive = mode === value.mode;
+          return (
+            <button
+              key={mode}
+              type="button"
+              role="radio"
+              aria-checked={isActive}
+              tabIndex={isActive ? 0 : -1}
+              onClick={() => {
+                if (isActive) return;
+                audio.playPick(i);
+                onChange({ mode, region: isQuick(mode) ? 'world' : value.region });
+              }}
+              className={`flex flex-col items-center gap-1.5 rounded-xl border-[1.5px] px-1 py-2.5 transition-colors ${
+                isActive
+                  ? 'border-[#1F2922] bg-[#FFF5D6] shadow-[2px_3px_0_rgba(31,41,34,0.16)] dark:border-[#D9A744] dark:bg-[#2E2514] dark:shadow-[2px_3px_0_rgba(0,0,0,0.45)]'
+                  : 'border-[#CBBBA0] bg-[#FAF4E6] hover:border-[#1F2922] dark:border-[#263240] dark:bg-[#121A22] dark:hover:border-[#39485A]'
+              }`}
+            >
+              <ModeIcon mode={mode} isActive={isActive} />
+              <span className="flex flex-1 items-center text-xs leading-tight font-bold text-[#1F2922] sm:text-sm sm:leading-tight dark:text-[#EAE3D2]">{MODE_LABELS[mode]}</span>
+            </button>
+          );
+        })}
       </div>
-      {!quick &&
-        (onChange ? (
-          <AtlasSegmented<QuizRegion>
-            value={value.region}
-            onChange={(region) => onChange({ ...value, region })}
-            options={QUIZ_REGIONS.map((region) => ({ value: region, label: REGION_LABELS[region], count: String(regionCodes(region).length) }))}
-            className="mt-5 flex-wrap"
-          />
-        ) : (
-          <p className="mt-4 font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">{REGION_LABELS[value.region]}</p>
-        ))}
+      <p aria-live="polite" className={`mt-2.5 text-sm ${BODY}`}>{hint}</p>
+      {!isQuick(value.mode) && (
+        <AtlasSegmented<QuizRegion>
+          value={value.region}
+          onChange={(region) => onChange({ ...value, region })}
+          options={QUIZ_REGIONS.map((region) => ({ value: region, label: REGION_LABELS[region] }))}
+          className="mt-4 flex-wrap max-sm:[&>button]:px-2"
+        />
+      )}
     </div>
   );
 }

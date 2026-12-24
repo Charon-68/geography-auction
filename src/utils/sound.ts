@@ -158,14 +158,21 @@ class AuctionAudio {
     }
   }
 
-  /** A page of the atlas turns, on every move between screens. */
-  public playPage(): void {
+  /** Two wooden notes on every move between screens: up on the way in, down on the way back. */
+  public playPage(isBack: boolean): void {
     this.vibrate(12);
     const ctx = this.getContext();
     if (!ctx) return;
-    const now = ctx.currentTime;
-    this.hiss(now, 900, 3800, 0.2, 0.09);
-    this.hiss(now + 0.17, 2600, 700, 0.16, 0.06);
+    const [first, second] = isBack ? [74, 69] : [69, 74];
+    this.strike(ctx.currentTime, first, 0.1, 0.3);
+    this.strike(ctx.currentTime + 0.09, second, 0.09, 0.45);
+  }
+
+  /** One wooden note for a choice in a row of games or tabs. Every place in the row has its own. */
+  public playPick(place: number): void {
+    this.vibrate(12);
+    const ctx = this.getContext();
+    if (ctx) this.strike(ctx.currentTime, SCALE[Math.min(place, SCALE.length - 1)], 0.1, 0.3);
   }
 
   /** Every place has its own four notes, always the same ones, so regulars start to recognise them. */

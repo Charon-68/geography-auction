@@ -455,7 +455,7 @@ export function SetupView({
       </section>
 
       {/* Scoring Factors Index */}
-      <section id="scoring-factors" className="mx-auto max-w-[1440px] px-4 pt-8 pb-16 sm:px-6 lg:px-10">
+      <section className="mx-auto max-w-[1440px] px-4 pt-8 pb-16 sm:px-6 lg:px-10">
         <div className="flex items-baseline justify-between gap-4 pb-5 atlas-rule-b">
           <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">Scoring Factors</h2>
           <span className="font-mono-tabular text-xs text-[#66614F] dark:text-[#8A96A3]">{shownCommission === 'classic' ? '10 each' : '3 count'} · 100 max</span>

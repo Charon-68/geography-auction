@@ -11,8 +11,10 @@ interface TopBarProps {
   onToggleTheme: () => void;
   onToggleSound: () => void;
   onOpenSound: () => void;
-  /** Left out where the auction rules do not apply. */
+  /** Left out where there are none to show. */
   onOpenRules?: () => void;
+  /** Keys that open them. H belongs to a "How to play" button on the page, if there is one. */
+  rulesKeys?: string;
   onOpenCloud: () => void;
   onOpenShortcuts: () => void;
   accountInitial?: string | null;
@@ -25,8 +27,9 @@ interface TopBarProps {
   backTo?: 'Meridian' | 'Auction' | 'Mapple' | 'Crew';
   restartLabel?: string;
   onStartFromHeader?: () => void;
-  onScrollToSection?: (id: string) => void;
 }
+
+const ICON = 'h-11 w-11 px-0! max-[410px]:w-10 max-[370px]:w-9';
 
 export function TopBar({
   phase,
@@ -37,6 +40,7 @@ export function TopBar({
   onToggleSound,
   onOpenSound,
   onOpenRules,
+  rulesKeys = 'R',
   onOpenCloud,
   onOpenShortcuts,
   accountInitial = null,
@@ -47,7 +51,6 @@ export function TopBar({
   backTo,
   restartLabel = 'New Game',
   onStartFromHeader,
-  onScrollToSection,
 }: TopBarProps) {
   const isSetup = phase === 'SETUP' && !isHome;
   const markAccent = mode === 'countries' ? '#2B6E96' : '#C95B44';
@@ -60,7 +63,7 @@ export function TopBar({
           <AtlasButton variant="paper" silent onClick={onRequestRestart} aria-label={`Back to ${backTo}`} className="shrink-0 pl-2.5!">
             <ArrowLeft className="h-4 w-4" />
             <MeridianMark size={24} accent={markAccent} className={isSetup ? 'max-[350px]:hidden' : ''} />
-            <span className={isSetup ? 'max-sm:hidden' : ''}>
+            <span className={isSetup ? 'max-sm:hidden' : onOpenRules ? 'max-[410px]:hidden' : ''}>
               <span className="max-sm:hidden">Back to </span>
               {backTo}
             </span>
@@ -76,33 +79,20 @@ export function TopBar({
           </button>
         )}
 
-        {/* Zone 2: Clean single-line navigation links or live game progress */}
-        {isSetup && !lotProgressText ? (
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#434B3E] dark:text-[#B8B09E]">
-            <button
-              type="button"
-              onClick={() => onScrollToSection?.('scoring-factors')}
-              className="hover:text-[#1F2922] dark:hover:text-[#EAE3D2] hover:underline underline-offset-4 decoration-[#B84A35] dark:decoration-[#D9A744] transition-colors whitespace-nowrap shrink-0"
-            >
-              Scoring Factors
-            </button>
-            <button
-              type="button"
-              onClick={onOpenRules}
-              aria-keyshortcuts="R"
-              className="hover:text-[#1F2922] dark:hover:text-[#EAE3D2] hover:underline underline-offset-4 decoration-[#B84A35] dark:decoration-[#D9A744] transition-colors whitespace-nowrap shrink-0"
-            >
-              Rules
-            </button>
-          </nav>
-        ) : (
+        {/* Zone 2: Where the player is */}
+        {lotProgressText && (
           <div className="hidden sm:flex items-center gap-2.5 text-xs font-medium text-[#434B3E] dark:text-[#B8B09E] font-mono-tabular whitespace-nowrap shrink-0">
-            {lotProgressText && <span>{lotProgressText}</span>}
+            <span>{lotProgressText}</span>
           </div>
         )}
 
         {/* Zone 3: Account + Theme + Audio controls + primary action */}
-        <div className="flex items-center gap-1.5 max-[380px]:gap-0 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 max-sm:gap-0 sm:gap-2 shrink-0">
+          {onOpenRules && (
+            <AtlasButton variant="ghost" size="sm" onClick={onOpenRules} aria-label="Rules" aria-keyshortcuts={rulesKeys} title="Rules (R)" className={ICON}>
+              <BookOpen className="h-[20px] w-[20px] text-[#1F2922] dark:text-[#EAE3D2]" strokeWidth={2.1} />
+            </AtlasButton>
+          )}
           <AtlasButton
             variant="ghost"
             size="sm"
@@ -110,7 +100,7 @@ export function TopBar({
             aria-label="Keyboard shortcuts"
             aria-keyshortcuts="?"
             title="Keyboard shortcuts (?)"
-            className="h-11 w-11 px-0 max-lg:hidden! [@media(pointer:coarse)]:hidden!" // no keyboard to speak of
+            className={`${ICON} max-lg:hidden! [@media(pointer:coarse)]:hidden!`} // no keyboard to speak of
           >
             <Keyboard className="h-[21px] w-[21px] text-[#1F2922] dark:text-[#EAE3D2]" strokeWidth={2} />
           </AtlasButton>
@@ -122,7 +112,7 @@ export function TopBar({
             aria-keyshortcuts="L"
             aria-label="Open leaderboard and cloud ledger"
             title={accountInitial ? 'Synced account & leaderboard (L)' : 'Leaderboard & optional sign-in (L)'}
-            className="h-11 w-11 px-0"
+            className={ICON}
           >
             {accountInitial ? (
               <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#1E4D6B] dark:bg-[#2B6E96] text-xs font-bold text-[#FAF4E6] ring-1 ring-[#1F2922]/20 dark:ring-white/25">
@@ -140,7 +130,7 @@ export function TopBar({
             aria-keyshortcuts="T"
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             title={theme === 'dark' ? 'Light mode (T)' : 'Dark mode (T)'}
-            className="h-11 w-11 px-0"
+            className={ICON}
           >
             {theme === 'dark' ? (
               <Sun className="h-[20px] w-[20px] text-[#E5B85B]" strokeWidth={2.2} />
@@ -155,7 +145,7 @@ export function TopBar({
             aria-keyshortcuts="V"
             aria-label="Music, voice and vibration"
             title="Music, voice and vibration (V)"
-            className="h-11 w-11 px-0"
+            className={ICON}
           >
             <SlidersHorizontal className="h-[20px] w-[20px] text-[#1F2922] dark:text-[#EAE3D2]" strokeWidth={2.1} />
           </AtlasButton>
@@ -167,7 +157,7 @@ export function TopBar({
             aria-keyshortcuts="M"
             aria-label={soundEnabled ? 'Mute all sound' : 'Turn sound on'}
             title={soundEnabled ? 'Sound on (M)' : 'Sound off (M)'}
-            className="h-11 w-11 px-0"
+            className={ICON}
           >
             {soundEnabled ? (
               <Volume2 className="h-[22px] w-[22px] text-[#1F2922] dark:text-[#EAE3D2]" strokeWidth={2.2} />
@@ -176,42 +166,16 @@ export function TopBar({
             )}
           </AtlasButton>
 
-          {isSetup ? (
-            !hideHeaderStart ? (
-              <AtlasButton
-                variant={mode === 'countries' ? 'ocean' : 'forest'}
-                size="sm"
-                onClick={onStartFromHeader}
-              >
-                Start
-              </AtlasButton>
-            ) : (
-              <AtlasButton variant="ghost" size="sm" onClick={onOpenRules} aria-keyshortcuts="R" className="max-sm:hidden!">
-                <BookOpen className="h-3.5 w-3.5" />
-                <span>Rules</span>
-              </AtlasButton>
-            )
-          ) : (
-            <>
-              {onOpenRules && (
-                <AtlasButton
-                  variant="ghost"
-                  size="sm"
-                  onClick={onOpenRules}
-                  aria-keyshortcuts="R"
-                  className="max-sm:hidden!" // plain `hidden` loses to .atlas-btn
-                >
-                  <BookOpen className="h-3.5 w-3.5" />
-                  <span>Rules</span>
-                </AtlasButton>
-              )}
-              {!backTo && !isHome && (
-                <AtlasButton variant="paper" size="sm" onClick={onRequestRestart} aria-label={restartLabel}>
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">{restartLabel}</span>
-                </AtlasButton>
-              )}
-            </>
+          {isSetup && !hideHeaderStart && (
+            <AtlasButton variant={mode === 'countries' ? 'ocean' : 'forest'} size="sm" onClick={onStartFromHeader} className="max-sm:ml-1.5">
+              Start
+            </AtlasButton>
+          )}
+          {!isSetup && !backTo && !isHome && (
+            <AtlasButton variant="paper" size="sm" onClick={onRequestRestart} aria-label={restartLabel} className="max-sm:ml-1.5">
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{restartLabel}</span>
+            </AtlasButton>
           )}
         </div>
       </div>

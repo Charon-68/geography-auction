@@ -6,7 +6,9 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { GAME_IDS, GAMES, isOwnGame } from '../src/engine/crew';
 import { problems, violations } from './a11y';
 
-const BASE = 'http://127.0.0.1:3988';
+/** Another port lets parts of this file run side by side (--test-name-pattern). */
+const PORT = process.env.BROWSER_TEST_PORT ?? '3988';
+const BASE = `http://127.0.0.1:${PORT}`;
 
 let server: ChildProcess;
 let browser: Browser;
@@ -14,7 +16,7 @@ let browser: Browser;
 before(async () => {
   server = spawn(process.execPath, ['dist/server.mjs'], {
     stdio: ['ignore', 'ignore', 'inherit'],
-    env: { ...process.env, NODE_ENV: 'production', PORT: '3988', FIREBASE_SERVICE_ACCOUNT_JSON: '', RECEIPT_SECRET: 'x'.repeat(32) },
+    env: { ...process.env, NODE_ENV: 'production', PORT, FIREBASE_SERVICE_ACCOUNT_JSON: '', RECEIPT_SECRET: 'x'.repeat(32) },
   });
   const { CHROME_PATH } = process.env;
   browser = await chromium.launch(CHROME_PATH ? { executablePath: CHROME_PATH } : { channel: 'chrome' });
@@ -118,7 +120,7 @@ test('the keyboard presses the button it is on, and the clock stops behind a dia
   assert.equal(await seconds.textContent(), before);
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
-  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Rules', 'focus returns to the button');
+  assert.equal(await page.evaluate(() => document.activeElement?.ariaLabel), 'Rules', 'focus returns to the button');
   await context.close();
 });
 
@@ -302,6 +304,31 @@ test('the table behind the start screen moves until somebody stops it', async ()
   assert.equal(await page.getByRole('button', { name: /the background$/ }).count(), 0);
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+test('Mapple starts from the first phone screen, and its rules are in the menu bar', async () => {
+  const { page, context, errors } = await open({ width: 360, height: 740 });
+  await visit(page, '/mapple');
+  const start = page.getByRole('button', { name: 'Start', exact: true });
+  const bottom = await start.evaluate((el) => el.getBoundingClientRect().bottom);
+  assert.ok(bottom <= 740, `Start ends at ${bottom} px`);
+  assert.equal(await page.getByRole('button', { name: 'How to play' }).count(), 0);
+  await page.getByRole('button', { name: 'Rules' }).click();
+  await page.getByRole('dialog', { name: 'How to play: Mapple' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  await page.keyboard.press('h');
+  await page.getByRole('dialog', { name: 'How to play: Mapple' }).waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+
+  // The menu bar holds one icon more than before. It must still fit the narrowest phones.
+  for (const path of ['/mapple', '/auction']) {
+    const narrow = await open({ width: 320, height: 640 });
+    await visit(narrow.page, path);
+    assert.deepEqual(await problems(narrow.page, path), []);
+    await narrow.context.close();
+  }
 });
 
 /** Opens Mapple at the size of an Android phone with its address bar showing, and starts a quick game. */

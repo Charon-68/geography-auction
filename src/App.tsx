@@ -11,6 +11,7 @@ import { OnlineEntryCard, OnlineLobbyView } from './components/OnlineLobby';
 import { loadFlags } from './components/CountryFlag';
 import { AuctionStage } from './components/AuctionStage';
 import { RevealCeremony } from './components/RevealCeremony';
+import { GuideModal } from './components/HowToPlay';
 import { RulesModal } from './components/RulesModal';
 import { CloudModal } from './components/CloudModal';
 import { Modal } from './components/Modal';
@@ -331,11 +332,6 @@ export default function App() {
     }
   };
 
-  const handleScrollToSection = (id: string) => {
-    const el = document.getElementById(id);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-
   const handleRevealComplete = useCallback(() => {
     setState((prev) => (prev.phase === 'REVEALING' ? { ...prev, phase: 'BIDDING' } : prev));
   }, []);
@@ -474,6 +470,8 @@ export default function App() {
 
   const isSetup = !inOnlineRoom && !showMapple && !showDaily && !showCrew && state.phase === 'SETUP';
   const isStart = isSetup && !auction;
+  /** Mapple, alone or in a room. */
+  const isQuiz = showMapple || Boolean(mp.snapshot?.settings.quiz);
   /** Leaving now would lose something: a room, a running quiz, an auction or its results. The Daily saves itself. */
   const asksFirst = inOnlineRoom || (showMapple ? mapple === 'playing' : !showDaily && !showCrew && !isSetup);
 
@@ -584,12 +582,13 @@ export default function App() {
     stayOnSite();
   };
 
-  const section = mp.snapshot ? 'room' : trail[crew || auction ? 2 : 1] ?? trail[trail.length - 1];
-  const isFirstSection = useRef(true);
+  const depth = useRef(trail.length);
   useEffect(() => {
-    if (!isFirstSection.current) audio.playPage();
-    isFirstSection.current = false;
-  }, [section]);
+    const isBack = trail.length < depth.current;
+    // A quiz starts with a sound of its own.
+    if (isBack || (trail.length > depth.current && !trail.includes('/mapple/play'))) audio.playPage(isBack);
+    depth.current = trail.length;
+  }, [trail.length]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -753,7 +752,8 @@ export default function App() {
           onOpenSound={() => setSoundOpen(true)}
           backTo={showMapple && mapple !== 'home' ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? 'Auction' : 'Meridian') : showCrew || (isSetup && !isStart) ? 'Meridian' : undefined}
           isHome={isStart}
-          onOpenRules={isStart || showMapple || showCrew || mp.snapshot?.settings.quiz ? undefined : () => setRulesOpen(true)}
+          onOpenRules={isStart || showCrew || (showMapple && mapple === 'learn') ? undefined : () => setRulesOpen(true)}
+          rulesKeys={isQuiz ? 'R H' : 'R'}
           onOpenCloud={() => setCloudOpen(true)}
           onOpenShortcuts={() => setShortcutsOpen(true)}
           accountInitial={
@@ -762,11 +762,10 @@ export default function App() {
               : null
           }
           onRequestRestart={handleRequestRestart}
-          lotProgressText={showCrew ? 'Crew' : showMapple ? 'Mapple' : showDaily ? (daily.play === 'daily' ? 'Daily' : 'Practice') : lotProgressText}
+          lotProgressText={showCrew ? 'Crew' : showMapple ? undefined : showDaily ? (daily.play === 'daily' ? 'Daily' : 'Practice') : lotProgressText}
           hideHeaderStart={!inOnlineRoom && playFormat !== 'local'}
           restartLabel={inOnlineRoom ? 'Leave Room' : 'New Game'}
           onStartFromHeader={handleStartFromHeader}
-          onScrollToSection={handleScrollToSection}
         />
 
         {inOnlineRoom && mp.connectionState === 'reconnecting' && (
@@ -981,7 +980,11 @@ export default function App() {
         </main>
       </div>
 
-      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      {isQuiz ? (
+        <GuideModal guide="mapple" open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      ) : (
+        <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      )}
       <CloudModal open={cloudOpen} onClose={() => setCloudOpen(false)} />
 
       <SoundModal open={soundOpen} onClose={() => setSoundOpen(false)} sound={sound} onChange={setSound} />
