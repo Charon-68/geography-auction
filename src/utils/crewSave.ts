@@ -39,12 +39,14 @@ export function localDay(date = new Date()): string {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 }
 
+export interface CrewToday {
+  played: number;
+  total: number;
+}
 /** How far today is, from this browser's last look at the board. Null when there is nothing to say. */
-export function crewProgress(uid: string | undefined): string | null {
+export function crewToday(uid: string | undefined): CrewToday | null {
   const [crew] = (uid && loadCrews(uid)) || [];
   if (!crew || !uid) return null;
   const games = crew.days.find((d) => d.dayKey === localDay())?.games ?? [];
-  const played = games.filter((g) => g.played.includes(uid)).length;
-  if (games.length > 0 && played === games.length) return 'All of today\u2019s games played.';
-  return played > 0 ? `${played} of ${games.length} played today.` : 'Today\u2019s three are waiting for you.';
+  return games.length > 0 ? { played: games.filter((g) => g.played.includes(uid)).length, total: games.length } : null;
 }

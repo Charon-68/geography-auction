@@ -54,8 +54,14 @@ async function visit(page: Page, path = '/'): Promise<void> {
   await page.getByRole('button', { name: 'Enter Meridian' }).waitFor({ state: 'detached' });
 }
 
-/** A quick Pass & Play match. */
+async function openAuction(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Auction', exact: true }).click();
+  await page.getByRole('tab', { name: 'Pass & Play' }).waitFor();
+}
+
+/** A quick Pass & Play match, from the start screen or the auction page. */
 async function startMatch(page: Page, { computer = false } = {}): Promise<void> {
+  if (new URL(page.url()).pathname !== '/auction') await openAuction(page);
   await page.getByRole('button', { name: '2 players' }).click();
   for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Decrease picks per player' }).click();
   if (computer) await page.getByRole('switch', { name: 'Computer plays seat 2' }).click();
@@ -185,14 +191,18 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Music, voice and vibration' }).click();
     await check('sound');
     await page.keyboard.press('Escape');
+    await openAuction(page);
+    await check('auction page');
     for (const format of ['Online Room', 'Daily']) {
       await page.getByRole('tab', { name: format }).click();
       await check(format);
     }
     await page.getByRole('button', { name: 'Play Daily' }).click();
     await check('daily desk');
-    await page.getByRole('button', { name: 'Back' }).click();
-    await page.getByRole('button', { name: /^Mapple The country quiz/ }).click();
+    await page.getByRole('button', { name: 'Back to Auction' }).click();
+    await page.getByRole('tab', { name: 'Pass & Play' }).click();
+    await page.getByRole('button', { name: 'Back to Meridian' }).click();
+    await page.getByRole('button', { name: 'Mapple', exact: true }).click();
     await page.getByRole('heading', { name: 'Mapple' }).waitFor();
     await check('Mapple');
     await page.getByRole('button', { name: /^Learn/ }).click();
@@ -221,7 +231,6 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('heading', { name: 'Crew' }).waitFor();
     await check('Crew as a guest');
     await page.getByRole('button', { name: 'Back' }).click();
-    await page.getByRole('tab', { name: 'Pass & Play' }).click();
     await startMatch(page);
     await page.getByRole('button', { name: 'Pass', exact: true }).waitFor();
     await check('auction desk');
@@ -238,7 +247,7 @@ test('every daily game opens from the start screen in one tap', async () => {
     (await list.getByRole('link').evaluateAll((links) => links.map((a) => a.getAttribute('href')))).sort(),
     GAME_IDS.filter((id) => !isOwnGame(id)).map((id) => GAMES[id].url as string).sort()
   );
-  // Every tile shows the game's logo (Mapple and FactMap have a drawn pin), and the names fit beside it.
+  // Every tile shows the game's logo (Mapple and FactMap have a drawn pin), and the names fit under it.
   const logos = await list.locator('img').evaluateAll((all) => Promise.all((all as HTMLImageElement[]).map(async (img) => {
     img.loading = 'eager';
     await img.decode();
@@ -253,12 +262,13 @@ test('every daily game opens from the start screen in one tap', async () => {
   await page.getByText('Place 1 of 12').waitFor();
   await page.goBack();
 
-  // The auction stays one tap away, and a friend with a room link does not have to scroll past the list.
-  await page.getByRole('button', { name: /^Auction/ }).click();
-  await page.waitForFunction(() => Math.abs(document.querySelector('h1')!.getBoundingClientRect().top - 80) < 40);
+  // A friend with a room link gets the join form, not the list.
   await visit(page, '/?room=ABCD');
-  const [form, games] = await Promise.all([page.getByLabel('Room code').boundingBox(), list.boundingBox()]);
-  assert.ok(form!.y < games!.y, 'the join form comes first');
+  assert.equal(await page.getByLabel('Room code').inputValue(), 'ABCD');
+  assert.equal(await list.count(), 0);
+  await page.getByRole('button', { name: 'Back to Meridian' }).click();
+  await list.waitFor();
+  assert.equal(new URL(page.url()).search, '', 'the room is out of the address');
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -352,11 +362,30 @@ test('Order it: drag, tap and keys place a card, and a card let go outside the l
 test('every screen is a page: Back, Forward and a reload lead where they should', async () => {
   const { page, context, errors } = await open();
   const path = () => new URL(page.url()).pathname;
-  await page.getByRole('button', { name: /^Mapple The country quiz/ }).click();
+  const start = page.getByRole('heading', { name: 'Daily games' });
+  await openAuction(page);
+  assert.equal(path(), '/auction');
+  await page.goBack();
+  await start.waitFor();
+  await page.goForward();
+  await page.getByRole('tab', { name: 'Pass & Play' }).waitFor();
+  await visit(page, '/auction');
+  await page.getByRole('tab', { name: 'Daily' }).click();
+  await page.getByRole('button', { name: 'Play Daily' }).click();
+  await page.getByText('Place 1 of 12').waitFor();
+  assert.equal(path(), '/daily');
+  await page.goBack();
+  await page.goForward();
+  await page.getByText('Place 1 of 12').waitFor();
+  await page.goBack();
+  await page.getByRole('tab', { name: 'Pass & Play' }).click();
+  await page.goBack();
+  await start.waitFor();
+  await page.getByRole('button', { name: 'Mapple', exact: true }).click();
   await page.getByRole('heading', { name: 'Mapple' }).waitFor();
   assert.equal(path(), '/mapple');
   await page.goBack();
-  await page.getByRole('tab', { name: 'Pass & Play' }).waitFor();
+  await start.waitFor();
   assert.equal(path(), '/');
   await page.goForward();
   await page.getByRole('heading', { name: 'Mapple' }).waitFor();
@@ -377,7 +406,7 @@ test('every screen is a page: Back, Forward and a reload lead where they should'
   await page.goBack();
   await page.getByRole('button', { name: 'Start Fresh' }).click();
   await page.getByRole('tab', { name: 'Pass & Play' }).waitFor();
-  assert.equal(path(), '/');
+  assert.equal(path(), '/auction');
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -429,6 +458,7 @@ test('it opens and plays offline after one visit', async () => {
 
 test('a closed tab can take its online seat back', async () => {
   const { page, context } = await open();
+  await openAuction(page);
   await page.getByRole('tab', { name: 'Online Room' }).click();
   await page.getByRole('button', { name: /Create/ }).last().click();
   await page.waitForURL(/room=/);
@@ -448,6 +478,13 @@ test('a closed tab can take its online seat back', async () => {
   const next = await context.newPage();
   await visit(next);
   await next.getByText(`You still have a seat in room ${room}`).waitFor();
+  const seat = await next.evaluate(() => ({ ...localStorage }));
+  await next.route('**/api/rooms/rejoin', (route) => route.fulfill({ status: 404, json: {} }));
+  await next.getByRole('button', { name: 'Rejoin' }).click();
+  await next.getByRole('alert').getByText(`Room ${room} is no longer open.`).waitFor();
+  await next.unroute('**/api/rooms/rejoin');
+  await next.evaluate((kept) => Object.assign(localStorage, kept), seat);
+  await visit(next);
   await next.getByRole('button', { name: 'Rejoin' }).click();
   await next.waitForURL(`**/?room=${room}`);
   await next.getByRole('button', { name: 'Leave Room' }).first().click();

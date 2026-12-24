@@ -49,7 +49,7 @@ function PracticeButtons({ onPlay }: { onPlay: (play: DailyPlay) => void }) {
   );
 }
 
-/** The Daily tab on the start screen. */
+/** The Daily tab on the auction page. */
 export function DailyPanel({ onPlay }: { onPlay: (play: DailyPlay) => void }) {
   const { user } = useAuth();
   const { dayKey, limits } = loadDaily(user?.uid);
@@ -504,7 +504,7 @@ function DailyResult({ state, save, onSubmitted, onPlay, onExit, onOpenCloud }: 
               <span aria-live="polite">{shareLabel}</span>
             </AtlasButton>
           )}
-          <AtlasButton variant="paper" onClick={onExit}>Back to start</AtlasButton>
+          <AtlasButton variant="paper" onClick={onExit}>Done</AtlasButton>
         </div>
       </div>
 

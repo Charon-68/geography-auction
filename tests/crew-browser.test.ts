@@ -171,7 +171,7 @@ test('a crew from the first invitation to leaving it', async () => {
   await visitApp(ben, '/crew');
 
   await ada.goBack();
-  await ada.getByText('2 of 3 played today.').waitFor();
+  await ada.getByText('2/3').waitFor();
   assert.equal(pathOf(ada), '/');
   await ada.goForward();
   await ada.getByRole('heading', { name: 'The Atlas Club' }).waitFor();
