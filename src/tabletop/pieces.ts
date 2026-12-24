@@ -749,7 +749,8 @@ const abacus: Piece = {
   },
 };
 
-function meeple(pen: Pen, at: Point, color: string, shade: string, lean: number): void {
+/** Large ones need more `slices`, or their side shows steps. */
+function meeple(pen: Pen, at: Point, color: string, shade: string, lean: number, slices = 5): void {
   const { ctx } = pen;
   const body = () => {
     ctx.beginPath();
@@ -769,11 +770,31 @@ function meeple(pen: Pen, at: Point, color: string, shade: string, lean: number)
   // Its thickness is the same figure drawn a few times, each a little further to the front.
   pen.facing(at, lean, () => {
     ctx.translate(0.05, -0.025);
-    for (let i = 0; i <= 5; i++) {
+    for (let i = 0; i <= slices; i++) {
       body();
-      pen.finish(i === 5 ? color : shade, i % 5 ? 0 : 1);
-      ctx.translate(-0.012, 0.006);
+      pen.finish(i === slices ? color : shade, i % slices ? 0 : 1);
+      ctx.translate(-0.06 / slices, 0.03 / slices);
     }
+  });
+}
+
+/** A colour in the shade. */
+const darker = (hex: string) => `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.74).toString(16).padStart(2, '0')).join('')}`;
+
+/** Somebody's own figure, large. */
+export const figure = (pen: Pen, at: Point, color: string) => meeple(pen, at, color, darker(color), 0, 40);
+
+/** The best three of `rows` on their podium, each in their own colour. */
+export function winners(pen: Pen, rows: { place: number; color: string }[]): void {
+  pen.shade([0.05, 0.08], 0.32, 0.12);
+  // Second, first and third, as on any podium.
+  [[1, -0.27, 0.24], [0, 0, 0.34], [2, 0.27, 0.16]].forEach(([i, x, h]) => {
+    const row = rows[i];
+    pen.box(x - 0.135, -0.13, 0, 0.27, 0.26, h, PAPER, CREAM, TAN);
+    if (!row) return;
+    pen.onWall([x, 0.13, h], () => pen.text(String(row.place), 0, h / 2, 0.12, INK, "800 100px 'Fraunces Variable', Georgia, serif"));
+    pen.shade([x, 0, h], 0.08, 0.2);
+    figure(pen, [x, 0, h], row.color);
   });
 }
 

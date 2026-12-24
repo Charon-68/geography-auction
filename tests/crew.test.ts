@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  addDays, crewView, dayClosesAt, GAME_IDS, gameInfo, gamesOf, GAMES, isCrewDayOpen, isOwnGame, nextChoiceWeek, pickerOf, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable, withNight, withoutResult, withResult,
+  addDays, crewView, dayClosesAt, GAME_IDS, gameInfo, gamesOf, GAMES, isCrewDayOpen, isOwnGame, nextChoiceWeek, pickerOf, points, readShares, seasonOf, seasonTable, typedResult, weekOf, weeksToLoad, weekTable, withNight, withoutResult, withResult, withStamp,
   type Crew, type CrewWeek, type GameId, type Result,
 } from '../src/engine/crew';
 import { allWeeks, crewHistory } from '../src/engine/crewHistory';
@@ -246,6 +246,22 @@ test('the first result stands, and undo removes only your own, in time', () => {
   assert.equal(withoutResult(withResult(week, 'c', share, 'auto', NOON)!, 'c', 'wordle', '2026-12-24', NOON), null);
 });
 
+test('friends stamp each other\u2019s results: one stamp each, changeable, never your own', () => {
+  const of = (week: CrewWeek | null) => week!.results['2026-12-24'].maptap!;
+  const week: CrewWeek = { results: { '2026-12-24': day({ a: 4, b: 2 }) }, nights: [] };
+  const on = { game: 'maptap', dayKey: '2026-12-24', uid: 'a' } as const;
+  const once = withStamp(week, 'b', { ...on, stamp: 'steal' });
+  assert.deepEqual([of(once).a.stamps, of(once).b.stamps, of(week).a.stamps], [{ b: 'steal' }, undefined, undefined]);
+  const both = withStamp(withStamp(once!, 'b', { ...on, stamp: 'bluff' })!, 'c', { ...on, stamp: 'bluff' });
+  assert.deepEqual(of(both).a.stamps, { b: 'bluff', c: 'bluff' });
+  assert.deepEqual(of(withStamp(both!, 'b', { ...on, stamp: null })).a.stamps, { c: 'bluff' });
+  assert.equal(withStamp(week, 'a', { ...on, stamp: 'steal' }), null, 'your own');
+  assert.equal(withStamp(week, 'b', { ...on, uid: 'c', stamp: 'steal' }), null, 'not played');
+  assert.equal(withStamp(week, 'b', { ...on, dayKey: '2026-12-23', stamp: 'steal' }), null, 'no such day');
+  const { games } = crewView(crewOf(['a', 'b', 'c']), { '2026-12-21': both! }, 'a', NOON).days.find((d) => d.dayKey === '2026-12-24')!;
+  assert.deepEqual(games.find((g) => g.game === 'maptap')!.results.map((r) => r.stamps), [{ b: 'bluff', c: 'bluff' }, {}]);
+});
+
 test('the wildcard is chosen by one friend at a time, in joining order', () => {
   const crew = crewOf(['a', 'b', 'c']);
   const weeks = Array.from({ length: 4 }, (_, i) => addDays('2026-12-21', 7 * i));
@@ -291,6 +307,35 @@ test('records count finished seasons and weeks, and titles go to last week', () 
   const before = crewHistory(crew, weeks, 'a', '2027-01-18', now - 1);
   assert.deepEqual([before.seasons, before.titles!.monday, before.titles!.climber], [[], mondays[2], []], 'nothing is won before the week has closed');
   assert.equal(crewHistory(crew, {}, 'a', '2026-12-24', NOON).titles, undefined);
+});
+
+test('a season is told in a few lines: best day, longest streak, closest rivals, most stamps', () => {
+  const mondays = Array.from({ length: 5 }, (_, i) => addDays('2026-12-21', 7 * i));
+  const crew = crewOf(['a', 'b', 'c'], { wild: Object.fromEntries(mondays.map((week) => [week, 'krillion'])) });
+  const weeks: Record<string, CrewWeek> = Object.fromEntries(mondays.slice(0, 4).map((week) => [week, { results: {}, nights: [] }]));
+  const play = (dayKey: string, scores: Record<string, number>) => (weeks[weekOf(dayKey)].results[dayKey] = day(scores));
+  play('2026-12-22', { a: 9, b: 5 });
+  play('2026-12-23', { a: 9, b: 5, c: 1 });
+  // Nine days in a row for c, over the edge of a week. a and b each win some, c never beats a.
+  for (let i = 0; i < 9; i++) play(addDays('2027-01-07', i), i % 2 ? { a: 4, b: 5, c: 1 } : { a: 5, b: 4, c: 1 });
+  play('2027-01-17', { a: 1, b: 1 });
+  weeks['2026-12-21'].results['2026-12-23'].maptap!.b.stamps = { a: 'steal', c: 'steal' };
+  weeks['2026-12-21'].results['2026-12-22'].maptap!.a.stamps = { b: 'bluff' };
+
+  const { seasons, running } = crewHistory(crew, weeks, 'a', '2027-01-18', at('2027-01-18T12:00Z'));
+  const three = weekTable(crew, '2026-12-21', weeks['2026-12-21']).find((r) => r.uid === 'a')!.days[2];
+  assert.deepEqual(seasons[0].recap, {
+    bestDay: { uid: 'a', dayKey: '2026-12-23', points: three },
+    streak: { uids: ['a', 'b', 'c'], days: 9 },
+    rivals: [{ uid: 'a', won: 21 }, { uid: 'b', won: 12 }],
+    stamps: { uids: ['b'], count: 2 },
+  });
+  assert.equal(running, undefined, 'only until the first season is over');
+  assert.equal(crewHistory(crew, weeks, 'a', '2027-01-18', at('2027-01-18T11:59Z')).running!.weeks[0], mondays[0], 'its last day can still be entered on the next Monday');
+
+  const early = crewHistory(crew, { [mondays[0]]: weeks[mondays[0]] }, 'a', '2026-12-24', NOON);
+  assert.deepEqual([early.seasons, early.running!.number, early.running!.weeks[0], early.running!.recap.streak], [[], 1, mondays[0], { uids: ['a', 'b'], days: 2 }]);
+  assert.equal(crewHistory(crew, {}, 'a', '2026-12-24', NOON).running, undefined, 'nothing to tell yet');
 });
 
 test('a friend\u2019s page has their streak, averages and the score between you', () => {

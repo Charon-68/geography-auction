@@ -2,15 +2,22 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
 import { after, before, test } from 'node:test';
 import { PROJECT_ID, signInTestUser } from './emulator';
 import { revealOrder } from '../src/engine/auction';
-import { dailyMode, dailySeed, dailyStandings, getUtcDayKey, playDaily } from '../src/engine/daily';
+import { createSeededRng, dailyMode, dailySeed, dailyStandings, getUtcDayKey, playDaily } from '../src/engine/daily';
 import { addDays, weekOf, type CrewView } from '../src/engine/crew';
 import type { CrewHistory } from '../src/engine/crewHistory';
 import { dailyBoard, quizForBoard, raceQuiz, type QuizPick } from '../src/engine/mapple';
 import { CITIES } from '../src/data/cities';
 import { FACTORS } from '../src/types/game';
+import { CHALLENGE_CODE, type ChallengeRow } from '../src/engine/challenge';
+import type { LearnRecord } from '../src/engine/learn';
+import { nextPair } from '../src/engine/taste';
+import type { Notes } from '../src/types/notes';
 import type { RoomSettings, RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
 
 const PORT = 3987;
@@ -25,24 +32,25 @@ const { privateKey } = crypto.generateKeyPairSync('rsa', {
 
 let server: ChildProcess;
 
-async function startServer(): Promise<void> {
-  server = spawn(process.execPath, ['dist/server.mjs'], {
+async function spawnServer(port = PORT, extra: Record<string, string> = {}): Promise<ChildProcess> {
+  const child = spawn(process.execPath, ['dist/server.mjs'], {
     stdio: ['ignore', 'ignore', 'inherit'],
     env: {
       ...process.env,
       NODE_ENV: 'production',
-      PORT: String(PORT),
+      PORT: String(port),
       RECEIPT_SECRET,
       FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({
         project_id: PROJECT_ID,
         client_email: `test@${PROJECT_ID}.iam.gserviceaccount.com`,
         private_key: privateKey,
       }),
+      ...extra,
     },
   });
   for (let i = 0; i < 100; i++) {
     try {
-      if ((await fetch(`${BASE}/api/health`)).ok) return;
+      if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return child;
     } catch {
       // not listening yet
     }
@@ -51,15 +59,19 @@ async function startServer(): Promise<void> {
   throw new Error('server did not start');
 }
 
-async function stopServer(): Promise<void> {
-  const exited = new Promise((r) => server.once('exit', r));
-  server.kill('SIGTERM');
+async function startServer(): Promise<void> {
+  server = await spawnServer();
+}
+
+async function stopServer(child = server): Promise<void> {
+  const exited = new Promise((r) => child.once('exit', r));
+  child.kill('SIGTERM');
   await exited;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function call(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; data: any }> {
-  const res = await fetch(BASE + path, {
+async function call(path: string, body?: unknown, headers: Record<string, string> = {}, base = BASE): Promise<{ status: number; data: any }> {
+  const res = await fetch(base + path, {
     method: body === undefined ? 'GET' : 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -83,7 +95,7 @@ function sign(receipt: SignedMatchReceipt): SignedMatchReceipt {
 }
 
 before(startServer);
-after(stopServer);
+after(() => stopServer());
 
 test('serves the app but not the server bundle', async () => {
   const index = await fetch(`${BASE}/`);
@@ -108,7 +120,13 @@ test('serves the app but not the server bundle', async () => {
 
 type TestUser = Awaited<ReturnType<typeof signInTestUser>>;
 /** Two signed-in players bid through a whole match. */
-async function playSignedMatch(names: [string, string], commission: RoomSettings['commission'], hotPotato = false, openNight?: (host: TestUser, guest: TestUser) => Promise<object>) {
+async function playSignedMatch(
+  names: [string, string],
+  commission: RoomSettings['commission'],
+  hotPotato = false,
+  openNight?: (host: TestUser, guest: TestUser) => Promise<object>,
+  midway?: () => Promise<void>
+) {
   const [alice, bob] = [await signInTestUser(names[0]), await signInTestUser(names[1])];
 
   const created = await call(
@@ -136,6 +154,7 @@ async function playSignedMatch(names: [string, string], commission: RoomSettings
   let sawBidding = false;
   for (let step = 0; snap.gameState?.phase !== 'RESULTS'; step++) {
     assert.ok(step < 100, 'match did not finish');
+    if (step === 5) await midway?.();
     await new Promise((r) => setTimeout(r, 30)); // stay under the per-IP rate limit
     const gs = snap.gameState!;
     if (gs.phase === 'REVEALING') snap = await act(host, { type: 'auction:revealComplete' });
@@ -484,6 +503,203 @@ test('an empty table stops, and carries on when somebody returns', async () => {
   assert.deepEqual([gameState!.phase, gameState!.lotNumber, gameState!.bidHistory.length], ['BIDDING', 1, 0]);
 });
 
+test('a match goes on after the server was restarted', async () => {
+  const { roomCode, host, guest, send, view, until } = await startRoom();
+  await until('BIDDING');
+  const buyer = (await view(host)).gameState!.activePlayerId === host.playerId ? host : guest;
+  await send(buyer, { type: 'auction:bid', amount: 30 });
+  await send(buyer === host ? guest : host, { type: 'auction:pass' });
+  await send(host, { type: 'auction:nextLot' });
+  await until('BIDDING');
+  await send(guest, { type: 'auction:setLimit', limit: 20 });
+  const before = await view(host);
+
+  await stopServer();
+  await startServer();
+  const [after, again] = await Promise.all([view(host), view(host)]); // both ask at once, and the room comes back once
+  assert.ok(after.rev! > before.rev!, 'browsers ignore a snapshot that looks older than theirs');
+  assert.equal(after.gameState!.lotNumber, 2);
+  assert.equal(after.gameState!.currentCity!.id, before.gameState!.currentCity!.id);
+  assert.deepEqual(after.gameState!.players, before.gameState!.players);
+  assert.deepEqual(after.members, before.members);
+  assert.equal(again.gameState!.lotNumber, 2);
+  assert.equal((await view(guest)).myLimit, 20, 'a private limit is still there');
+  assert.equal(after.myLimit, null, 'and still private');
+
+  const done = await until('SOLD_BANNER');
+  assert.equal(done.gameState!.lotNumber, 2, 'the clock runs again');
+  const stranger = await call(`/api/rooms/${roomCode}/state`, undefined, { ...bearer('x'.repeat(48)), 'X-Player-Id': host.playerId });
+  assert.equal(stranger.status, 401, 'a seat still needs its own key');
+  assert.equal((await call('/api/rooms/join', { roomCode: 'ZZZZ', playerName: 'X' })).status, 404);
+});
+
+test('a room whose host is gone gets another one, also after a restart', async () => {
+  const match = await startRoom();
+  const lobby = (await call('/api/rooms/create', { playerName: 'Ada', settings: {} })).data;
+  const waiting: string = lobby.roomCode;
+  await stopServer();
+  // As if both hosts had lost their connection a minute before the restart.
+  const saved = getFirestore(initializeApp({ projectId: PROJECT_ID }, 'saved rooms')).collection('savedRooms');
+  for (const code of [match.roomCode, waiting]) {
+    const doc = saved.doc(code);
+    const room = JSON.parse(gunzipSync((await doc.get()).get('state') as Buffer).toString());
+    Object.assign(room.members[0], { connected: false, disconnectedAt: Date.now() - 60_000 });
+    await doc.update({ state: gzipSync(JSON.stringify(room)) });
+  }
+  await startServer();
+  const hostIs = async (seat: Seat, room: string) => {
+    for (let i = 0; i < 30; i++) {
+      const { hostId } = (await call(`/api/rooms/${room}/state`, undefined, { ...bearer(seat.sessionToken), 'X-Player-Id': seat.playerId })).data.snapshot as RoomSnapshot;
+      if (hostId === seat.playerId) return true;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  };
+  assert.ok(await hostIs(match.guest, match.roomCode), 'the one who is still there runs the match');
+  // A stranger's request brings the lobby back, so it stands empty for a while before Ben comes.
+  assert.equal((await call(`/api/rooms/${waiting}/state`, undefined, { ...bearer('x'.repeat(48)), 'X-Player-Id': 'nobody' })).status, 401);
+  await new Promise((r) => setTimeout(r, 100));
+  const ben = (await call('/api/rooms/join', { roomCode: waiting, playerName: 'Ben' })).data as Seat;
+  assert.ok(await hostIs(ben, waiting), 'and whoever comes to a lobby without its host can start it');
+});
+
+test('during an update the new server takes a running room over from the old one', async () => {
+  const { roomCode, host, guest, view, until } = await startRoom({ citiesPerPlayer: 3 });
+  await until('BIDDING');
+  const active = (await view(host)).gameState!.activePlayerId === host.playerId ? host : guest;
+  const other = active === host ? guest : host;
+  const next = await spawnServer(PORT + 7);
+  const newBase = `http://127.0.0.1:${PORT + 7}`;
+  const act = (seat: Seat, message: object) => call('/api/rooms/action', { roomCode, playerId: seat.playerId, message }, bearer(seat.sessionToken), newBase);
+  try {
+    // Not saved yet, so only the old server knows about this bid.
+    await call('/api/rooms/action', { roomCode, playerId: active.playerId, message: { type: 'auction:bid', amount: 40 } }, bearer(active.sessionToken));
+    const stream = await fetch(`${BASE}/api/rooms/${roomCode}/stream`, { headers: { ...bearer(other.sessionToken), 'X-Player-Id': other.playerId } });
+    const closed = stream.text();
+    const taken = await act(other, { type: 'auction:pass' });
+    assert.equal(taken.status, 200, JSON.stringify(taken.data));
+    const { lastSold } = (taken.data.snapshot as RoomSnapshot).gameState!;
+    assert.deepEqual([lastSold?.playerId, lastSold?.price], [active.playerId, 40], 'the bid came along');
+    await closed; // the old server hangs up, so that the browser asks the new one
+  } finally {
+    await stopServer(next);
+  }
+  assert.equal((await view(host)).gameState!.soldCount, 1, 'and the old address finds it again');
+});
+
+test('plays are counted and crashes noted, for the owner only', async () => {
+  const [owner, other] = [await signInTestUser('owner'), await signInTestUser('other')];
+  const port = PORT + 7;
+  const base = `http://127.0.0.1:${port}`;
+  const own = () => spawnServer(port, { OWNER_UID: owner.uid });
+  let desk = await own();
+  try {
+    const count = (body: unknown) => call('/api/notes/count', body, {}, base);
+    for (const step of ['start', 'start', 'finish']) assert.equal((await count({ game: 'localPotato', step })).status, 200);
+    for (const odd of [{}, { game: 'constructor', step: 'start' }, { game: 'localPotato', step: '__proto__' }]) assert.equal((await count(odd)).status, 400, JSON.stringify(odd));
+    const crash = (message: string, at = '/c/ABCDEF?room=AB4K') => call('/api/notes/crash', { message, stack: `Error: ${message}\n    at Lot (/assets/index-x.js:1:2)`, at }, { 'User-Agent': 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36' }, base);
+    await crash('Cannot read lot 7');
+    await crash('Cannot read lot 12');
+
+    const read = (user: TestUser) => call('/api/notes', undefined, bearer(user.idToken), base);
+    assert.equal((await call('/api/notes', undefined, {}, base)).status, 401);
+    assert.equal((await read(other)).data.code, 'NOT_THE_OWNER');
+    assert.equal((await call('/api/notes', undefined, bearer(owner.idToken))).data.code, 'NOT_THE_OWNER', 'a server without an owner opens it to nobody');
+
+    // A restart in between: what was counted in memory is written first, and then added to.
+    await stopServer(desk);
+    desk = await own();
+    await count({ game: 'localPotato', step: 'start' });
+    const notes = (await read(owner)).data as Notes;
+    assert.equal(notes.days.length, 14);
+    const { dayKey, counts } = notes.days.at(-1)!;
+    assert.deepEqual([dayKey, counts['localPotato.start'], counts['localPotato.finish']], [getUtcDayKey(), 3, 1]);
+    assert.equal(notes.crashes.length, 1, 'the same crash with another number is one note');
+    const [note] = notes.crashes;
+    assert.deepEqual([note.times, note.message, note.page, note.browser], [2, 'Cannot read lot 12', '/c', 'Chrome 143, Android']);
+
+    assert.equal((await call('/api/notes/forget', { id: note.id }, bearer(other.idToken), base)).status, 403);
+    assert.deepEqual((await call('/api/notes/forget', { id: note.id }, bearer(owner.idToken), base)).data.crashes, []);
+  } finally {
+    await stopServer(desk);
+  }
+});
+
+test('a challenge: the same questions for a friend, one go each, and no place on the leaderboards', async () => {
+  const [ada, ben] = [await signInTestUser('ada'), await signInTestUser('ben')];
+  const board = 'border_world';
+  const as = (user?: TestUser) => (user ? bearer(user.idToken) : {});
+  /** Plays what `start` opens with the first `right` answers correct. */
+  const play = async (start: object, right: number, user?: TestUser, displayName?: string) => {
+    const opened = (await call('/api/mapple/start', start)).data;
+    const answers = quizForBoard(opened.board ?? board, opened.seed)!.questions!.map((q, i) => (i < right ? (q.answer ?? q.code) : ''));
+    await new Promise((r) => setTimeout(r, right * 400 + 60));
+    const sent = { ticket: opened.ticket, answers, timeMs: right * 400 + 60, displayName };
+    return { opened, sent, ...(await call('/api/mapple/finish', sent, as(user))) };
+  };
+
+  const mine = await play({ board }, 2, ada, 'Ada');
+  assert.equal(mine.data.entry.score, 2);
+  const code: string = mine.data.challenge;
+  assert.match(code, CHALLENGE_CODE);
+  assert.equal((await call(`/api/mapple/challenge/${code}`)).status, 404, 'nothing is kept until it is sent');
+  const make = () => call('/api/mapple/challenge', { signed: mine.data.signed, displayName: 'Ada <b>' }, as(ada));
+  const made = await make();
+  assert.equal(made.data.code, code);
+  assert.deepEqual((await make()).data, made.data, 'sending it twice changes nothing');
+  assert.equal((await call('/api/mapple/challenge', { signed: `${mine.data.signed}x` })).data.code, 'INVALID_RESULT');
+
+  const seen = (await call(`/api/mapple/challenge/${code}`)).data;
+  assert.deepEqual([seen.board, seen.rows.length, seen.rows[0].score, seen.rows[0].total], [board, 1, 2, 10]);
+  assert.ok(!JSON.stringify(seen).includes(mine.opened.seed), 'the questions stay secret until the clock runs');
+  assert.ok(!JSON.stringify(seen).includes(ada.uid));
+
+  const theirs = await play({ challenge: code }, 3, undefined, 'Cleo');
+  assert.equal(theirs.opened.seed, mine.opened.seed);
+  assert.deepEqual(theirs.data.rows.map((r: ChallengeRow) => [r.displayName, r.score, r.id === theirs.data.rowId]), [['Cleo', 3, true], ['Ada <b>', 2, false]]);
+  assert.equal(theirs.data.challenge, undefined);
+  const again = await call('/api/mapple/finish', theirs.sent);
+  assert.equal(again.data.rows.length, 2, 'a repeated answer from the same go is one row');
+
+  // The first go of an account stands, and nobody gets on a leaderboard with questions they may have seen.
+  await play({ challenge: code }, 1, ben, 'Ben');
+  const better = await play({ challenge: code }, 2, ben, 'Ben');
+  assert.deepEqual(better.data.rows.map((r: ChallengeRow) => [r.displayName, r.score]), [['Cleo', 3], ['Ada <b>', 2], ['Ben', 1]]);
+  const names = (await call(`/api/mapple/leaderboard?board=${board}`)).data.items.map((i: { displayName: string }) => i.displayName);
+  assert.deepEqual(names, ['Ada']);
+  assert.equal((await call('/api/mapple/start', { challenge: 'AAAAAAA' })).data.code, 'CHALLENGE_NOT_FOUND');
+  // Every made-up code costs a read, and the free database has only so many.
+  const tries: number[] = [];
+  for (let i = 0; i < 24; i++) tries.push((await call(`/api/mapple/challenge/AAAAA${'ABCDEFGHJKMNPQRSTUVWXYZ23'[i]}A`)).status);
+  assert.deepEqual([tries[0], tries.at(-1)], [404, 503], 'one address may only guess so often');
+  await new Promise((r) => setTimeout(r, 1000)); // that burst also used up this second's requests, which the next test needs
+
+  // What a chat app shows of the link.
+  const page = async (at: string) => (await fetch(`${BASE}/c/${at}`)).text();
+  const preview = await page(code);
+  assert.ok(preview.includes('content="Cleo got 3 of 10. Beat that."'), preview.slice(0, 1500));
+  assert.ok(!preview.includes('<b>'));
+  assert.ok((await page('AAAAAAA')).includes('content="Meridian: the geography auction game"'));
+
+  const daily = await call('/api/mapple/start', { board: dailyBoard() });
+  assert.equal((await call('/api/mapple/finish', { ticket: daily.data.ticket, answers: [], timeMs: 0 })).data.challenge, undefined, 'the daily has no link: it would give the answers away');
+});
+
+test('what somebody has learned is kept with the account, and two devices add up', async () => {
+  const [lena, other] = [await signInTestUser('lena'), await signInTestUser('other')];
+  const now = Date.now();
+  const learn = async (user: TestUser, record: unknown) => (await call('/api/mapple/learn', { record }, bearer(user.idToken))).data.record as LearnRecord;
+  const card = { step: 1, due: now + 86_400_000 };
+  assert.equal((await call('/api/mapple/learn', { record: { place: { FR: card }, flag: {} } })).status, 401);
+  assert.deepEqual(await learn(lena, { place: { FR: card }, flag: {} }), { place: { FR: card }, flag: {} });
+  assert.deepEqual(await learn(lena, { place: {}, flag: { DE: card } }), { place: { FR: card }, flag: { DE: card } });
+  assert.deepEqual(await learn(other, null), { place: {}, flag: {} }, 'nobody sees another one\u2019s');
+  // Rubbish is left out, and so is a date from a clock that is years ahead.
+  const odd = { place: { XX: card, IT: { step: 9, due: now }, ES: { step: 1, due: now * 2 }, PT: card }, flag: 7 };
+  assert.deepEqual(await learn(other, odd), { place: { PT: card }, flag: {} });
+  assert.deepEqual(await learn(lena, 'x'), { place: { FR: card }, flag: { DE: card } });
+});
+
 test('a rematch leaves out players who are gone', async () => {
   const created = await call('/api/rooms/create', { playerName: 'Host', settings: { citiesPerPlayer: 2, startingBudget: 100 } });
   const roomCode: string = created.data.roomCode;
@@ -509,10 +725,83 @@ test('a rematch leaves out players who are gone', async () => {
     } as Record<string, [Seat, string]>)[gs.phase] ?? [host, 'auction:nextLot'];
     snap = (await send(seat, { type, amount: 10 })).data.snapshot;
   }
+  const tv = await watchRoom(roomCode);
+  assert.equal((await tv.until((s) => s.gameState?.phase === 'RESULTS')).matchReceipt, null, 'a receipt names the accounts, so only players get it');
+  tv.hangUp();
+  assert.ok(snap.matchReceipt);
   await send(cal, { type: 'room:leave' });
   snap = (await send(host, { type: 'room:rematchShuffled' })).data.snapshot;
   assert.deepEqual(snap.gameState!.players.map((p) => p.name).sort(), ['Bea', 'Host']);
   assert.equal(snap.members.length, 2);
+});
+
+/** A TV on a room: keeps the newest snapshot it was sent. */
+async function watchRoom(roomCode: string) {
+  const line = new AbortController();
+  const res = await fetch(`${BASE}/api/rooms/${roomCode}/watch`, { signal: line.signal });
+  let shown: RoomSnapshot | undefined;
+  let isOver = false;
+  if (res.ok) {
+    void (async () => {
+      let text = '';
+      for await (const part of res.body!.pipeThrough(new TextDecoderStream())) {
+        const blocks = (text + part).split('\n\n');
+        text = blocks.pop()!;
+        for (const block of blocks) if (block.startsWith('data:')) shown = JSON.parse(block.slice(5)).snapshot;
+      }
+    })().catch(() => {}).finally(() => (isOver = true));
+  }
+  const until = async (isRight: (snapshot: RoomSnapshot) => unknown) => {
+    for (let i = 0; i < 100; i++) {
+      if (shown && isRight(shown)) return shown;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error(`the TV never showed it: ${JSON.stringify(shown)?.slice(0, 400)}`);
+  };
+  return { status: res.status, until, isOver: () => isOver, hangUp: () => line.abort() };
+}
+
+test('a TV opens a room, shows it without a seat, and is told nothing private', async () => {
+  const opened = await call('/api/rooms/create', { screen: true, settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100 } });
+  assert.deepEqual([opened.status, Object.keys(opened.data).sort()], [200, ['ok', 'roomCode']], 'a screen gets no seat and no key');
+  const { roomCode } = opened.data;
+  const tv = await watchRoom(roomCode);
+  assert.deepEqual((await tv.until((s) => s.hasTv)).members, [], 'and does not count as a player');
+
+  // The last one out leaves the room to the TV, and the next one in runs it.
+  const tryOut = (await call('/api/rooms/join', { roomCode, playerName: 'Ana' })).data as Seat;
+  await call('/api/rooms/action', { roomCode, playerId: tryOut.playerId, message: { type: 'room:leave' } }, bearer(tryOut.sessionToken));
+  await tv.until((s) => s.members.length === 0 && !s.hostId);
+  const [host, guest] = [
+    (await call('/api/rooms/join', { roomCode, playerName: 'Ana' })).data as Seat & { snapshot: RoomSnapshot },
+    (await call('/api/rooms/join', { roomCode, playerName: 'Ben' })).data as Seat,
+  ];
+  assert.deepEqual([host.snapshot.hostId, host.snapshot.hasTv], [host.playerId, true], 'phones know that a TV is on');
+
+  const send = (seat: Seat, message: object) => call('/api/rooms/action', { roomCode, playerId: seat.playerId, message }, bearer(seat.sessionToken));
+  await send(host, { type: 'room:start' });
+  const { players, activePlayerId } = (await tv.until((s) => s.gameState?.phase === 'BIDDING')).gameState!;
+  assert.equal(players.length, 2);
+  const [active, waiting] = activePlayerId === host.playerId ? [host, guest] : [guest, host];
+  await send(waiting, { type: 'auction:setLimit', limit: 20 });
+  await send(active, { type: 'auction:bid', amount: 30 });
+  const seen = await tv.until((s) => s.gameState?.currentBid === 30);
+  assert.deepEqual([seen.myLimit, seen.myNote, seen.myAnswers], [null, null, null]);
+  assert.ok(!/"total":[1-9]/.test(JSON.stringify(seen)), 'nor what a place is worth');
+
+  const crowd = await Promise.all([1, 2, 3, 4].map(() => watchRoom(roomCode)));
+  assert.deepEqual(crowd.map((one) => one.status).sort(), [200, 200, 200, 409], 'four screens are enough for one room');
+  for (const one of crowd) one.hangUp();
+  tv.hangUp();
+  const alone = await (async () => {
+    for (let i = 0; ; i++) {
+      const state = (await call(`/api/rooms/${roomCode}/state`, undefined, { ...bearer(host.sessionToken), 'X-Player-Id': host.playerId })).data.snapshot as RoomSnapshot;
+      if (!state.hasTv || i > 40) return state;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  })();
+  assert.equal(alone.hasTv, false, 'phones hear it when the TV is off');
+  assert.equal((await watchRoom('ZZZZ')).status, 404);
 });
 
 test('stamps reach the table, are throttled and leave the clock alone', async () => {
@@ -680,6 +969,8 @@ function crewCaller(user: { idToken: string }, displayName: string) {
     return call(`/api/crew${path}`, body && { displayName, ...body }, bearer(user.idToken));
   };
 }
+const mapTapOf = (dayKey: string, score: number) =>
+  `www.maptap.gg ${new Date(dayKey).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })}\nFinal score: ${score}`;
 const wordleOf = (dayKey: string, guesses: string) =>
   `Wordle ${Math.round((Date.parse(dayKey) - Date.parse('2021-06-19')) / 86_400_000).toLocaleString('en-US')} ${guesses}/6\n\n⬛🟨⬛⬛⬛`;
 const dayIn = (view: CrewView, dayKey: string) => view.days.find((d) => d.dayKey === dayKey)!;
@@ -714,11 +1005,24 @@ test('two friends share a crew and its results, and strangers see nothing', asyn
   assert.deepEqual(posted.data.results.map((r: { game: string; outcome: string }) => [r.game, r.outcome]), [['wordle', 'saved'], ['wordle', 'closed'], ['timeguessr', 'closed']]);
   assert.deepEqual(dayIn(posted.data.crews[0], today).games[0].results.map((r) => r.uid).sort(), [ada.uid, ben.uid].sort());
 
+  // Stamps on a friend's result. Undoing a result takes its stamps along.
+  const onAda = { crewId: mine.id, game: 'wordle', dayKey: today, uid: ada.uid };
+  const stampsOf = (res: Awaited<ReturnType<typeof asBen>>, uid: string) => dayIn(res.data.crews[0], today).games[0].results.find((r) => r.uid === uid)?.stamps;
+  assert.deepEqual(stampsOf(await asBen('/stamp', { ...onAda, stamp: 'steal' }), ada.uid), { [ben.uid]: 'steal' });
+  assert.deepEqual(stampsOf(await asBen('/stamp', { ...onAda, stamp: null }), ada.uid), {});
+  await asBen('/stamp', { ...onAda, stamp: 'hot' });
+  await asAda('/stamp', { ...onAda, uid: ben.uid, stamp: 'trap' });
+  assert.deepEqual(stampsOf(await asAda('/stamp', { ...onAda, stamp: 'trap' }), ada.uid), { [ben.uid]: 'hot' }, 'nobody stamps their own');
+  for (const bad of [{ stamp: 'boo' }, { stamp: 7 }, { stamp: 'toString' }, { game: 'chess' }, { dayKey: addDays(today, -9) }, { uid: '__proto__' }, { uid: 5 }]) {
+    assert.equal((await asBen('/stamp', { ...onAda, stamp: 'hot', ...bad })).status, 400, JSON.stringify(bad));
+  }
+  assert.equal((await asEve('/stamp', { ...onAda, stamp: 'hot' })).data.code, 'CREW_NOT_FOUND');
+
   const undone = await asBen('/undo', { game: 'wordle', dayKey: today });
   assert.equal(dayIn(undone.data.crews[0], today).games[0].results.length, 1, 'only his own is gone');
   assert.equal((await asBen('/undo', { game: 'wordle', dayKey: today })).data.code, 'TOO_LATE');
   const typed = await asBen('/result', { game: 'wordle', dayKey: today, score: 'x' });
-  assert.deepEqual([typed.data.results[0].text, typed.data.results[0].outcome], ['X/6', 'saved']);
+  assert.deepEqual([typed.data.results[0].text, typed.data.results[0].outcome, stampsOf(typed, ben.uid)], ['X/6', 'saved', {}]);
 
   for (const bad of [{ text: 'nice weather' }, { text: 5 }, {}, { game: 'chess', dayKey: today, score: '1' }, { game: 'wordle', dayKey: today, score: '9' }, { game: 'wordle', dayKey: today, score: 4 }]) {
     const res = await asBen('/result', bad);
@@ -768,9 +1072,12 @@ test('the owner runs the crew, and leaving hands it on', async () => {
   assert.equal((await asGus('/join', { code: renewed.code })).data.crews[0].members.length, 2, 'back in the same seat');
 
   await asFinn('/result', { text: wordleOf(today, '3') });
+  await asGus('/result', { text: mapTapOf(today, 700) });
+  await asFinn('/stamp', { ...set, game: 'maptap', dayKey: today, uid: gus.uid, stamp: 'hot' });
   assert.deepEqual((await asFinn('/leave', { ...set, eraseMine: true })).data.crews, []);
   const left = (await asGus('')).data.crews[0] as CrewView;
   assert.deepEqual([left.ownerUid, left.members.map((m) => m.uid), dayIn(left, today).games[0].played], [gus.uid, [gus.uid], []]);
+  assert.deepEqual(dayIn(left, today).games[1].results.map((r) => r.stamps), [{}], 'the stamps go with the player');
   assert.deepEqual((await asGus('/leave', set)).data.crews, []);
   assert.equal((await asFinn('/join', { code: renewed.code })).data.code, 'CREW_NOT_FOUND', 'an empty crew is gone');
 
@@ -828,6 +1135,9 @@ test('a game night is recorded by the server, once, for the crew it was opened f
   const { alice, bob, host, guest, snap } = await playSignedMatch(['nina', 'omar'], 'classic', true, async (nina, omar) => {
     two = await crewOfTwo(nina, omar);
     return { crewId: two.crew.id, today: getUtcDayKey() };
+  }, async () => {
+    await stopServer(); // an update in the middle of the evening
+    await startServer();
   });
   assert.equal(snap.crewName, 'Night Owls');
   await new Promise((r) => setTimeout(r, 300));
@@ -839,6 +1149,42 @@ test('a game night is recorded by the server, once, for the crew it was opened f
   // A room opened the usual way leaves no trace in the crew.
   await playSignedMatch(['nina', 'omar'], 'classic');
   assert.equal((await two.week()).nights.length, 1);
+});
+
+test('a crew taps its own taste, and an auction is scored by it', async () => {
+  const [ada, ben, eve] = [await signInTestUser('ada2'), await signInTestUser('ben2'), await signInTestUser('eve2')];
+  const { crew, asAda, asBen } = await crewOfTwo(ada, ben);
+  const rng = createSeededRng('online');
+  const taps = (n: number) => Array.from({ length: n }, (_, i) => nextPair(i, rng).map((c) => c.id));
+  const tasteOf = (res: Awaited<ReturnType<typeof asAda>>) => (res.data.crews as CrewView[])[0].taste;
+  const open = async (user: TestUser, settings: object = { commission: 'crew' }) =>
+    (await call('/api/rooms/create', { playerName: 'Host', settings, night: { crewId: crew.id, today: getUtcDayKey() } }, { 'X-Firebase-Id-Token': user.idToken })).data as Seat & { code?: string; roomCode: string; snapshot: RoomSnapshot };
+
+  assert.deepEqual(tasteOf(await asAda('/taste', { crewId: crew.id, taps: taps(12) })), { taps: 12, mine: 12, factors: [] });
+  assert.deepEqual(tasteOf(await asBen('')), { taps: 12, mine: 0, factors: [] });
+  for (const bad of [undefined, [['x', 'y']], 'x']) assert.equal((await asBen('/taste', { crewId: crew.id, taps: bad })).status, 400);
+  assert.equal((await crewCaller(eve, 'Eve')('/taste', { crewId: crew.id, taps: taps(1) })).data.code, 'CREW_NOT_FOUND');
+  assert.equal((await open(ada)).code, 'NO_TASTE_YET');
+
+  const enough = tasteOf(await asBen('/taste', { crewId: crew.id, taps: taps(20) }));
+  assert.deepEqual([enough.taps, enough.mine, enough.factors.length], [32, 20, 3]);
+  const { snapshot, roomCode, ...host } = await open(ada);
+  assert.deepEqual([snapshot.settings.commission, snapshot.settings.taste, snapshot.crewName], ['crew', enough.factors, 'Night Owls']);
+  const act = async (message: object) => (await call('/api/rooms/action', { roomCode, playerId: host.playerId, message }, bearer(host.sessionToken))).data.snapshot as RoomSnapshot;
+  assert.equal((await act({ type: 'room:updateSettings', settings: { commission: 'refuge', taste: ['tech'] } })).settings.commission, 'refuge');
+  const back = await act({ type: 'room:updateSettings', settings: { commission: 'crew' } });
+  assert.deepEqual([back.settings.commission, back.settings.taste], ['crew', enough.factors], 'nobody else decides what the taste is');
+  await call('/api/rooms/join', { roomCode, playerName: 'Ben' });
+  const started = await act({ type: 'room:start' });
+  assert.deepEqual([started.gameState!.commission, started.gameState!.taste], ['crew', enough.factors]);
+  assert.ok(!JSON.stringify(started).includes('favour'), 'what the taps add stays sealed with the score');
+
+  // Elsewhere there is no such commission.
+  const plain = (await call('/api/rooms/create', { playerName: 'Host', settings: { commission: 'crew', taste: ['tech'] } })).data;
+  assert.deepEqual([plain.snapshot.settings.commission, plain.snapshot.settings.taste], ['classic', undefined]);
+
+  await asBen('/leave', { crewId: crew.id, eraseMine: true });
+  assert.deepEqual(tasteOf(await asAda('')), { taps: 12, mine: 12, factors: [] });
 });
 
 test('a quick game can be raced: ten questions, the whole world only', async () => {

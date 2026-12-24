@@ -4,11 +4,11 @@ import type {
   NightRequest,
   RoomSettings,
   RoomSnapshot,
-  ServerMessage,
   SoundCuePayload,
   StampKind,
   StoredRoomSession,
 } from '../types/multiplayer';
+import { listenToRoom } from '../utils/roomStream';
 import { audio } from '../utils/sound';
 
 const SESSION_KEY = 'meridian_online_session_v1';
@@ -16,7 +16,6 @@ const SESSION_KEY = 'meridian_online_session_v1';
 const LAST_SEAT_KEY = 'meridian_last_seat_v1';
 const LAST_SEAT_MAX_AGE_MS = 3 * 60 * 60_000; // the server keeps an idle room no longer
 /** Waits between tries to get a seat back: about 90 seconds in all, enough for a sleeping server to wake. */
-const SILENCE_MS = 35_000;
 const RESTORE_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000, 20_000, 20_000, 20_000];
 
 function ordinal(n: number): string {
@@ -89,7 +88,7 @@ function saveStoredSession(session: StoredRoomSession | null): void {
   }
 }
 
-function playSoundCue(cue: SoundCuePayload): void {
+export function playSoundCue(cue: SoundCuePayload): void {
   switch (cue.type) {
     case 'reveal':
       audio.playReveal();
@@ -262,70 +261,28 @@ export function useMultiplayerRoom() {
         if (activeRunIdRef.current !== runId || !sessionRef.current) return;
         const controller = new AbortController();
         streamAbortRef.current = controller;
-        // A phone that changes network gets no error, only silence. The server pings every 15 seconds.
-        let silence = window.setTimeout(() => controller.abort(), SILENCE_MS);
-        const drop = () => controller.abort();
-        window.addEventListener('offline', drop);
-
         try {
-          const res = await fetch(`/api/rooms/${encodeURIComponent(session.roomCode)}/stream`, {
-            headers: {
-              Authorization: `Bearer ${session.sessionToken}`,
-              'X-Player-Id': session.playerId,
-              Accept: 'text/event-stream',
-            },
-            cache: 'no-store',
-            signal: controller.signal,
-          });
-
-          if (res.status === 401 || res.status === 404) {
-            clearRoomLocal('Room closed or session expired.');
-            return;
-          }
-          if (!res.ok || !res.body) {
-            throw new Error(`Stream HTTP ${res.status}`);
-          }
-
-          // Stream connected — clear fallback poll timer if running
-          if (pollTimerRef.current) {
-            window.clearInterval(pollTimerRef.current);
-            pollTimerRef.current = null;
-          }
-          setConnectionState('connected');
-
-          const reader = res.body.getReader();
-          const decoder = new TextDecoder();
-          let buffer = '';
-
-          while (activeRunIdRef.current === runId) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            window.clearTimeout(silence);
-            silence = window.setTimeout(drop, SILENCE_MS);
-            buffer += decoder.decode(value, { stream: true });
-
-            let sepIdx: number;
-            while ((sepIdx = buffer.indexOf('\n\n')) !== -1) {
-              const block = buffer.slice(0, sepIdx);
-              buffer = buffer.slice(sepIdx + 2);
-              const lines = block.split('\n');
-              for (const line of lines) {
-                if (!line.startsWith('data:')) continue;
-                const rawJson = line.slice(5).trim();
-                if (!rawJson) continue;
-                try {
-                  const msg = JSON.parse(rawJson) as ServerMessage;
-                  if (msg.type === 'room:state') {
-                    applySnapshot(msg.snapshot, false);
-                  } else if (msg.type === 'room:left') {
-                    clearRoomLocal(msg.reason);
-                    return;
-                  }
-                } catch {
-                  // ignore malformed chunk
-                }
+          const status = await listenToRoom(
+            `/api/rooms/${encodeURIComponent(session.roomCode)}/stream`,
+            { Authorization: `Bearer ${session.sessionToken}`, 'X-Player-Id': session.playerId },
+            controller,
+            () => {
+              // Stream connected — clear fallback poll timer if running
+              if (pollTimerRef.current) {
+                window.clearInterval(pollTimerRef.current);
+                pollTimerRef.current = null;
               }
+              setConnectionState('connected');
+            },
+            (msg) => {
+              if (activeRunIdRef.current !== runId) return;
+              if (msg.type === 'room:state') applySnapshot(msg.snapshot, false);
+              else if (msg.type === 'room:left') clearRoomLocal(msg.reason);
             }
+          );
+          if (status !== 200) {
+            if (activeRunIdRef.current === runId) clearRoomLocal('Room closed or session expired.');
+            return;
           }
         } catch {
           if (activeRunIdRef.current !== runId || !sessionRef.current) return;
@@ -335,9 +292,6 @@ export function useMultiplayerRoom() {
             void openStream();
           }, 3500);
           return;
-        } finally {
-          window.clearTimeout(silence);
-          window.removeEventListener('offline', drop);
         }
 
         if (activeRunIdRef.current === runId && sessionRef.current) {

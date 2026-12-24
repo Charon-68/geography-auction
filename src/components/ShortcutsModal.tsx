@@ -39,6 +39,10 @@ const GROUPS: { title: string; keys: [keys: string, action: string][] }[] = [
     ],
   },
   {
+    title: 'TV mode',
+    keys: [['F', 'Full screen']],
+  },
+  {
     title: 'Crew',
     keys: [
       ['1 – 3', 'Open today\u2019s games'],

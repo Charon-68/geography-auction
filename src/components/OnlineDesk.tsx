@@ -5,6 +5,7 @@ import type { FieldNote } from '../engine/hidden';
 import { FACTORS, type Player } from '../types/game';
 import { STAMPS, type StampEvent, type StampKind } from '../types/multiplayer';
 import { AtlasButton } from './AtlasControls';
+import { StampKeys } from './StampKeys';
 
 interface BidLimitProps {
   limit: number | null;
@@ -106,8 +107,8 @@ interface StampBarProps {
   onStamp: (stamp: StampKind) => void;
 }
 
-/** One-tap reactions, with the latest one shown beside its sender for two seconds. */
-export function StampBar({ stamp, players, onStamp }: StampBarProps) {
+/** The newest reaction, for two seconds. */
+export function useLatestStamp(stamp: StampEvent | null): StampEvent | null {
   const [shown, setShown] = useState<StampEvent | null>(null);
   const lastSeqRef = useRef(stamp?.seq); // a stamp from before this screen opened is old news
 
@@ -120,22 +121,17 @@ export function StampBar({ stamp, players, onStamp }: StampBarProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stamp?.seq]);
 
+  return shown;
+}
+
+/** One-tap reactions, with the latest one shown beside its sender. */
+export function StampBar({ stamp, players, onStamp }: StampBarProps) {
+  const shown = useLatestStamp(stamp);
   const sender = players.find((p) => p.id === shown?.playerId);
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <div role="group" aria-label="Reactions" className="flex flex-wrap gap-1.5">
-        {(Object.keys(STAMPS) as StampKind[]).map((kind) => (
-          <button
-            key={kind}
-            type="button"
-            onClick={() => onStamp(kind)}
-            className="min-h-9 rounded-lg border border-[#1F2922]/35 dark:border-[#39485A] bg-[#FCF8EE] dark:bg-[#1C2733] px-2.5 text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] transition-colors hover:border-[#1F2922] dark:hover:border-[#D9A744]"
-          >
-            {STAMPS[kind]}
-          </button>
-        ))}
-      </div>
+      <StampKeys label="Reactions" onStamp={onStamp} />
       <div aria-live="polite" className="min-h-9 flex items-center">
         <AnimatePresence mode="wait">
           {shown && sender && (

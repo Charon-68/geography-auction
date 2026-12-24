@@ -1,5 +1,5 @@
 import { INK, iso, Pen, type Ring } from './pen';
-import { PIECES, type Piece, type PieceName } from './pieces';
+import { figure, PIECES, winners, type Piece, type PieceName } from './pieces';
 
 const TABLE = '#E2D3B6';
 const SEAM = '#D3C2A1';
@@ -109,6 +109,19 @@ export function showPiece(canvas: HTMLCanvasElement, name: PieceName, { night, s
     pen.ctx.setTransform(unit * scale, 0, 0, unit * scale, canvas.width / 2, canvas.height - unit * scale * ground);
     PIECES[name].draw(pen, seconds);
   }, still);
+}
+
+/** Players as wooden figures: one of them alone, or the best three on their podium. */
+export function showPlayers(canvas: HTMLCanvasElement, players: { place: number; color: string }[], night: boolean): void {
+  const scale = fit(canvas);
+  const [wide, tall, ground] = players.length === 1 ? [0.37, 0.38, 0.05] : [1.1, 1.05, 0.31]; // in tiles
+  const unit = Math.min(canvas.width / wide, canvas.height / tall);
+  const pen = new Pen(canvas.getContext('2d')!, night, (1.35 * scale) / unit);
+  pen.ctx.setTransform(unit, 0, 0, unit, canvas.width / 2, canvas.height - unit * ground);
+  if (players.length === 1) {
+    pen.ctx.translate(-0.022, 0); // its thickness is on the right
+    figure(pen, [0, 0, 0], players[0].color);
+  } else winners(pen, players);
 }
 
 /** Side of a tile in pixels: smaller on a phone, so that a narrow strip still shows whole things. */

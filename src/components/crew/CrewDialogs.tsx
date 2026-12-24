@@ -5,14 +5,12 @@ import { GAME_IDS, GAMES, gameInfo, isOwnGame, typedResult, type CrewView, type 
 import { localDay } from '../../utils/crewSave';
 import { copyText, shareText } from '../../utils/share';
 import { moveChoice } from '../../utils/shortcuts';
-import { AtlasButton } from '../AtlasControls';
+import { AtlasButton, FIELD } from '../AtlasControls';
 import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
 import { Modal } from '../Modal';
 import { friendsOf, NoteLine } from './CrewParts';
 import type { Note } from './useCrew';
 
-export const FIELD =
-  'w-full rounded-lg border-[1.5px] border-[#BFA988] bg-[#FAF4E6] px-3.5 text-base font-semibold text-[#1F2922] focus:border-[#1F2922] focus:outline-none dark:border-[#39485A] dark:bg-[#0E141B] dark:text-[#EAE3D2] dark:focus:border-[#D9A744]';
 
 export function Field({ label, ...input }: { label: string; 'data-autofocus'?: boolean } & InputHTMLAttributes<HTMLInputElement>) {
   return (

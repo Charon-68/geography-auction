@@ -53,6 +53,7 @@ const GUIDES = {
       { title: 'Beat the clock', text: 'Most right answers wins. With equal answers, the faster time is better.' },
       { title: 'One answer each', text: 'A wrong tap or a skip counts as a miss and shows you the right answer. A wrong spelling costs nothing, so try again.' },
       { title: 'Practise what you missed', text: 'After a game you can replay only those countries, without a clock.' },
+      { title: 'Challenge a friend', text: 'Send your finished game as a link. They get the same questions, one try, and a place in your table.' },
     ],
     tip: 'Correct names count as soon as you type them. Short names such as UK, UAE and DRC work, and accents do not matter. Press Enter if you are unsure of the spelling.',
   },
@@ -66,8 +67,9 @@ const GUIDES = {
       { title: 'Win the race', text: 'Your best five days of the week count, so two days off cost nothing. You can still post yesterday\u2019s games until that day closes. Last week\u2019s winner wears the crown.' },
       { title: 'Pick a wildcard', text: 'It changes every Monday. You take turns choosing it, in the order you joined.' },
       { title: 'Meet for a game night', text: 'Play an auction, Hot Potato or a Mapple race together. The first match of the week counts double.' },
+      { title: 'This or that', text: 'Tap the place you would rather visit. After thirty taps, a game night can score places by what your crew likes.' },
     ],
-    tip: 'Tap a friend to see their streak, their averages and who beats whom.',
+    tip: 'Tap a result to stamp it. Tap a friend to see their streak, their averages and who beats whom.',
   },
 } satisfies Record<string, Guide>;
 

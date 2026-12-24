@@ -1,19 +1,64 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowUpRight, Check, Play, Undo2 } from 'lucide-react';
+import { ArrowUpRight, Check, Play, Stamp, Undo2 } from 'lucide-react';
 import { gameInfo, isOwnGame, typedResult, type CrewView, type DayView, type GameId, type GameView } from '../../engine/crew';
 import { getUtcDayKey } from '../../engine/daily';
-import { AtlasButton } from '../AtlasControls';
+import { STAMPS, type StampKind } from '../../types/multiplayer';
+import { AtlasButton, FIELD } from '../AtlasControls';
 import { Logo } from '../DailyGames';
 import { BODY, HEADING, MUTED } from '../DailyView';
-import { FIELD } from './CrewDialogs';
+import { StampKeys } from '../StampKeys';
 import { colorOf, friendsOf, nameOf, STRONG, Token } from './CrewParts';
+import { listOf } from './useCrew';
 
 const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
+/** What friends pressed on a result: every word once, with a dot in the colour of each of them. */
+function Stamps({ crew, me, stamps }: { crew: CrewView; me: string; stamps: Record<string, StampKind> }) {
+  const isStill = useReducedMotion();
+  return (
+    <div className="flex w-0 min-w-full flex-wrap gap-1.5 px-2 pb-2 empty:hidden">
+      <AnimatePresence initial={false}>
+        {(Object.keys(STAMPS) as StampKind[]).map((kind, i) => {
+          const from = Object.keys(stamps).filter((uid) => stamps[uid] === kind);
+          return from.length === 0 ? null : (
+            <motion.span
+              key={kind}
+              role="img"
+              aria-label={`${STAMPS[kind]}, from ${listOf(from.map((uid) => nameOf(crew, uid, me)))}`}
+              initial={isStill ? false : { opacity: 0, scale: 2, rotate: -20 }}
+              animate={{ opacity: 1, scale: 1, rotate: i % 2 ? 3 : -4 }}
+              exit={{ opacity: 0, scale: 0.8 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 22 }}
+              className="atlas-stamp inline-flex items-center gap-1 px-1.5 py-0.5 text-xs leading-none tracking-normal! text-[#A03D2A] dark:text-[#E5836B]"
+            >
+              {STAMPS[kind]}
+              {from.length > 3 && `×${from.length}`}
+              {from.length <= 3 && from.map((uid) => (
+                <span key={uid} style={{ backgroundColor: colorOf(crew, uid) }} className="h-2 w-2 rounded-full border border-[#1F2922]/40 dark:border-white/30" />
+              ))}
+            </motion.span>
+          );
+        })}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+interface ResultCardProps {
+  crew: CrewView;
+  me: string;
+  result: GameView['results'][number];
+  isBest: boolean;
+  onFriend: (uid: string) => void;
+  /** Whether the five stamps are out for this card. */
+  isStamping: boolean;
+  onStamping: (opener: HTMLElement) => void;
+}
+
 /** One friend's result: a card in their colour, with the grid they shared. */
-function ResultCard({ crew, me, result, isBest, onFriend }: { crew: CrewView; me: string; result: GameView['results'][number]; isBest: boolean; onFriend: (uid: string) => void }) {
-  const { uid, text, grid, how, points } = result;
+function ResultCard({ crew, me, result, isBest, onFriend, isStamping, onStamping }: ResultCardProps) {
+  const { uid, text, grid, how, points, stamps } = result;
   const isStill = useReducedMotion();
   const name = nameOf(crew, uid, me);
   const color = colorOf(crew, uid);
@@ -24,25 +69,21 @@ function ResultCard({ crew, me, result, isBest, onFriend }: { crew: CrewView; me
       animate={{ opacity: 1, scale: 1, rotate: 0 }}
       exit={{ opacity: 0, scale: 0.8 }}
       transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-      className="max-w-full"
+      style={{ backgroundColor: `color-mix(in srgb, ${color} 13%, var(--atlas-paper))`, borderColor: `color-mix(in srgb, ${color} 55%, var(--atlas-paper))` }}
+      className={`relative max-w-full rounded-lg border-[1.5px] ${Object.keys(stamps).length > 0 ? 'min-w-[8.5rem]' : 'min-w-[5.75rem]'}`}
     >
-      <button
-        type="button"
-        onClick={() => onFriend(uid)}
-        style={{ backgroundColor: `color-mix(in srgb, ${color} 13%, var(--atlas-paper))`, borderColor: `color-mix(in srgb, ${color} 55%, var(--atlas-paper))` }}
-        className="flex h-full max-w-full min-w-[5.75rem] flex-col rounded-lg border-[1.5px] px-2 pt-1.5 pb-2 text-left transition-transform hover:-translate-y-0.5 motion-reduce:transition-none"
-      >
+      <button type="button" onClick={() => onFriend(uid)} className="flex w-full flex-col rounded-lg px-2 pt-1.5 pb-2 text-left">
         <span className="flex w-full items-center gap-1.5">
           <Token crew={crew} uid={uid} className="h-6 w-6 text-[0.6875rem]" />
           <span className={`max-w-[6.5rem] min-w-0 flex-1 truncate text-xs ${STRONG}`}>{name}</span>
           <span
             title={isBest ? 'Best score' : undefined}
-            className={`rounded px-1 font-mono-tabular text-xs font-semibold ${isBest ? 'bg-[#E2B857] text-[#161F29] dark:bg-[#D9A744]' : 'text-[#434B3E] dark:text-[#B8B09E]'}`}
+            className={`ml-auto rounded px-1 font-mono-tabular text-xs font-semibold ${isBest ? 'bg-[#E2B857] text-[#161F29] dark:bg-[#D9A744]' : 'text-[#434B3E] dark:text-[#B8B09E]'}`}
           >
             +{points}
           </span>
         </span>
-        <span className={`mt-1 block font-mono-tabular text-lg leading-tight font-bold text-[#1F2922] dark:text-[#EAE3D2]`}>
+        <span className={`mt-1 block font-mono-tabular text-lg leading-tight font-bold text-[#1F2922] dark:text-[#EAE3D2] ${uid === me ? '' : 'pr-8'}`}>
           {text}
           {how === 'typed' && <span className="ml-1.5 font-sans text-xs font-medium text-[#434B3E] dark:text-[#B8B09E]">typed</span>}
         </span>
@@ -52,6 +93,19 @@ function ResultCard({ crew, me, result, isBest, onFriend }: { crew: CrewView; me
           </span>
         )}
       </button>
+      {uid !== me && (
+        <button
+          type="button"
+          onClick={(e) => onStamping(e.currentTarget)}
+          aria-expanded={isStamping}
+          aria-label={`Stamp ${name}\u2019s result`}
+          title="Stamp it"
+          className="absolute top-8 right-1 flex h-7 w-7 items-center justify-center rounded-md text-[#434B3E] transition-colors hover:text-[#A03D2A] aria-expanded:bg-[#1F2922] aria-expanded:text-[#FCF8EE] dark:text-[#B8B09E] dark:hover:text-[#E5836B] dark:aria-expanded:bg-[#EAE3D2] dark:aria-expanded:text-[#161F29]"
+        >
+          <Stamp className="h-4 w-4" />
+        </button>
+      )}
+      <Stamps {...{ crew, me, stamps }} />
     </motion.li>
   );
 }
@@ -114,11 +168,15 @@ interface CrewDayProps {
   onType: (game: GameId, score: string) => void;
   onUndo: (game: GameId) => void;
   onFriend: (uid: string) => void;
+  onStamp: (game: GameId, uid: string, stamp: StampKind | null) => void;
 }
 
-function GameRow({ crew, day, isToday, me, isBusy, onPlayOwn, onType, onUndo, onFriend, view, now, number }: Omit<CrewDayProps, 'title'> & { view: GameView; now: number; number: number }) {
+function GameRow({ crew, day, isToday, me, isBusy, onPlayOwn, onType, onUndo, onFriend, onStamp, view, now, number }: Omit<CrewDayProps, 'title'> & { view: GameView; now: number; number: number }) {
   const { game, slot, played, results, undoUntil } = view;
   const { name, url, about } = gameInfo(game);
+  const [stamping, setStamping] = useState<string | null>(null);
+  const opener = useRef<HTMLElement>(null); // gets the focus back when the stamps go away
+  const target = results.find((r) => r.uid === stamping);
   const isOwn = isOwnGame(game);
   const isOpen = !played.includes(me) && !day.isClosed;
   // Meridian's own dailies change at midnight UTC, everybody else's at the player's own midnight.
@@ -176,10 +234,26 @@ function GameRow({ crew, day, isToday, me, isBusy, onPlayOwn, onType, onUndo, on
         {/* Only what comes in while the page is open is stamped on. */}
         <AnimatePresence initial={false}>
           {results.map((result) => (
-            <ResultCard key={result.uid} {...{ crew, me, result, onFriend }} isBest={results.length > 1 && result.place === 1} />
+            <ResultCard key={result.uid} {...{ crew, me, result, onFriend }} isBest={results.length > 1 && result.place === 1} isStamping={result === target} onStamping={(button) => {
+                opener.current = button;
+                setStamping(result === target ? null : result.uid);
+              }} />
           ))}
         </AnimatePresence>
       </ul>
+      {target && (
+        <div className="mt-3">
+          <StampKeys
+            label={`Stamps for ${nameOf(crew, target.uid, me)}`}
+            chosen={target.stamps[me] ?? null}
+            onStamp={(stamp) => {
+              setStamping(null);
+              opener.current?.focus();
+              onStamp(game, target.uid, target.stamps[me] === stamp ? null : stamp);
+            }}
+          />
+        </div>
+      )}
     </article>
   );
 }

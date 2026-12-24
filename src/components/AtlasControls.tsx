@@ -19,6 +19,10 @@ interface AtlasButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 /** Tactile offset-shadow press button crafted like a wooden board-game token / ink stamp. */
+/** A text field; the height comes with it. */
+export const FIELD =
+  'w-full rounded-lg border-[1.5px] border-[#BFA988] bg-[#FAF4E6] px-3.5 text-base font-semibold text-[#1F2922] focus:border-[#1F2922] focus:outline-none dark:border-[#39485A] dark:bg-[#0E141B] dark:text-[#EAE3D2] dark:focus:border-[#D9A744]';
+
 export function AtlasButton({
   variant = 'forest',
   size = 'md',

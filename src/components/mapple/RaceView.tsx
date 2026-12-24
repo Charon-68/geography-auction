@@ -104,7 +104,7 @@ function ordinal(n: number): string {
   return ['1st', '2nd', '3rd'][n - 1] ?? `${n}th`;
 }
 
-function Countdown({ until, title, children }: { until: number; title: string; children: React.ReactNode }) {
+export function Countdown({ until, title, children }: { until: number; title: string; children: React.ReactNode }) {
   const [left, setLeft] = useState(() => Math.ceil((until - Date.now()) / 1000));
   useEffect(() => {
     if (left <= 0) return;

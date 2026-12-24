@@ -4,6 +4,7 @@ import { gameInfo, type CrewView, type GameId, type SavedShare } from '../../eng
 import type { CrewHistory } from '../../engine/crewHistory';
 import { callCrew, type CrewAnswer } from '../../services/crew';
 import { loadCrews, loadUnsent, localDay, storeCrews, storeUnsent } from '../../utils/crewSave';
+import { countPlay } from '../../utils/notes';
 import { audio } from '../../utils/sound';
 import { formatDay } from '../DailyView';
 
@@ -73,6 +74,9 @@ export function useCrew(user: User, displayName: string | undefined) {
     [call]
   );
 
+  /** Saves in the background: nothing on the page waits for it. */
+  const save = useCallback(async (path: string, body: object): Promise<boolean> => 'crews' in (await call(path, body)), [call]);
+
   const send = useCallback(
     async (body: { text: string } | { game: GameId; dayKey: string; score: string }): Promise<void> => {
       setIsBusy(true);
@@ -80,7 +84,10 @@ export function useCrew(user: User, displayName: string | undefined) {
       setIsBusy(false);
       if ('crews' in answer) {
         const next = describe(answer.results ?? []);
-        if (next.isGood) audio.playStampSlam(true);
+        if (next.isGood) {
+          audio.playStampSlam(true);
+          countPlay('crew');
+        }
         setNote(next);
       } else if ('text' in body && answer.code === 'OFFLINE') {
         storeUnsent(user.uid, body.text);
@@ -124,6 +131,6 @@ export function useCrew(user: User, displayName: string | undefined) {
     };
   }, [refresh]);
 
-  return { crews, isLoading, isBusy, note, setNote, act, send, loadHistory, refresh };
+  return { crews, isLoading, isBusy, note, setNote, act, save, send, loadHistory, refresh };
 }
 export type CrewActions = ReturnType<typeof useCrew>;

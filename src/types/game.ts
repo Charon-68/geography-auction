@@ -1,7 +1,8 @@
 export type PlayFormat = 'local' | 'online' | 'daily';
 export type GameMode = 'cities' | 'countries';
 
-export type CommissionId = 'classic' | 'heritage' | 'escape' | 'refuge';
+/** `crew` is a crew's own taste, and only exists in rooms opened for that crew. */
+export type CommissionId = 'classic' | 'heritage' | 'escape' | 'refuge' | 'crew';
 
 export type FactorKey =
   | 'economy'
@@ -54,6 +55,8 @@ export interface City {
   total: number;
   isoCode?: string;
   kind?: 'city' | 'country';
+  /** What a crew's own taps add to `total`, or take from it. */
+  favour?: number;
 }
 
 export interface AcquiredCity {
@@ -112,6 +115,8 @@ export type GamePhase =
 export interface AuctionGameState {
   mode: GameMode;
   commission: CommissionId;
+  /** What counts in the `crew` commission. */
+  taste?: FactorKey[];
   /** Players pay to push each place away; the first to stop receives it. See `engine/hotPotato.ts`. */
   hotPotato: boolean;
   phase: GamePhase;

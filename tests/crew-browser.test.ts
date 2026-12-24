@@ -79,6 +79,10 @@ test('a crew from the first invitation to leaving it', async () => {
   await visitApp(ada, link.pathname + link.search); // a member's own link leads straight to the board
   await score(ada, 'Ben').getByText('4/6').waitFor();
   await ada.getByRole('img', { name: 'The grid Ben shared' }).waitFor();
+  await ada.getByRole('button', { name: 'Stamp Ben\u2019s result' }).click();
+  await check(ada, 'stamps');
+  await ada.getByRole('group', { name: 'Stamps for Ben' }).getByRole('button', { name: 'Steal' }).click();
+  await score(ada, 'Ben').getByRole('img', { name: 'Steal, from You' }).waitFor();
   await paste(ada, wordle(3));
   await score(ada, 'You').getByText('3/6').waitFor();
   await check(ada, 'board');
@@ -119,6 +123,25 @@ test('a crew from the first invitation to leaving it', async () => {
   await adaContext.setOffline(false);
   await ada.getByText('Saved MapTap 812.').waitFor();
 
+  // Two places, one tap: saved a moment later, and counted for the whole crew.
+  const places = ada.getByRole('group', { name: 'Two places' }).getByRole('button');
+  const asked = await places.evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')).join());
+  await places.first().click();
+  await ada.getByText('1 of 30').waitFor();
+  await ada.waitForFunction((old) => [...document.querySelectorAll('[aria-label="Two places"] button')].map((b) => b.getAttribute('aria-label')).join() !== old, asked);
+  await Promise.all([ada.waitForResponse((r) => r.url().endsWith('/api/crew/taste') && r.ok()), places.last().click()]);
+  await ada.getByText('2 of 30').waitFor();
+  // A save that fails is tried again without another tap.
+  await ada.route('**/api/crew/taste', (route) => route.fulfill({ status: 503, json: { ok: false, message: 'Busy.' } }), { times: 1 });
+  await Promise.all([ada.waitForResponse((r) => r.url().endsWith('/api/crew/taste') && r.ok(), { timeout: 8000 }), places.first().click()]);
+  await ada.getByText('3 of 30').waitFor();
+  // A tap just before leaving the page is kept too.
+  await places.first().click();
+  await ada.getByText('4 of 30').waitFor();
+  await Promise.all([ada.waitForResponse((r) => r.url().endsWith('/api/crew/taste') && r.ok(), { timeout: 5000 }), ada.goBack()]);
+  await ada.goForward();
+  await ada.getByText('4 of 30').waitFor();
+
   await ada.getByRole('button', { name: /^Place \d: Ben/ }).waitFor();
   await check(ada, 'race');
   await ada.getByRole('button', { name: /^Place \d: Ben/ }).click();
@@ -140,6 +163,15 @@ test('a crew from the first invitation to leaving it', async () => {
   await visitApp(ben, `/crew?text=${encodeURIComponent('look at my cat')}`);
   await ben.getByRole('dialog', { name: /can.t read this one/ }).waitFor();
   await ben.keyboard.press('Escape');
+
+  // The season as a picture. This browser cannot share files, so it saves one.
+  await ben.evaluate(() => Object.defineProperty(navigator, 'canShare', { value: undefined }));
+  await ben.getByRole('heading', { name: 'Trophies' }).scrollIntoViewIfNeeded();
+  await ben.getByRole('img', { name: /^The Atlas Club\. Season 1, so far\. 1\. Ben, \d+ points\. .*Best day: Ben, / }).waitFor();
+  const [picture] = await Promise.all([ben.waitForEvent('download'), ben.getByRole('button', { name: 'Share the picture' }).click()]);
+  assert.equal(picture.suggestedFilename(), 'The Atlas Club season 1.png');
+  await ben.getByText('Saved with your downloads.').waitFor();
+  await check(ben, 'season');
 
   // The second to join chooses the second wildcard.
   await ada.getByText('Ben picks the wildcard').waitFor();
@@ -185,6 +217,27 @@ test('a crew from the first invitation to leaving it', async () => {
   await ben.getByRole('heading', { name: 'Invite your friends' }).waitFor();
   assert.deepEqual(found, []);
   assert.deepEqual([...adaErrors, ...benErrors], []);
+});
+
+test('what you learn on one device is known on the next', async () => {
+  const email = await newAccount('Lena');
+  const phone = await openApp(browser, '/mapple/learn', undefined, { width: 390 });
+  // Learned as a guest, before signing in.
+  await phone.page.getByRole('button', { name: 'Practise places' }).click();
+  for (let i = 0; i < 8; i++) {
+    await phone.page.getByRole('button', { name: 'Show the answer' }).click();
+    await phone.page.getByRole('button', { name: 'I knew it' }).click();
+  }
+  await phone.page.getByText('You knew all 8').waitFor();
+  const saved = phone.page.waitForResponse((r) => r.url().endsWith('/api/mapple/learn') && r.ok());
+  await signIn(phone.page, email);
+  await saved;
+
+  const laptop = await openApp(browser, '/mapple/learn', email, { width: 1280 });
+  await laptop.page.getByText('8 / 197 known').waitFor();
+  // Somebody else on that laptop starts with an empty map.
+  assert.deepEqual([...phone.errors, ...laptop.errors], []);
+  await Promise.all([phone.context.close(), laptop.context.close()]);
 });
 
 test('Android is offered the Share menu once', async () => {

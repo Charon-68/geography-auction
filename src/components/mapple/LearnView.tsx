@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Check, ChevronLeft, ChevronRight, Compass, Pause, Play, RotateCcw, Volume2, X } from 'lucide-react';
 import {
-  afterAnswer, dealRound, GAP_DAYS, gradeCard, lookAlikes, pairLookAlikes, statusOf, tourOrder, TRACKS, type LearnRecord, type Track,
+  afterAnswer, dealRound, GAP_DAYS, lookAlikes, pairLookAlikes, statusOf, tourOrder, TRACKS, type LearnRecord, type Track,
 } from '../../engine/learn';
 import { shuffle } from '../../engine/auction';
 import { continentOf, countryName, QUIZ_REGIONS, REGION_LABELS, regionCodes, type QuizRegion } from '../../engine/mapple';
 import { COUNTRY_FACTS } from '../../data/countryFacts';
 import type { LabelLook } from '../../utils/mapLabels';
-import { loadLearn, storeLearn } from '../../utils/mappleSave';
+import { countPlay } from '../../utils/notes';
 import { isTextField, openDialog } from '../../utils/shortcuts';
 import { audio } from '../../utils/sound';
 import { AtlasButton, AtlasSegmented } from '../AtlasControls';
@@ -16,6 +16,7 @@ import { CountryFlag } from '../CountryFlag';
 import { BODY, HEADING, MUTED } from '../DailyView';
 import { LearnMap, type Aim } from './LearnMap';
 import { LearnSearch } from './LearnSearch';
+import { useLearnRecord } from './useLearnRecord';
 import type { Mark } from './WorldMap';
 import { placeOf } from './worldData';
 
@@ -53,7 +54,8 @@ export function LearnView({ region, onRegionChange, canSpeak, onQuiz }: LearnVie
   const [look, setLook] = useState<LabelLook>('names');
   const [stage, setStage] = useState<Stage>(EXPLORE);
   const [aim, setAim] = useState<Aim>({ region });
-  const [record, setRecord] = useState<LearnRecord>(loadLearn);
+  const learned = useLearnRecord();
+  const { record } = learned;
   const codes = regionCodes(region);
 
   const say = (code: string) => audio.speak(countryName(code), 0.94);
@@ -79,6 +81,7 @@ export function LearnView({ region, onRegionChange, canSpeak, onQuiz }: LearnVie
   const practise = (track: Track) => {
     const mixed = shuffle([...codes]);
     const queue = dealRound(record[track], track === 'flag' ? pairLookAlikes(mixed) : mixed, Date.now());
+    countPlay('learn');
     audio.playReveal();
     setStage({ kind: 'practice', track, queue, isShown: false, total: queue.length, missed: [] });
     setAim(track === 'place' ? { code: queue[0] } : { region });
@@ -94,15 +97,14 @@ export function LearnView({ region, onRegionChange, canSpeak, onQuiz }: LearnVie
   const answer = (knew: boolean) => {
     if (stage.kind !== 'practice') return;
     const { track, queue, total } = stage;
-    const next = { ...record, [track]: gradeCard(record[track], queue[0], knew, Date.now()) };
-    setRecord(next);
-    storeLearn(next);
+    learned.answer(track, queue[0], knew);
     const missed = knew || stage.missed.includes(queue[0]) ? stage.missed : [...stage.missed, queue[0]];
     const rest = afterAnswer(queue, knew);
     if (knew) audio.playBid(total - rest.length);
     else audio.playPass();
     if (rest.length === 0) {
       audio.playVictory();
+      void learned.sync();
       setStage({ kind: 'summary', track, total, missed });
       setAim({ region });
     } else {

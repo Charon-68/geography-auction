@@ -34,13 +34,13 @@ export function buildDailyShareText(state: DailyState, dayKey: string, url: stri
 }
 
 /** A square per question, but only for short quizzes. No country names: friends may still play the same one. */
-export function buildMappleShareText(title: string, quiz: Quiz, answers: string[], timeMs: number, url: string): string {
+export function buildMappleShareText(title: string, quiz: Quiz, answers: string[], timeMs: number, url: string, isChallenge = false): string {
   const squares = quiz.questions && quiz.questions.length <= 20 ? quiz.questions.map((q, i) => (isRight(q, answers[i]) ? '🟩' : '🟥')).join('') : '';
   return [
     `Mapple · ${title}`,
     ...(squares ? [squares] : []),
     `${scoreQuiz(quiz, answers)} / ${quizTotal(quiz)} in ${formatClock(timeMs)}`,
-    url,
+    isChallenge ? `Beat me: ${url}` : url,
   ].join('\n');
 }
 
@@ -77,4 +77,22 @@ export async function shareText(text: string): Promise<'shared' | 'copied' | 'fa
     }
   }
   return (await copyText(text)) ? 'copied' : 'failed';
+}
+
+/** Call it straight from the tap: Safari opens its share sheet only then. Browsers that cannot share files save them. */
+export async function sharePicture(file: File): Promise<'shared' | 'saved'> {
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return 'shared';
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return 'shared';
+    }
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  return 'saved';
 }

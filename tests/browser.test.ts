@@ -4,6 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { GAME_IDS, GAMES, isOwnGame } from '../src/engine/crew';
+import { quizForBoard } from '../src/engine/mapple';
 import { problems, violations } from './a11y';
 
 /** Another port lets parts of this file run side by side (--test-name-pattern). */
@@ -526,6 +527,107 @@ test('the Learn page is played with the keyboard, remembers what you know, and E
   await context.close();
 });
 
+test('a broken page is reported once, and what gets played is counted', async () => {
+  const { page, context } = await open({ width: 390 });
+  const notes: string[] = [];
+  page.on('request', (r) => r.url().includes('/api/notes/') && notes.push(`${r.url().split('/').at(-1)} ${r.postData()}`));
+  await page.evaluate(() => {
+    for (const message of ['no such lot', 'no such lot', 'ResizeObserver loop limit exceeded', 'Failed to fetch']) window.dispatchEvent(new ErrorEvent('error', { message, error: new Error(message) }));
+    void Promise.reject(new TypeError('late trouble'));
+  });
+  await page.getByRole('button', { name: 'Mapple', exact: true }).click();
+  await page.getByRole('tab', { name: 'Daily' }).click();
+  await page.getByRole('button', { name: 'Play the daily' }).click();
+  await page.getByText('1 of 10').waitFor();
+  const crashes = notes.filter((n) => n.startsWith('crash')).map((n) => JSON.parse(n.slice(6)));
+  assert.deepEqual(crashes.map((c) => [c.message, c.at]), [['Error: no such lot', '/'], ['TypeError: late trouble', '/']]);
+  assert.deepEqual(notes.filter((n) => n.startsWith('count')), ['count {"game":"quizDaily","step":"start"}']);
+  await context.close();
+});
+
+test('a finished quiz becomes a link, and a friend plays the same questions once', async () => {
+  /** Plays the ten questions that `start` brings, with the first `right` answers correct. */
+  const play = async (page: Page, right: number, start: () => Promise<void>) => {
+    const opened = page.waitForResponse((r) => r.url().endsWith('/api/mapple/start'));
+    await start();
+    const { seed } = (await (await opened).json()) as { seed: string };
+    const questions = quizForBoard('odd_world', seed)!.questions!;
+    for (const [i, q] of questions.entries()) {
+      await page.getByText(`${i + 1} of 10`).waitFor();
+      const at = q.options!.indexOf(q.answer ?? q.code);
+      await page.waitForTimeout(350); // the server refuses answers faster than anyone can read
+      await page.keyboard.press(String((i < right ? at : (at + 1) % 4) + 1));
+      await page.getByRole('button', { name: 'Next' }).waitFor();
+      await page.keyboard.press('Enter');
+    }
+    return seed;
+  };
+  const ada = await open({ width: 390 });
+  await ada.context.addInitScript(() => {
+    Object.defineProperty(navigator, 'share', { value: undefined }); // Chrome on a Mac would open the real share sheet
+    navigator.clipboard.writeText = async (text) => void ((window as unknown as { sent: string }).sent = text);
+  });
+  await visit(ada.page, '/mapple');
+  await ada.page.getByRole('radio', { name: 'Odd one out' }).click();
+  const seed = await play(ada.page, 6, () => ada.page.getByRole('button', { name: 'Start', exact: true }).click());
+  await ada.page.getByRole('button', { name: 'Challenge a friend' }).click();
+  await ada.page.getByRole('dialog').getByLabel('Your name').fill('Ada');
+  assert.deepEqual(await problems(ada.page, 'who is asking'), []);
+  await ada.page.keyboard.press('Enter');
+  await ada.page.getByRole('button', { name: 'Link copied' }).waitFor();
+  const sent = await ada.page.evaluate(() => (window as unknown as { sent: string }).sent);
+  const link = /Beat me: https?:\/\/[^/]+(\/c\/\w{7})$/.exec(sent)?.[1];
+  assert.ok(link, sent);
+
+  const ben = await open({ width: 360, theme: 'dark' });
+  await visit(ben.page, link);
+  await ben.page.getByRole('heading', { name: 'Ada got 6 of 10.' }).waitFor();
+  assert.deepEqual(await problems(ben.page, 'challenge'), []);
+  await ben.page.getByLabel('Your name').fill('Ben');
+  assert.equal(await play(ben.page, 8, () => ben.page.getByRole('button', { name: 'Beat that' }).click()), seed);
+  await ben.page.getByRole('heading', { name: 'You beat Ada.' }).waitFor();
+  assert.deepEqual(await problems(ben.page, 'challenge result'), []);
+  // As if his score had never arrived: the next visit sends it.
+  await ben.page.evaluate(() => {
+    const key = 'meridian_mapple_challenges_v1';
+    localStorage.setItem(key, localStorage.getItem(key)!.replace(/,"rowId":"\w+"/, ''));
+  });
+  await visit(ben.page, link);
+  await ben.page.getByRole('heading', { name: 'You beat Ada.' }).waitFor(); // no second go
+  await ben.page.getByRole('button', { name: 'All games' }).click();
+  await ben.page.getByRole('button', { name: 'Start', exact: true }).waitFor();
+  assert.equal(new URL(ben.page.url()).pathname, '/mapple');
+
+  // The sender knows the questions, so their own link shows them the table.
+  await visit(ada.page, link);
+  await ada.page.getByRole('heading', { name: 'Ben is still ahead.' }).waitFor();
+  assert.deepEqual([...ada.errors, ...ben.errors], []);
+  await Promise.all([ada.context.close(), ben.context.close()]);
+});
+
+test('the Daily ends with the perfect game and the bid that cost most', async () => {
+  const { page, context, errors } = await open({ width: 390, theme: 'dark' });
+  await visit(page, '/daily');
+  const next = page.getByRole('button', { name: /^(Next place|Reveal the scores)$/ });
+  for (let lot = 1; lot <= 12; lot++) {
+    await page.getByRole('heading', { name: `Place ${lot} of 12` }).waitFor();
+    await page.keyboard.press(lot % 2 ? '2' : 'p');
+    if (lot % 2) await page.keyboard.press('Enter');
+    await next.waitFor();
+    const isOver = (await next.innerText()).startsWith('Reveal');
+    await page.keyboard.press('Enter');
+    if (isOver) break;
+  }
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await page.getByRole('button', { name: 'View Full Standings' }).click();
+  const perfect = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Your perfect game' }) });
+  await perfect.getByText(/cost you|later\.|And you played it/).waitFor();
+  assert.equal(await perfect.locator('li').count(), 3);
+  assert.deepEqual(await problems(page, 'Daily result'), []);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('it opens and plays offline after one visit', async () => {
   const { page, context, errors } = await open({ serviceWorkers: 'allow' });
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
@@ -535,6 +637,76 @@ test('it opens and plays offline after one visit', async () => {
   await ourTurn(page).waitFor({ timeout: 15_000 });
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+test('a TV opens a room, two phones bid in front of it, and it finds its own way back', async () => {
+  const tv = await open({ width: 1280, height: 720 });
+  await visit(tv.page, '/tv');
+  await tv.page.getByRole('button', { name: 'Auction', exact: true }).click();
+  await tv.page.waitForURL(/\/tv\/\w{4}$/);
+  const room = tv.page.url().slice(-4);
+  await tv.page.getByRole('img', { name: `QR code to join room ${room}` }).waitFor();
+  /** A TV has no scroll wheel, and is read from the sofa. */
+  const fitsTheTv = async (screen: string) => {
+    assert.deepEqual(await problems(tv.page, screen), []);
+    assert.deepEqual(
+      await tv.page.evaluate(() => {
+        const small = [...document.querySelectorAll('main *')].filter(
+          (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) && el.getClientRects().length && !el.closest('.sr-only, svg') && parseFloat(getComputedStyle(el).fontSize) < 15
+        );
+        return { hidden: Math.max(0, document.documentElement.scrollHeight - innerHeight), small: small.map((el) => el.textContent) };
+      }),
+      { hidden: 0, small: [] },
+      screen
+    );
+  };
+  const phones = [];
+  for (const name of ['Ana', 'Ben']) {
+    const { page, context, errors } = await open({ width: 390, height: 740 });
+    await visit(page, `/?room=${room}`);
+    await page.getByLabel('Your name').fill(name);
+    await page.getByRole('button', { name: 'Join Room' }).click();
+    await tv.page.getByText(name, { exact: true }).waitFor();
+    phones.push({ name, page, context, errors });
+  }
+  await fitsTheTv('TV lobby');
+
+  await phones[0].page.getByRole('button', { name: 'Start Auction' }).click();
+  await tv.page.getByRole('heading', { name: /^Lot 1/ }).waitFor();
+  const turns = phones.map(({ page }) => page.getByRole('heading', { name: 'Your turn' }));
+  await Promise.any(turns.map((turn) => turn.waitFor()));
+  const [bidder, other] = (await turns[0].isVisible()) ? phones : [phones[1], phones[0]];
+  assert.deepEqual(
+    await bidder.page.evaluate(() => ({ postcards: document.querySelectorAll('figure').length, hidden: document.documentElement.scrollHeight - innerHeight > 200 })),
+    { postcards: 0, hidden: false },
+    'a phone in front of the TV is a paddle and nothing else'
+  );
+  await bidder.page.getByRole('button', { name: '$20', exact: true }).click();
+  await tv.page.getByText('$20', { exact: true }).first().waitFor();
+  await fitsTheTv('TV bidding');
+  await other.page.getByRole('button', { name: 'Pass', exact: true }).click();
+  await tv.page.getByText('Sold · $20').waitFor();
+  await tv.page.getByText(`${bidder.name} wins!`).waitFor();
+
+  // Nobody sits next to a TV to press reload.
+  await tv.context.setOffline(true);
+  await tv.page.getByText('Connection lost. Trying again…').waitFor();
+  await tv.context.setOffline(false);
+  await tv.page.getByText('Connection lost. Trying again…').waitFor({ state: 'detached' });
+
+  // A friend who plays along from elsewhere needs the whole auction on their own screen.
+  await other.page.getByRole('button', { name: 'Show everything here' }).click();
+  await other.page.locator('figure').first().waitFor();
+
+  await tv.page.keyboard.press('Escape');
+  await tv.page.waitForURL('**/tv');
+  await tv.page.getByLabel('Room code').fill('ZZZZ');
+  await tv.page.getByRole('button', { name: 'Show it' }).click();
+  await tv.page.getByText('Room ZZZZ is not open.').waitFor();
+  for (const { errors, context } of [...phones, tv]) {
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
 });
 
 test('a closed tab can take its online seat back', async () => {

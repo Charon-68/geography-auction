@@ -3,9 +3,13 @@ import App from './App.tsx';
 import { CrashScreen } from './components/CrashScreen.tsx';
 import { AuthProvider } from './contexts/AuthContext.tsx';
 import { watchInstall } from './utils/install.ts';
+import { countPlay, reportCrash } from './utils/notes.ts';
 import './index.css';
 
 watchInstall();
+countPlay('visit');
+window.addEventListener('error', (event) => reportCrash(event.error ?? event.message));
+window.addEventListener('unhandledrejection', (event) => reportCrash(event.reason));
 
 // A deploy deletes the old build's files. A tab from before it reloads once when it needs one of them.
 const RELOADED_KEY = 'meridian_reloaded_at';

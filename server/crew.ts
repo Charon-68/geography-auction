@@ -1,12 +1,14 @@
 import crypto from 'node:crypto';
 import type { Express, Request } from 'express';
 import {
-  crewView, FIRST_GAMES, GAMES, gamesOf, isCrewDayOpen, isGameOf, MAX_CREWS, MAX_MEMBERS, membersHere, nextChoiceWeek, pickerOf, readShares, typedResult, weekOf, weeksToLoad,
-  withNight, withoutResult, withResult, addDays,
+  crewView, daysToShow, FIRST_GAMES, GAMES, gamesOf, isCrewDayOpen, isGameOf, MAX_CREWS, MAX_MEMBERS, membersHere, nextChoiceWeek, pickerOf, readShares, typedResult, weekOf, weeksToLoad,
+  withNight, withoutResult, withResult, withStamp, addDays,
   type Crew, type CrewWeek, type CrewView, type GameId, type Outcome, type Result, type SavedShare, type Share,
 } from '../src/engine/crew';
+import { STAMPS, type StampKind } from '../src/types/multiplayer';
 import { allWeeks, crewHistory } from '../src/engine/crewHistory';
 import { getUtcDayKey } from '../src/engine/daily';
+import { favoursOf, tasteView, withTaps, type TasteRules } from '../src/engine/taste';
 import type { DurableMatchLedger, VerifiedFirebaseUser } from './firebaseAdmin';
 
 /** No letters or digits that look alike. */
@@ -25,7 +27,10 @@ const notFound = () => new Refusal(404, 'CREW_NOT_FOUND', 'That crew was not fou
 
 /** A room that plays for a crew. */
 export interface CrewNight {
+  crewId: string;
   crewName: string;
+  /** The day it was opened on, as the browser named it. */
+  today: unknown;
   /** Enters a finished match, with what each player is ranked by, by uid. Only the crew's members count. */
   record: (game: string, scores: Record<string, number>) => Promise<void>;
 }
@@ -52,6 +57,27 @@ function crewName(raw: unknown): string {
   const name = typeof raw === 'string' ? raw.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) : '';
   if (!name) throw new Refusal(400, 'INVALID_NAME', 'Give your crew a name.');
   return name;
+}
+
+export function crewNight(ledger: DurableMatchLedger, { crewId, crewName, today }: Pick<CrewNight, 'crewId' | 'crewName' | 'today'>): CrewNight {
+  return {
+    crewId,
+    crewName,
+    today,
+    record: async (game, scores) => {
+      try {
+        const now = Date.now();
+        const crew = await ledger.updateCrew(crewId, () => null);
+        if (!crew) return; // everybody has left, and the crew is gone
+        const theirs = Object.fromEntries(membersHere(crew).flatMap((m) => (Object.hasOwn(scores, m.uid) ? [[m.uid, scores[m.uid]]] : [])));
+        // A night belongs to the evening it began on, also when it ends after midnight.
+        const week = [weekOf(dayOf({ body: { today }, now })), crew.startedWeek].sort()[1];
+        await ledger.updateWeek(crewId, week, (stored) => withNight(stored, { at: now, name: game, scores: theirs }));
+      } catch (err) {
+        console.error('Crew could not record a game night:', err instanceof Error ? err.message : 'unknown error');
+      }
+    },
+  };
 }
 
 /** Friends' daily games on one board. Every route answers with the player's crews as they are allowed to see them. */
@@ -204,6 +230,27 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
     if (!isUndone) throw new Refusal(409, 'TOO_LATE', 'This result can no longer be taken back.');
   });
 
+  route('post', '/stamp', async ({ user, body, now }) => {
+    const { crewId, game, dayKey, uid, stamp } = body;
+    const crew = (await crewsOf(user.uid)).find((c) => c.id === crewId);
+    if (!crew) throw notFound();
+    const isStamp = stamp === null || (typeof stamp === 'string' && Object.hasOwn(STAMPS, stamp));
+    const isGame = typeof game === 'string' && Object.hasOwn(GAMES, game);
+    if (!isStamp || !isGame || !daysToShow(now).includes(dayKey as string) || !crew.members.some((m) => m.uid === uid)) {
+      throw new Refusal(400, 'INVALID_STAMP', 'That result cannot be stamped.');
+    }
+    const on = { game: game as GameId, dayKey: dayKey as string, uid: uid as string, stamp: stamp as StampKind | null };
+    await ledger.updateWeek(crew.id, weekOf(on.dayKey), (week) => withStamp(week, user.uid, on));
+  });
+
+  route('post', '/taste', async ({ user, body }) => {
+    await update(body.crewId, user.uid, (crew) => {
+      const taste = Array.isArray(body.taps) && withTaps(crew.taste, user.uid, body.taps);
+      if (!taste) throw new Refusal(400, 'INVALID_TAPS', 'Those places cannot be compared.');
+      return { ...crew, taste };
+    });
+  });
+
   route('post', '/settings', async ({ user, body, now }) => {
     const { crewId, name, word, map, wild, remove, newLink } = body;
     await update(crewId, user.uid, (crew) => {
@@ -251,7 +298,7 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
       await Promise.all(weeks.map((week) => ledger.updateWeek(crew.id, week, (stored) => withoutPlayer(stored, user.uid))));
     }
     const left = await update(crewId, user.uid, (crew) => {
-      const rest: Crew = eraseMine === true ? { ...crew, members: crew.members.filter((m) => m.uid !== user.uid) } : withoutMember(crew, user.uid, getUtcDayKey(new Date(now)));
+      const rest: Crew = eraseMine === true ? { ...crew, members: crew.members.filter((m) => m.uid !== user.uid), ...(crew.taste && { taste: withTaps(crew.taste, user.uid, null)! }) } : withoutMember(crew, user.uid, getUtcDayKey(new Date(now)));
       return { ...rest, ownerUid: crew.ownerUid === user.uid ? (membersHere(rest)[0]?.uid ?? '') : crew.ownerUid };
     });
     if (membersHere(left).length === 0) await ledger.deleteCrew(left.id);
@@ -259,27 +306,15 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
 
   return {
     /** For a new room. Refuses anyone who is not in that crew. */
-    async openNight(uid: string | undefined, request: unknown): Promise<CrewNight> {
+    async openNight(uid: string | undefined, request: unknown, settings: unknown): Promise<{ night: CrewNight; taste?: TasteRules }> {
       if (!uid) throw new Refusal(401, 'AUTH_REQUIRED', 'Sign in to start a game night.');
       const { crewId, today } = (request ?? {}) as Record<string, unknown>;
       const crew = (await crewsOf(uid)).find((c) => c.id === crewId);
       if (!crew) throw notFound();
-      return {
-        crewName: crew.name,
-        record: async (game, scores) => {
-          try {
-            const now = Date.now();
-            const current = await ledger.updateCrew(crew.id, () => null);
-            if (!current) return; // everybody has left, and the crew is gone
-            const theirs = Object.fromEntries(membersHere(current).flatMap((m) => (Object.hasOwn(scores, m.uid) ? [[m.uid, scores[m.uid]]] : [])));
-            // A night belongs to the evening it began on, also when it ends after midnight.
-            const week = [weekOf(dayOf({ body: { today }, now })), crew.startedWeek].sort()[1];
-            await ledger.updateWeek(crew.id, week, (stored) => withNight(stored, { at: now, name: game, scores: theirs }));
-          } catch (err) {
-            console.error('Crew could not record a game night:', err instanceof Error ? err.message : 'unknown error');
-          }
-        },
-      };
+      const { factors } = tasteView(crew.taste, uid);
+      const { commission } = (settings ?? {}) as Record<string, unknown>;
+      if (commission === 'crew' && factors.length === 0) throw new Refusal(409, 'NO_TASTE_YET', 'Your crew needs a few more taps first.');
+      return { night: crewNight(ledger, { crewId: crew.id, crewName: crew.name, today }), taste: factors.length > 0 ? { factors, favours: favoursOf(crew.taste!) } : undefined };
     },
 
     /** Enters a daily of our own that this server has just scored. A failure here must not touch the daily itself. */
@@ -296,8 +331,10 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
 /** A week without any trace of one player, or null if there is none. */
 function withoutPlayer(week: CrewWeek, uid: string): CrewWeek | null {
   const drop = <T>(byUid: Record<string, T>) => Object.fromEntries(Object.entries(byUid).filter(([key]) => key !== uid));
+  const unstamped = (all: Record<string, Result>) =>
+    Object.fromEntries(Object.entries(all).map(([key, result]) => [key, result.stamps ? { ...result, stamps: drop(result.stamps) } : result]));
   const results = Object.fromEntries(
-    Object.entries(week.results).map(([day, games]) => [day, Object.fromEntries(Object.entries(games).map(([game, all]) => [game, drop(all)]))])
+    Object.entries(week.results).map(([day, games]) => [day, Object.fromEntries(Object.entries(games).map(([game, all]) => [game, unstamped(drop(all))]))])
   );
   const nights = week.nights.map((night) => ({ ...night, scores: drop(night.scores) }));
   return JSON.stringify({ results, nights }) === JSON.stringify({ results: week.results, nights: week.nights }) ? null : { results, nights };
