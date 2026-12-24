@@ -51,7 +51,7 @@ const winnersOf = (rows: { uid: string; place: number; points: number }[]) => ro
 
 /** An average of values, turned back into the number that game shows. */
 function averageText(game: GameId, mean: number): string {
-  const shown = { wordle: 7 - mean, connections: 4 - mean, travle: -mean, meridian: mean / 5 }[game as string] ?? mean;
+  const shown = { wordle: 7 - mean, connections: 4 - mean, travle: 0 - mean, meridian: mean / 5 }[game as string] ?? mean;
   return shown.toLocaleString('en-US', { maximumFractionDigits: GAMES[game].max <= 20 ? 1 : 0 });
 }
 

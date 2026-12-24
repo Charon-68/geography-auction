@@ -253,4 +253,6 @@ test('a friend\u2019s page has their streak, averages and the score between you,
   assert.equal(friend('b', 'b').versus, undefined);
   assert.equal(friend('b', 'a').streak, 4);
   assert.ok(!JSON.stringify(b).includes('1/6'), 'sealed');
+  const travle: CrewWeek = { results: { '2026-12-21': { travle: { a: result(0, { text: '+0' }) } } }, nights: [] };
+  assert.equal(crewHistory(crew, { '2026-12-21': travle }, 'a', '2026-12-24', NOON).friends[0].games[0].average, '0');
 });
