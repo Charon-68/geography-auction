@@ -34,13 +34,13 @@ export function buildDailyShareText(state: DailyState, dayKey: string, url: stri
 }
 
 /** A square per question, but only for short quizzes. No country names: friends may still play the same one. */
-export function buildMappleShareText(title: string, quiz: Quiz, answers: string[], timeMs: number, url: string): string {
+export function buildMappleShareText(title: string, quiz: Quiz, answers: string[], timeMs: number, url: string, isChallenge = false): string {
   const squares = quiz.questions && quiz.questions.length <= 20 ? quiz.questions.map((q, i) => (isRight(q, answers[i]) ? '🟩' : '🟥')).join('') : '';
   return [
     `Mapple · ${title}`,
     ...(squares ? [squares] : []),
     `${scoreQuiz(quiz, answers)} / ${quizTotal(quiz)} in ${formatClock(timeMs)}`,
-    url,
+    isChallenge ? `Beat me: ${url}` : url,
   ].join('\n');
 }
 

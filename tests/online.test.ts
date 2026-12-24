@@ -11,6 +11,7 @@ import type { CrewHistory } from '../src/engine/crewHistory';
 import { dailyBoard, quizForBoard, raceQuiz, type QuizPick } from '../src/engine/mapple';
 import { CITIES } from '../src/data/cities';
 import { FACTORS } from '../src/types/game';
+import { CHALLENGE_CODE, type ChallengeRow } from '../src/engine/challenge';
 import type { LearnRecord } from '../src/engine/learn';
 import type { Notes } from '../src/types/notes';
 import type { RoomSettings, RoomSnapshot, SignedMatchReceipt } from '../src/types/multiplayer';
@@ -588,6 +589,61 @@ test('plays are counted and crashes noted, for the owner only', async () => {
   } finally {
     await stopServer(desk);
   }
+});
+
+test('a challenge: the same questions for a friend, one go each, and no place on the leaderboards', async () => {
+  const [ada, ben] = [await signInTestUser('ada'), await signInTestUser('ben')];
+  const board = 'border_world';
+  const as = (user?: TestUser) => (user ? bearer(user.idToken) : {});
+  /** Plays what `start` opens with the first `right` answers correct. */
+  const play = async (start: object, right: number, user?: TestUser, displayName?: string) => {
+    const opened = (await call('/api/mapple/start', start)).data;
+    const answers = quizForBoard(opened.board ?? board, opened.seed)!.questions!.map((q, i) => (i < right ? (q.answer ?? q.code) : ''));
+    await new Promise((r) => setTimeout(r, right * 400 + 60));
+    const sent = { ticket: opened.ticket, answers, timeMs: right * 400 + 60, displayName };
+    return { opened, sent, ...(await call('/api/mapple/finish', sent, as(user))) };
+  };
+
+  const mine = await play({ board }, 2, ada, 'Ada');
+  assert.equal(mine.data.entry.score, 2);
+  const code: string = mine.data.challenge;
+  assert.match(code, CHALLENGE_CODE);
+  assert.equal((await call(`/api/mapple/challenge/${code}`)).status, 404, 'nothing is kept until it is sent');
+  const make = () => call('/api/mapple/challenge', { signed: mine.data.signed, displayName: 'Ada <b>' }, as(ada));
+  const made = await make();
+  assert.equal(made.data.code, code);
+  assert.deepEqual((await make()).data, made.data, 'sending it twice changes nothing');
+  assert.equal((await call('/api/mapple/challenge', { signed: `${mine.data.signed}x` })).data.code, 'INVALID_RESULT');
+
+  const seen = (await call(`/api/mapple/challenge/${code}`)).data;
+  assert.deepEqual([seen.board, seen.rows.length, seen.rows[0].score, seen.rows[0].total], [board, 1, 2, 10]);
+  assert.ok(!JSON.stringify(seen).includes(mine.opened.seed), 'the questions stay secret until the clock runs');
+  assert.ok(!JSON.stringify(seen).includes(ada.uid));
+
+  const theirs = await play({ challenge: code }, 3, undefined, 'Cleo');
+  assert.equal(theirs.opened.seed, mine.opened.seed);
+  assert.deepEqual(theirs.data.rows.map((r: ChallengeRow) => [r.displayName, r.score, r.id === theirs.data.rowId]), [['Cleo', 3, true], ['Ada <b>', 2, false]]);
+  assert.equal(theirs.data.challenge, undefined);
+  const again = await call('/api/mapple/finish', theirs.sent);
+  assert.equal(again.data.rows.length, 2, 'a repeated answer from the same go is one row');
+
+  // The first go of an account stands, and nobody gets on a leaderboard with questions they may have seen.
+  await play({ challenge: code }, 1, ben, 'Ben');
+  const better = await play({ challenge: code }, 2, ben, 'Ben');
+  assert.deepEqual(better.data.rows.map((r: ChallengeRow) => [r.displayName, r.score]), [['Cleo', 3], ['Ada <b>', 2], ['Ben', 1]]);
+  const names = (await call(`/api/mapple/leaderboard?board=${board}`)).data.items.map((i: { displayName: string }) => i.displayName);
+  assert.deepEqual(names, ['Ada']);
+  assert.equal((await call('/api/mapple/start', { challenge: 'AAAAAAA' })).data.code, 'CHALLENGE_NOT_FOUND');
+
+  // What a chat app shows of the link.
+  const page = async (at: string) => (await fetch(`${BASE}/c/${at}`)).text();
+  const preview = await page(code);
+  assert.ok(preview.includes('content="Cleo got 3 of 10. Beat that."'), preview.slice(0, 1500));
+  assert.ok(!preview.includes('<b>'));
+  assert.ok((await page('AAAAAAA')).includes('content="Meridian: the geography auction game"'));
+
+  const daily = await call('/api/mapple/start', { board: dailyBoard() });
+  assert.equal((await call('/api/mapple/finish', { ticket: daily.data.ticket, answers: [], timeMs: 0 })).data.challenge, undefined, 'the daily has no link: it would give the answers away');
 });
 
 test('what somebody has learned is kept with the account, and two devices add up', async () => {

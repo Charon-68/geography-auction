@@ -50,6 +50,7 @@ const ResultsView = lazy(() => loadResults().then((m) => ({ default: m.ResultsVi
 const loadMapple = () => import('./components/mapple/MappleView');
 const MappleView = lazy(() => loadMapple().then((m) => ({ default: m.MappleView })));
 const RaceView = lazy(() => loadMapple().then((m) => ({ default: m.RaceView })));
+const ChallengeView = lazy(() => loadMapple().then((m) => ({ default: m.ChallengeView })));
 const LearnView = lazy(() => loadMapple().then((m) => ({ default: m.LearnView })));
 
 const loadCrew = () => import('./components/crew/CrewView');
@@ -81,6 +82,8 @@ const readSharedText = () => {
 const NOTES_PAGE = '/notes';
 /** Pages that are only reached by their address. */
 const readSidePage = () => (window.location.pathname === NOTES_PAGE ? NOTES_PAGE : null);
+/** The code of a friend's challenge, in links like /c/K7PQ2XM. */
+const readChallenge = () => /^\/c\/([A-Z0-9]{7})$/i.exec(window.location.pathname)?.[1].toUpperCase() ?? null;
 const isMapplePage = (path: string) => path === '/mapple' || path.startsWith('/mapple/');
 
 /** Plays what a move sounds like, and keeps the step so it can be undone. */
@@ -148,9 +151,11 @@ export default function App() {
   const forgetSharedText = useCallback(() => setSharedText(''), []);
   const [showSplash, setShowSplash] = useState(!sharedText);
   const forgetJoinCode = useCallback(() => setJoinCode(''), []);
+  /** Takes the place of Mapple's list of games. */
+  const [challenge, setChallenge] = useState(() => (initialUrlRoom ? null : readChallenge()));
   /** Null while Mapple is closed. */
   const [mapple, setMapple] = useState<MapplePhase | 'learn' | null>(() =>
-    !isMapplePage(window.location.pathname) || initialUrlRoom ? null : window.location.pathname === LEARN_PAGE ? 'learn' : 'home'
+    challenge ? 'home' : !isMapplePage(window.location.pathname) || initialUrlRoom ? null : window.location.pathname === LEARN_PAGE ? 'learn' : 'home'
   );
   /** Shared by Mapple's games and its Learn page, so moving between them keeps the continent. */
   const [mappleRegion, setMappleRegion] = useState<QuizRegion>('world');
@@ -496,7 +501,10 @@ export default function App() {
 
   const leavePage = () => {
     if (inOnlineRoom) leaveRoom();
-    else if (showMapple && mapple === 'home') setMapple(null);
+    else if (showMapple && (mapple === 'home' || challenge)) {
+      setMapple(null);
+      setChallenge(null);
+    }
     else if (showMapple && mapple === 'learn') setMapple('home');
     else if (showMapple) setMappleHome((n) => n + 1);
     else if (showDaily) setDaily(null);
@@ -565,10 +573,10 @@ export default function App() {
   if (auction) trail.push(linkRoom ? `/?room=${linkRoom}` : AUCTION_PAGE);
   if (crew) trail.push(joinCode ? `${CREW_PAGE}?join=${joinCode}` : CREW_PAGE);
   if (sidePage) trail.push(sidePage);
-  if (mapple !== null) trail.push('/mapple');
+  if (mapple !== null) trail.push(challenge ? `/c/${challenge}` : '/mapple');
   else if (daily) trail.push(daily.play === 'daily' ? '/daily' : `/practice/${daily.play}`);
   if (mp.snapshot) trail.push(`/?room=${mp.snapshot.roomCode}`);
-  else if (showMapple && mapple !== 'home') trail.push(mapple === 'learn' ? LEARN_PAGE : '/mapple/play');
+  else if (showMapple && mapple !== 'home' && !challenge) trail.push(mapple === 'learn' ? LEARN_PAGE : '/mapple/play');
   else if (!showMapple && !showDaily && !showCrew && !showSide && !isSetup) trail.push(state.phase === 'RESULTS' ? '/results' : '/play');
 
   usePages(
@@ -766,7 +774,7 @@ export default function App() {
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           onToggleSound={() => setSound((s) => ({ ...s, soundEnabled: !s.soundEnabled }))}
           onOpenSound={() => setSoundOpen(true)}
-          backTo={showMapple && mapple !== 'home' ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? 'Auction' : 'Meridian') : showCrew || showSide || (isSetup && !isStart) ? 'Meridian' : undefined}
+          backTo={showMapple && mapple !== 'home' && !challenge ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? 'Auction' : 'Meridian') : showCrew || showSide || (isSetup && !isStart) ? 'Meridian' : undefined}
           isHome={isStart}
           onOpenRules={isStart || showSide || (showMapple && mapple === 'learn') ? undefined : () => setRulesOpen(true)}
           onOpenCloud={() => setCloudOpen(true)}
@@ -831,6 +839,10 @@ export default function App() {
                 canSpeak={sound.soundEnabled && sound.voiceEnabled && 'speechSynthesis' in window}
                 onQuiz={() => setMapple('home')}
               />
+            </Suspense>
+          ) : showMapple && challenge ? (
+            <Suspense fallback={<LoadingNote>Loading the map…</LoadingNote>}>
+              <ChallengeView key={challenge} code={challenge} onPhase={setMapple} onAllGames={() => setChallenge(null)} />
             </Suspense>
           ) : showMapple ? (
             <Suspense fallback={<LoadingNote>Loading the map…</LoadingNote>}>

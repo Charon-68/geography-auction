@@ -4,9 +4,10 @@ import { Share2 } from 'lucide-react';
 import { countryName, formatClock, isQuick, isRight, missedCodes, quizTotal, scoreQuiz, type Quiz } from '../../engine/mapple';
 import { figureOf, reasonOf } from '../../engine/quickGames';
 import { buildMappleShareText, shareText } from '../../utils/share';
-import { AtlasButton } from '../AtlasControls';
+import { AtlasButton, FIELD } from '../AtlasControls';
 import { CountryFlag } from '../CountryFlag';
 import { BODY, HEADING, MUTED } from '../DailyView';
+import { Modal } from '../Modal';
 import { CountryList } from './CountryList';
 import { mapSize, QuizMap, type Mark } from './QuizMap';
 
@@ -27,15 +28,19 @@ interface QuizResultProps {
   /** Replaces "48 of 54.", such as a place in a race. */
   headline?: string;
   isBest?: boolean;
+  /** Makes Share send these very questions. `save` keeps them on the server, and says whether that worked. */
+  challenge?: { url: string; save?: () => Promise<boolean>; /** For a guest who has not given a name yet. */ onName?: (name: string) => void };
   /** Buttons after Share. */
   actions: ReactNode;
   /** Shown beside the missed countries: a leaderboard or the standings. */
   aside?: ReactNode;
 }
 
-export function QuizResult({ quiz, title, answers, timeMs, headline, isBest = false, actions, aside }: QuizResultProps) {
+export function QuizResult({ quiz, title, answers, timeMs, headline, isBest = false, challenge, actions, aside }: QuizResultProps) {
   const reducedMotion = useReducedMotion();
-  const [shareLabel, setShareLabel] = useState('Share');
+  const shareName = challenge ? 'Challenge a friend' : 'Share';
+  const [shareNote, setShareNote] = useState<string | null>(null);
+  const [isNaming, setIsNaming] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const total = quizTotal(quiz);
   const score = scoreQuiz(quiz, answers);
@@ -55,10 +60,12 @@ export function QuizResult({ quiz, title, answers, timeMs, headline, isBest = fa
   }, []);
 
   const handleShare = async () => {
-    const outcome = await shareText(buildMappleShareText(title, quiz, answers, timeMs, window.location.origin));
-    if (outcome === 'shared') return;
-    setShareLabel(outcome === 'copied' ? 'Copied' : 'Could not share');
-    window.setTimeout(() => setShareLabel('Share'), 1800);
+    const saving = challenge?.save?.(); // not awaited yet: Safari opens the share sheet only right after the tap
+    const outcome = await shareText(buildMappleShareText(title, quiz, answers, timeMs, challenge?.url ?? window.location.origin, challenge !== undefined));
+    const isSaved = (await saving) ?? true;
+    if (isSaved && outcome === 'shared') return;
+    setShareNote(!isSaved ? 'Not saved. Try again' : outcome === 'copied' ? (challenge ? 'Link copied' : 'Copied') : 'Could not share');
+    window.setTimeout(() => setShareNote(null), isSaved ? 1800 : 4000);
   };
 
   const stamp = score === total ? 'All right' : isBest ? 'New best' : null;
@@ -94,13 +101,34 @@ export function QuizResult({ quiz, title, answers, timeMs, headline, isBest = fa
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          <AtlasButton variant="mustard" onClick={() => void handleShare()}>
+          <AtlasButton variant="mustard" onClick={() => (challenge?.onName ? setIsNaming(true) : void handleShare())}>
             <Share2 className="h-4 w-4" />
-            <span aria-live="polite">{shareLabel}</span>
+            <span aria-live="polite">{shareNote ?? shareName}</span>
           </AtlasButton>
           {actions}
         </div>
       </div>
+
+      <Modal open={isNaming} onClose={() => setIsNaming(false)} label="Challenge a friend" className="max-w-md p-6">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            challenge?.onName?.(String(new FormData(e.currentTarget).get('name')).trim());
+            setIsNaming(false);
+            void handleShare();
+          }}
+        >
+          <h2 className={`${HEADING} text-2xl`}>Who is asking?</h2>
+          <label className="mt-4 block text-sm font-semibold">
+            Your name
+            <input name="name" required maxLength={22} pattern=".*\S.*" autoComplete="nickname" data-autofocus className={`mt-1.5 h-12 ${FIELD}`} />
+          </label>
+          <AtlasButton type="submit" variant="mustard" size="lg" className="mt-5 w-full">
+            <Share2 className="h-4 w-4" />
+            Send the link
+          </AtlasButton>
+        </form>
+      </Modal>
 
       <QuizMap region={quiz.region} marks={marks} className={`mt-6 ${mapSize(quiz.region)}`} />
       <p className={`mt-2 text-xs ${MUTED}`}>Green is right, red is missed. Tap a country to see its name.</p>

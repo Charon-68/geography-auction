@@ -4,6 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { GAME_IDS, GAMES, isOwnGame } from '../src/engine/crew';
+import { quizForBoard } from '../src/engine/mapple';
 import { problems, violations } from './a11y';
 
 /** Another port lets parts of this file run side by side (--test-name-pattern). */
@@ -542,6 +543,61 @@ test('a broken page is reported once, and what gets played is counted', async ()
   assert.deepEqual(crashes.map((c) => [c.message, c.at]), [['Error: no such lot', '/'], ['TypeError: late trouble', '/']]);
   assert.deepEqual(notes.filter((n) => n.startsWith('count')), ['count {"game":"quizDaily","step":"start"}']);
   await context.close();
+});
+
+test('a finished quiz becomes a link, and a friend plays the same questions once', async () => {
+  /** Plays the ten questions that `start` brings, with the first `right` answers correct. */
+  const play = async (page: Page, right: number, start: () => Promise<void>) => {
+    const opened = page.waitForResponse((r) => r.url().endsWith('/api/mapple/start'));
+    await start();
+    const { seed } = (await (await opened).json()) as { seed: string };
+    const questions = quizForBoard('odd_world', seed)!.questions!;
+    for (const [i, q] of questions.entries()) {
+      await page.getByText(`${i + 1} of 10`).waitFor();
+      const at = q.options!.indexOf(q.answer ?? q.code);
+      await page.waitForTimeout(350); // the server refuses answers faster than anyone can read
+      await page.keyboard.press(String((i < right ? at : (at + 1) % 4) + 1));
+      await page.getByRole('button', { name: 'Next' }).waitFor();
+      await page.keyboard.press('Enter');
+    }
+    return seed;
+  };
+  const ada = await open({ width: 390 });
+  await ada.context.addInitScript(() => {
+    Object.defineProperty(navigator, 'share', { value: undefined }); // Chrome on a Mac would open the real share sheet
+    navigator.clipboard.writeText = async (text) => void ((window as unknown as { sent: string }).sent = text);
+  });
+  await visit(ada.page, '/mapple');
+  await ada.page.getByRole('radio', { name: 'Odd one out' }).click();
+  const seed = await play(ada.page, 6, () => ada.page.getByRole('button', { name: 'Start', exact: true }).click());
+  await ada.page.getByRole('button', { name: 'Challenge a friend' }).click();
+  await ada.page.getByRole('dialog').getByLabel('Your name').fill('Ada');
+  assert.deepEqual(await problems(ada.page, 'who is asking'), []);
+  await ada.page.keyboard.press('Enter');
+  await ada.page.getByRole('button', { name: 'Link copied' }).waitFor();
+  const sent = await ada.page.evaluate(() => (window as unknown as { sent: string }).sent);
+  const link = /Beat me: https?:\/\/[^/]+(\/c\/\w{7})$/.exec(sent)?.[1];
+  assert.ok(link, sent);
+
+  const ben = await open({ width: 360, theme: 'dark' });
+  await visit(ben.page, link);
+  await ben.page.getByRole('heading', { name: 'Ada got 6 of 10.' }).waitFor();
+  assert.deepEqual(await problems(ben.page, 'challenge'), []);
+  await ben.page.getByLabel('Your name').fill('Ben');
+  assert.equal(await play(ben.page, 8, () => ben.page.getByRole('button', { name: 'Beat that' }).click()), seed);
+  await ben.page.getByRole('heading', { name: 'You beat Ada.' }).waitFor();
+  assert.deepEqual(await problems(ben.page, 'challenge result'), []);
+  await visit(ben.page, link);
+  await ben.page.getByRole('heading', { name: 'You beat Ada.' }).waitFor(); // no second go
+  await ben.page.getByRole('button', { name: 'All games' }).click();
+  await ben.page.getByRole('button', { name: 'Start', exact: true }).waitFor();
+  assert.equal(new URL(ben.page.url()).pathname, '/mapple');
+
+  // The sender knows the questions, so their own link shows them the table.
+  await visit(ada.page, link);
+  await ada.page.getByRole('heading', { name: 'Ben is still ahead.' }).waitFor();
+  assert.deepEqual([...ada.errors, ...ben.errors], []);
+  await Promise.all([ada.context.close(), ben.context.close()]);
 });
 
 test('the Daily ends with the perfect game and the bid that cost most', async () => {

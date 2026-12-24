@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -51,6 +52,7 @@ import { createFirebaseServerRuntime, ReplayDetectedError } from './server/fireb
 import { crewNight, mountCrew, Refusal, type CrewNight } from './server/crew';
 import { mountMapple } from './server/mapple';
 import { mountNotes } from './server/notes';
+import { withPreview } from './server/preview';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2288,11 +2290,12 @@ async function startServer(): Promise<void> {
     }
   });
 
-  mountMapple(app, {
+  const { describeChallenge } = mountMapple(app, {
     secret: RECEIPT_SECRET,
     ledger: firebaseRuntime.ledger,
     whoIs,
     submittedName,
+    isTooMany,
     onDaily: (uid, dayKey, rightAnswers) => crew.recordOwn(uid, { game: 'mapple', dayKey, value: rightAnswers, text: `${rightAnswers}/${GAMES.mapple.max}` }),
   });
 
@@ -2595,6 +2598,13 @@ async function startServer(): Promise<void> {
     // A file that is gone is a 404, not the app: after a deploy, an open tab must notice that its old files went away.
     app.use('/assets', (_req, res) => {
       res.status(404).type('text').send('Not found');
+    });
+    app.get('/c/:code', rateLimitMiddleware(10), async (req, res, next) => {
+      const card = await describeChallenge(String(req.params.code)).catch(() => null);
+      if (!card) return next();
+      const html = fs.readFileSync(path.join(staticRoot, 'index.html'), 'utf8');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.type('html').send(withPreview(html, { ...card, url: `${req.protocol}://${req.get('host')}${req.path}` }));
     });
     app.get('/{*path}', (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');

@@ -6,18 +6,21 @@ import {
   boardOf, buildQuiz, dailyBoard, DAILY_QUESTIONS, formatClock, isQuick, missedCodes, practiceQuiz, quizForBoard, quizTotal, REGION_LABELS, scoreQuiz, titleOf,
   type Quiz, type QuizMode, type QuizPick, type QuizRegion,
 } from '../../engine/mapple';
-import { finishRankedQuiz, startRankedQuiz } from '../../services/mapple';
-import { loadBest, loadDailyRun, recordBest, storeDailyRun, type MappleRun } from '../../utils/mappleSave';
+import { finishRankedQuiz, saveChallenge, startRankedQuiz } from '../../services/mapple';
+import { loadBest, loadDailyRun, recordBest, storeChallengeRun, storeDailyRun, type MappleRun } from '../../utils/mappleSave';
 import { countPlay } from '../../utils/notes';
+import { loadSettings, storeSettings } from '../../utils/settings';
 import { audio } from '../../utils/sound';
 import { AtlasButton, AtlasSegmented } from '../AtlasControls';
 import { BODY, formatDay, HEADING, hoursUntilNextDaily, MUTED } from '../DailyView';
+import { challengeUrl } from './ChallengeView';
 import { QuizBoard } from './QuizBoard';
 import { mapSize, QuizMap } from './QuizMap';
 import { QuizPicker } from './QuizPicker';
 import { QuizPlay } from './QuizPlay';
 import { QuizResult } from './QuizResult';
 
+export { ChallengeView } from './ChallengeView';
 export { LearnView } from './LearnView'; // same download as the rest of Mapple
 export { RaceView } from './RaceView';
 
@@ -56,6 +59,7 @@ export function MappleView({ onPhase, startsDaily, homeSignal, region, onRegionC
   const [run, setRun] = useState<MappleRun | null>(null);
   const [isBest, setIsBest] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
+  const [guestName, setGuestName] = useState(() => loadSettings().onlineName);
 
   const isDaily = run?.board.startsWith('daily_') ?? false;
   const quiz = useMemo(() => (run ? quizForBoard(run.board, run.seed) : null), [run?.board, run?.seed]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -170,6 +174,22 @@ export function MappleView({ onPhase, startsDaily, homeSignal, region, onRegionC
         answers={run.answers}
         timeMs={run.timeMs}
         isBest={isBest}
+        challenge={
+          run.challenge
+            ? {
+                url: challengeUrl(run.challenge),
+                onName: user || guestName ? undefined : (name) => {
+                  storeSettings({ onlineName: name });
+                  setGuestName(name);
+                },
+                save: async () => {
+                  const rowId = await saveChallenge(user, run.signed!, loadSettings().onlineName);
+                  if (rowId) storeChallengeRun(run.challenge!, { ...run, rowId });
+                  return rowId !== null;
+                },
+              }
+            : undefined
+        }
         actions={
           <>
             {!isDaily && (
@@ -313,9 +333,8 @@ function RankedBoard({ run, onUpdate, onOpenCloud }: { run: MappleRun; onUpdate:
     setError(null);
     void save()?.then((res) => {
       if (!active) return;
-      if ('entry' in res) onUpdate({ ...run, entry: res.entry, uid: user?.uid });
-      else if ('signed' in res) onUpdate({ ...run, signed: res.signed });
-      else setError(res);
+      if ('message' in res) setError(res);
+      else if ('signed' in res) onUpdate({ ...run, signed: res.signed, challenge: res.challenge, ...('entry' in res && { entry: res.entry, uid: user?.uid }) });
     });
     return () => {
       active = false;

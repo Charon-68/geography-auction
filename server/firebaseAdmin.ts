@@ -6,6 +6,7 @@ import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firesto
 import { isCommissionId } from '../src/engine/commissions';
 import type { CommissionId, GameMode } from '../src/types/game';
 import { getUtcDayKey } from '../src/engine/daily';
+import type { Challenge } from '../src/engine/challenge';
 import { membersHere, type Crew, type CrewWeek } from '../src/engine/crew';
 import { mergeLearn, type LearnRecord } from '../src/engine/learn';
 import { sortValue, type QuizScore } from '../src/engine/mapple';
@@ -78,6 +79,8 @@ export interface DurableMatchLedger {
   getQuizBoard(board: string): Promise<QuizScore[]>;
   /** Adds to what an account knows from the Learn page, and answers with all of it. */
   mergeLearn(uid: string, record: LearnRecord): Promise<LearnRecord>;
+  /** Like `updateCrew`, for a challenge. */
+  updateChallenge(code: string, change: (challenge: Challenge | null) => Challenge | null): Promise<Challenge | null>;
   /** The crews a player is in, or the one an invite code opens. */
   crewsWhere(field: 'memberUids' | 'code', value: string): Promise<Crew[]>;
   /** Changes or starts a crew in one transaction. `change` gets what is stored and returns the new version, or null to leave it. It may run twice, or throw to stop. */
@@ -621,6 +624,16 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
     });
   }
 
+  async updateChallenge(code: string, change: (challenge: Challenge | null) => Challenge | null): Promise<Challenge | null> {
+    const ref = this.db.collection('challenges').doc(code);
+    return this.db.runTransaction(async (tx) => {
+      const old = ((await tx.get(ref)).data() as Challenge | undefined) ?? null;
+      const next = change(old);
+      if (next && next !== old) tx.set(ref, next);
+      return next ?? old;
+    });
+  }
+
   async crewsWhere(field: 'memberUids' | 'code', value: string): Promise<Crew[]> {
     const cached = this.crewCache.get(`${field} ${value}`);
     if (cached) return cached;
@@ -689,6 +702,7 @@ export class MemoryMatchLedger implements DurableMatchLedger {
   private readonly daily = new Map<string, DailyEntry>();
   private readonly quizBoards = new Map<string, Map<string, QuizScore>>();
   private readonly learned = new Map<string, LearnRecord>();
+  private readonly challenges = new Map<string, Challenge>();
   private readonly crews = new Map<string, { crew: Crew; weeks: Map<string, CrewWeek> }>();
 
   private prune(s: Set<string>): void {
@@ -821,6 +835,13 @@ export class MemoryMatchLedger implements DurableMatchLedger {
     const merged = mergeLearn(this.learned.get(uid) ?? record, record);
     this.learned.set(uid, merged);
     return merged;
+  }
+
+  async updateChallenge(code: string, change: (challenge: Challenge | null) => Challenge | null): Promise<Challenge | null> {
+    const old = this.challenges.get(code) ?? null;
+    const next = change(old);
+    if (next) this.challenges.set(code, next);
+    return next ?? old;
   }
 
   async crewsWhere(field: 'memberUids' | 'code', value: string): Promise<Crew[]> {

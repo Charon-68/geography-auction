@@ -3,10 +3,9 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight, Check, Play, Undo2 } from 'lucide-react';
 import { gameInfo, isOwnGame, typedResult, type CrewView, type DayView, type GameId, type GameView } from '../../engine/crew';
 import { getUtcDayKey } from '../../engine/daily';
-import { AtlasButton } from '../AtlasControls';
+import { AtlasButton, FIELD } from '../AtlasControls';
 import { Logo } from '../DailyGames';
 import { BODY, HEADING, MUTED } from '../DailyView';
-import { FIELD } from './CrewDialogs';
 import { colorOf, friendsOf, nameOf, STRONG, Token } from './CrewParts';
 
 const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
