@@ -19,10 +19,11 @@ interface TopBarProps {
   onRequestRestart: () => void;
   lotProgressText?: string;
   hideHeaderStart?: boolean;
+  /** The start screen, which has nothing to start, leave or look up. */
+  isHome: boolean;
   /** The page before this one, for pages that lead back without a question. */
-  backTo?: 'Meridian' | 'Mapple' | 'Crew';
+  backTo?: 'Meridian' | 'Auction' | 'Mapple' | 'Crew';
   restartLabel?: string;
-  startLabel?: string;
   onStartFromHeader?: () => void;
   onScrollToSection?: (id: string) => void;
 }
@@ -42,13 +43,13 @@ export function TopBar({
   onRequestRestart,
   lotProgressText,
   hideHeaderStart = false,
+  isHome,
   backTo,
   restartLabel = 'New Game',
-  startLabel = 'Start Auction',
   onStartFromHeader,
   onScrollToSection,
 }: TopBarProps) {
-  const isSetup = phase === 'SETUP';
+  const isSetup = phase === 'SETUP' && !isHome;
   const markAccent = mode === 'countries' ? '#2B6E96' : '#C95B44';
 
   return (
@@ -58,8 +59,8 @@ export function TopBar({
         {backTo ? (
           <AtlasButton variant="paper" silent onClick={onRequestRestart} aria-label={`Back to ${backTo}`} className="shrink-0 pl-2.5!">
             <ArrowLeft className="h-4 w-4" />
-            <MeridianMark size={24} accent={markAccent} />
-            <span>
+            <MeridianMark size={24} accent={markAccent} className={isSetup ? 'max-[350px]:hidden' : ''} />
+            <span className={isSetup ? 'max-sm:hidden' : ''}>
               <span className="max-sm:hidden">Back to </span>
               {backTo}
             </span>
@@ -67,7 +68,7 @@ export function TopBar({
         ) : (
           <button
             type="button"
-            onClick={isSetup && !hideHeaderStart ? () => window.scrollTo({ top: 0, behavior: 'smooth' }) : onRequestRestart}
+            onClick={isHome ? () => window.scrollTo({ top: 0, behavior: 'smooth' }) : onRequestRestart}
             className="inline-flex items-center gap-2.5 text-[#1F2922] dark:text-[#EAE3D2] transition-opacity hover:opacity-80 whitespace-nowrap shrink-0"
           >
             <MeridianMark size={28} accent={markAccent} />
@@ -182,7 +183,7 @@ export function TopBar({
                 size="sm"
                 onClick={onStartFromHeader}
               >
-                {startLabel}
+                Start
               </AtlasButton>
             ) : (
               <AtlasButton variant="ghost" size="sm" onClick={onOpenRules} aria-keyshortcuts="R" className="max-sm:hidden!">
@@ -204,7 +205,7 @@ export function TopBar({
                   <span>Rules</span>
                 </AtlasButton>
               )}
-              {!backTo && (
+              {!backTo && !isHome && (
                 <AtlasButton variant="paper" size="sm" onClick={onRequestRestart} aria-label={restartLabel}>
                   <RotateCcw className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">{restartLabel}</span>

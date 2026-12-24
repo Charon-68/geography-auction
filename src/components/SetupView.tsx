@@ -1,13 +1,12 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Bot, Gavel, MapPin, Minus, Plus, Shuffle, User, Users, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Bot, Minus, Plus, Shuffle, User } from 'lucide-react';
 import { CITY_STATS } from '../data/cities';
 import { COUNTRY_STATS } from '../data/countries';
 import { shuffle } from '../engine/auction';
 import { COMMISSIONS } from '../engine/commissions';
 import { dailyMode, getUtcDayKey } from '../engine/daily';
 import {
-  AuctionGameState,
   CommissionId,
   FACTORS,
   GameMode,
@@ -17,14 +16,11 @@ import {
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
 import { GamePicker } from './GamePicker';
-import { DailyGames } from './DailyGames';
 import { DailyPanel, type DailyPlay } from './DailyView';
 import { HowToPlay } from './HowToPlay';
 import { OnlineEntryCard } from './OnlineLobby';
-import { describeMatch, ResumeCard } from './ResumeCard';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { audio } from '../utils/sound';
-import type { GameId } from '../engine/crew';
 import type { RoomSettings } from '../types/multiplayer';
 
 const DEFAULT_NAMES = ['Aarav', 'Maya', 'Julian', 'Sora', 'Elena', 'Marcus', 'Nadia', 'Leo'];
@@ -39,14 +35,8 @@ interface SetupViewProps {
   onCommissionChange: (id: CommissionId) => void;
   hotPotato: boolean;
   onHotPotatoChange: (hotPotato: boolean) => void;
-  /** A match this browser left unfinished. */
-  unfinished: AuctionGameState | null;
-  onResume: () => void;
-  onDiscard: () => void;
-  /** An online room this browser still has a seat in. */
-  lastRoomCode: string | null;
-  onRejoinRoom: () => void;
-  onForgetRoom: () => void;
+  /** Whatever the player was in the middle of. */
+  resume: ReactNode;
   initialBots: boolean[];
   onlineName: string;
   initialNames: string[];
@@ -68,39 +58,9 @@ interface SetupViewProps {
     bots: boolean[]
   ) => void;
   onPlayDaily: (play: DailyPlay) => void;
-  onOpenMapple: () => void;
-  onOpenCrew: () => void;
-  /** Under the name of Crew: what it is, or how far today is. */
-  crewNote: string;
-  /** Opens one of Meridian's own daily games. */
-  onPlayOwn: (game: GameId) => void;
 }
 
-function GameCard({ icon: Icon, name, note, onOpen }: { icon: LucideIcon; name: string; note: string; onOpen: () => void }) {
-  return (
-    <motion.button
-      type="button"
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      onClick={() => {
-        audio.playClick();
-        onOpen();
-      }}
-      className="atlas-plate group flex w-full items-center gap-4 rounded-xl px-4 py-3.5 text-left sm:px-5"
-    >
-      <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#1F2922] bg-[#E2B857] text-[#161F29] dark:border-[#39485A] dark:bg-[#D9A744]">
-        <Icon className="h-5 w-5" strokeWidth={2.2} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block font-display-soft text-xl leading-tight font-bold text-[#1F2922] dark:text-[#EAE3D2]">{name}</span>
-        <span className="block text-sm text-[#434B3E] dark:text-[#B8B09E]">{note}</span>
-      </span>
-      <ArrowRight className="h-5 w-5 shrink-0 text-[#1F2922] transition-transform group-hover:translate-x-1 dark:text-[#EAE3D2]" />
-    </motion.button>
-  );
-}
-
+/** The auction's own page: who plays, for how much, and where. */
 export function SetupView({
   mode,
   onModeChange,
@@ -108,12 +68,7 @@ export function SetupView({
   onCommissionChange,
   hotPotato,
   onHotPotatoChange,
-  unfinished,
-  onResume,
-  onDiscard,
-  lastRoomCode,
-  onRejoinRoom,
-  onForgetRoom,
+  resume,
   initialBots,
   onlineName,
   initialNames,
@@ -129,10 +84,6 @@ export function SetupView({
   onJoinOnlineRoom,
   onStart,
   onPlayDaily,
-  onOpenMapple,
-  onOpenCrew,
-  crewNote,
-  onPlayOwn,
 }: SetupViewProps) {
   const [playerCount, setPlayerCount] = useState<number>(
     initialNames.length >= 2 && initialNames.length <= 8 ? initialNames.length : 4
@@ -193,44 +144,10 @@ export function SetupView({
     onStart(finalNames, mode, safeMinBudget, picksPerPlayer, bots.slice(0, playerCount));
   };
 
-  const showAuction = () => {
-    const title = document.getElementById('auction')!;
-    title.focus({ preventScroll: true });
-    title.scrollIntoView({ behavior: 'smooth' });
-  };
-  const dailyGames = <DailyGames onPlayOwn={onPlayOwn} />;
-
   return (
     <div className="min-h-[calc(100vh-4rem)]">
       <section className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-10 lg:py-12">
-        {lastRoomCode && (
-          <ResumeCard
-            title={`You still have a seat in room ${lastRoomCode}`}
-            detail="Your place is kept while the room is open."
-            action="Rejoin"
-            onResume={onRejoinRoom}
-            onDiscard={onForgetRoom}
-          />
-        )}
-        {unfinished && (
-          <ResumeCard
-            title="Carry on where you stopped?"
-            detail={describeMatch(unfinished)}
-            action="Resume match"
-            onResume={onResume}
-            onDiscard={onDiscard}
-          />
-        )}
-
-        <div className="mb-8 grid gap-3 lg:grid-cols-3 lg:gap-4">
-          <GameCard icon={Gavel} name="Auction" note="Bid for cities and countries." onOpen={showAuction} />
-          <GameCard icon={MapPin} name="Mapple" note="The country quiz: names, places on the map and flags." onOpen={onOpenMapple} />
-          <GameCard icon={Users} name="Crew" note={crewNote} onOpen={onOpenCrew} />
-        </div>
-
-        {/* Whoever comes with a room code wants the room first. */}
-        {!initialRoomCode && dailyGames}
-
+        {resume}
         <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12 lg:gap-10">
           {/* Left: Title, Mode Toggle & World Atlas */}
           <motion.div
@@ -241,9 +158,7 @@ export function SetupView({
           >
             <div>
               <h1
-                id="auction"
-                tabIndex={-1}
-                className="scroll-mt-20 outline-none font-display-soft font-bold tracking-tight text-[#1F2922] dark:text-[#EAE3D2] leading-[1.03]"
+                className="font-display-soft font-bold tracking-tight text-[#1F2922] dark:text-[#EAE3D2] leading-[1.03]"
                 style={{ fontSize: 'clamp(2.5rem, 4.9vw, 4.15rem)', textWrap: 'balance' }}
               >
                 {isDaily ? 'Daily Meridian.' : `World ${isCountries ? 'Countries' : 'Cities'} ${hotPotato ? 'Hot Potato' : 'Auction'}.`}
@@ -537,8 +452,6 @@ export function SetupView({
             </div>
           </motion.div>
         </div>
-
-        {initialRoomCode && <div className="mt-10">{dailyGames}</div>}
       </section>
 
       {/* Scoring Factors Index */}

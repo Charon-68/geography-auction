@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TopBar } from './components/TopBar';
+import { HomeView } from './components/HomeView';
+import { describeMatch, ResumeCard } from './components/ResumeCard';
 import { SetupView } from './components/SetupView';
 import { DailyView, type DailyPlay } from './components/DailyView';
 import type { MapplePhase } from './components/mapple/MappleView';
@@ -24,7 +26,7 @@ import { isTextField, openDialog, runShortcut } from './utils/shortcuts';
 import { audio, type SoundSettings } from './utils/sound';
 import { saveMatchRecord } from './utils/history';
 import { clearLocalMatch, isUnfinished, loadLocalMatch, storeLocalMatch } from './utils/localMatch';
-import { crewProgress, localDay } from './utils/crewSave';
+import { crewToday, localDay } from './utils/crewSave';
 import { loadSettings, storeSettings } from './utils/settings';
 import { useMultiplayerRoom } from './hooks/useMultiplayerRoom';
 import { leaveSite, stayOnSite, usePages } from './hooks/usePages';
@@ -65,6 +67,7 @@ function readRoomCodeFromUrl(): string {
 const DAILY_PAGES: Record<string, DailyPlay> = { '/daily': 'daily', '/practice/cities': 'cities', '/practice/countries': 'countries' };
 const LEARN_PAGE = '/mapple/learn';
 const CREW_PAGE = '/crew';
+const AUCTION_PAGE = '/auction';
 const readJoinCode = () => (new URLSearchParams(window.location.search).get('join') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 /** What another app shared with Meridian (`share_target` in the manifest). */
 const readSharedText = () => {
@@ -125,6 +128,8 @@ export default function App() {
     const play = DAILY_PAGES[window.location.pathname];
     return play && !initialUrlRoom ? { play, round: 1 } : null;
   });
+  /** The auction's setup page. It stays open underneath a match, a room or the Daily that was started there. */
+  const [auction, setAuction] = useState(() => window.location.pathname === AUCTION_PAGE || initialUrlRoom !== '');
   /** Stays open underneath when Mapple, the Daily or a room is opened from it, so that they lead back to it. */
   const [crew, setCrew] = useState(() => window.location.pathname === CREW_PAGE && !initialUrlRoom);
   /** The crew in the address the player came with, until they join or put it away. */
@@ -150,7 +155,7 @@ export default function App() {
   const [savedBots, setSavedBots] = useState<boolean[]>(settings.bots);
   const [savedBudget, setSavedBudget] = useState<number>(settings.budget);
   const [savedPicks, setSavedPicks] = useState<number>(settings.picks);
-  /** A match this browser left unfinished, offered on the start screen. */
+  /** A match this browser left unfinished, offered on the start screen and the auction page. */
   const [unfinished, setUnfinished] = useState<AuctionGameState | null>(loadLocalMatch);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -303,6 +308,7 @@ export default function App() {
   const handleResumeMatch = () => {
     if (!unfinished) return;
     setUnfinished(null);
+    setAuction(true);
     setMode(unfinished.mode);
     setCommission(unfinished.commission);
     setHotPotato(unfinished.hotPotato);
@@ -453,6 +459,7 @@ export default function App() {
 
   const showDaily = !inOnlineRoom && daily !== null;
   const handlePlayDaily = (play: DailyPlay) => {
+    mp.clearError();
     setDaily((prev) => ({ play, round: (prev?.round ?? 0) + 1 })); // a new round deals new practice lots
     window.scrollTo({ top: 0 });
   };
@@ -465,9 +472,10 @@ export default function App() {
     setLinkRoom('');
   };
 
-  const isStart = !inOnlineRoom && !showMapple && !showDaily && !showCrew && state.phase === 'SETUP';
+  const isSetup = !inOnlineRoom && !showMapple && !showDaily && !showCrew && state.phase === 'SETUP';
+  const isStart = isSetup && !auction;
   /** Leaving now would lose something: a room, a running quiz, an auction or its results. The Daily saves itself. */
-  const asksFirst = inOnlineRoom || (showMapple ? mapple === 'playing' : !showDaily && !showCrew && !isStart);
+  const asksFirst = inOnlineRoom || (showMapple ? mapple === 'playing' : !showDaily && !showCrew && !isSetup);
 
   const resetToSetup = () => {
     clearLocalMatch();
@@ -487,6 +495,9 @@ export default function App() {
       setCrew(false);
       setJoinCode('');
       setSharedText('');
+    } else if (isSetup) {
+      setAuction(false);
+      setLinkRoom('');
     } else resetToSetup();
   };
 
@@ -529,19 +540,25 @@ export default function App() {
     setCrew(true);
   };
 
+  const openAuction = () => {
+    mp.clearError();
+    setAuction(true);
+  };
+
   /** Our own dailies open here. The other games are links. */
   const playOwn = (game: GameId) => {
     if (game === 'mapple') openMapple(true);
     else handlePlayDaily('daily');
   };
 
-  const trail = [linkRoom ? `/?room=${linkRoom}` : '/'];
+  const trail = ['/'];
+  if (auction) trail.push(linkRoom ? `/?room=${linkRoom}` : AUCTION_PAGE);
   if (crew) trail.push(joinCode ? `${CREW_PAGE}?join=${joinCode}` : CREW_PAGE);
   if (mapple !== null) trail.push('/mapple');
   else if (daily) trail.push(daily.play === 'daily' ? '/daily' : `/practice/${daily.play}`);
   if (mp.snapshot) trail.push(`/?room=${mp.snapshot.roomCode}`);
   else if (showMapple && mapple !== 'home') trail.push(mapple === 'learn' ? LEARN_PAGE : '/mapple/play');
-  else if (!showMapple && !showDaily && !showCrew && !isStart) trail.push(state.phase === 'RESULTS' ? '/results' : '/play');
+  else if (!showMapple && !showDaily && !showCrew && !isSetup) trail.push(state.phase === 'RESULTS' ? '/results' : '/play');
 
   usePages(
     trail,
@@ -552,8 +569,10 @@ export default function App() {
     },
     (path) => {
       if (path === LEARN_PAGE && (isStart || (showMapple && mapple === 'home'))) setMapple('learn');
+      else if (DAILY_PAGES[path] && isSetup) handlePlayDaily(DAILY_PAGES[path]);
       else if (!isStart && !showCrew) return false;
       else if (path === CREW_PAGE && isStart) openCrew();
+      else if (path === AUCTION_PAGE && isStart) openAuction();
       else if (path === '/mapple') openMapple();
       else if (DAILY_PAGES[path]) handlePlayDaily(DAILY_PAGES[path]);
       else return false;
@@ -565,7 +584,7 @@ export default function App() {
     stayOnSite();
   };
 
-  const section = mp.snapshot ? 'room' : trail[crew ? 2 : 1] ?? (crew ? CREW_PAGE : '/');
+  const section = mp.snapshot ? 'room' : trail[crew || auction ? 2 : 1] ?? trail[trail.length - 1];
   const isFirstSection = useRef(true);
   useEffect(() => {
     if (!isFirstSection.current) audio.playPage();
@@ -646,7 +665,7 @@ export default function App() {
       : displayState.mode;
 
   const confirmText = inOnlineRoom
-    ? { title: 'Leave online room?', body: `You will exit the room and return to ${crew ? 'your crew' : 'the start screen'}.`, stay: 'Stay', leave: 'Leave Room' }
+    ? { title: 'Leave online room?', body: `You will exit the room and return to ${crew ? 'your crew' : auction ? 'the auction page' : 'the page before it'}.`, stay: 'Stay', leave: 'Leave Room' }
     : showMapple
       ? {
           title: 'Leave this quiz?',
@@ -655,7 +674,7 @@ export default function App() {
           leave: 'Leave',
         }
       : displayState.phase === 'RESULTS'
-        ? { title: 'Leave the results?', body: 'You will return to the start screen.', stay: 'Stay', leave: 'Leave' }
+        ? { title: 'Leave the results?', body: 'You will return to the auction page.', stay: 'Stay', leave: 'Leave' }
         : {
             title: 'Leave current auction?',
             body: `Your current bids and claimed ${
@@ -686,6 +705,35 @@ export default function App() {
         ? `${activeMode === 'countries' ? 'Countries' : 'Cities'} · Final Results`
         : undefined;
 
+  const resume = (
+    <>
+      {/* The online form shows this itself. */}
+      {mp.error && (isStart || playFormat !== 'online') && (
+        <p role="alert" className="mb-4 rounded-lg border border-[#B84A35]/40 bg-[#B84A35]/10 px-3.5 py-2.5 text-sm font-semibold text-[#A03D2A] dark:text-[#E5836B]">
+          {mp.error}
+        </p>
+      )}
+      {mp.lastRoomCode && (
+        <ResumeCard
+          title={`You still have a seat in room ${mp.lastRoomCode}`}
+          detail="Your place is kept while the room is open."
+          action="Rejoin"
+          onResume={mp.rejoinLastRoom}
+          onDiscard={mp.forgetLastRoom}
+        />
+      )}
+      {unfinished && (
+        <ResumeCard
+          title="Carry on where you stopped?"
+          detail={describeMatch(unfinished)}
+          action="Resume match"
+          onResume={handleResumeMatch}
+          onDiscard={handleDiscardMatch}
+        />
+      )}
+    </>
+  );
+
   return (
     <div className="relative min-h-screen bg-[#F2E9D5] text-[#1F2922] dark:bg-[#0E141B] dark:text-[#EAE3D2] flex flex-col transition-colors duration-250">
       {/* Subtle tactile printed paper grain overlay */}
@@ -703,8 +751,9 @@ export default function App() {
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           onToggleSound={() => setSound((s) => ({ ...s, soundEnabled: !s.soundEnabled }))}
           onOpenSound={() => setSoundOpen(true)}
-          backTo={showMapple && mapple !== 'home' ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : 'Meridian') : showCrew ? 'Meridian' : undefined}
-          onOpenRules={showMapple || showCrew || mp.snapshot?.settings.quiz ? undefined : () => setRulesOpen(true)}
+          backTo={showMapple && mapple !== 'home' ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? 'Auction' : 'Meridian') : showCrew || (isSetup && !isStart) ? 'Meridian' : undefined}
+          isHome={isStart}
+          onOpenRules={isStart || showMapple || showCrew || mp.snapshot?.settings.quiz ? undefined : () => setRulesOpen(true)}
           onOpenCloud={() => setCloudOpen(true)}
           onOpenShortcuts={() => setShortcutsOpen(true)}
           accountInitial={
@@ -716,7 +765,6 @@ export default function App() {
           lotProgressText={showCrew ? 'Crew' : showMapple ? 'Mapple' : showDaily ? (daily.play === 'daily' ? 'Daily' : 'Practice') : lotProgressText}
           hideHeaderStart={!inOnlineRoom && playFormat !== 'local'}
           restartLabel={inOnlineRoom ? 'Leave Room' : 'New Game'}
-          startLabel={hotPotato ? 'Start Game' : undefined}
           onStartFromHeader={handleStartFromHeader}
           onScrollToSection={handleScrollToSection}
         />
@@ -814,6 +862,15 @@ export default function App() {
                 onOpenCloud={() => setCloudOpen(true)}
               />
             </Suspense>
+          ) : isStart ? (
+            <HomeView
+              resume={resume}
+              crewToday={crewToday(user?.uid)}
+              onOpenAuction={openAuction}
+              onOpenMapple={() => openMapple()}
+              onOpenCrew={openCrew}
+              onPlayOwn={playOwn}
+            />
           ) : (
             <>
               {displayState.phase === 'SETUP' && (
@@ -824,12 +881,7 @@ export default function App() {
                   onCommissionChange={setCommission}
                   hotPotato={hotPotato}
                   onHotPotatoChange={setHotPotato}
-                  unfinished={unfinished}
-                  onResume={handleResumeMatch}
-                  onDiscard={handleDiscardMatch}
-                  lastRoomCode={mp.lastRoomCode}
-                  onRejoinRoom={mp.rejoinLastRoom}
-                  onForgetRoom={mp.forgetLastRoom}
+                  resume={resume}
                   initialBots={savedBots}
                   onlineName={settings.onlineName}
                   initialNames={savedNames}
@@ -843,12 +895,11 @@ export default function App() {
                   onClearOnlineError={mp.clearError}
                   onCreateOnlineRoom={handleCreateRoom}
                   onJoinOnlineRoom={handleJoinRoom}
-                  onStart={handleStartGame}
+                  onStart={(...match) => {
+                    mp.clearError();
+                    handleStartGame(...match);
+                  }}
                   onPlayDaily={handlePlayDaily}
-                  onOpenMapple={() => openMapple()}
-                  onPlayOwn={playOwn}
-                  onOpenCrew={openCrew}
-                  crewNote={crewProgress(user?.uid) ?? 'Three daily games, one table with your friends.'}
                 />
               )}
 
