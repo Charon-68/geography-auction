@@ -758,6 +758,7 @@ export function ResultsView({
               { value: 'factors', label: 'Factor Matrix' },
               { value: 'unsold', label: 'Passed', count: `${state.unsoldHistory.length}` },
             ]}
+            className="max-w-full overflow-x-auto"
           />
 
           {activeTab === 'cities' && (
@@ -792,7 +793,7 @@ export function ResultsView({
         </div>
 
         {activeTab === 'cities' && (
-          <div className="mt-4 atlas-plate rounded-xl overflow-x-auto" tabIndex={0} role="region" aria-label="All lots">
+          <div className="relative mt-4 atlas-plate rounded-xl overflow-x-auto" tabIndex={0} role="region" aria-label="All lots">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="atlas-rule-b bg-[#EFE5CE]/60 dark:bg-[#0B1117]/65 text-xs font-semibold text-[#434B3E] dark:text-[#B8B09E]">
                 <tr>

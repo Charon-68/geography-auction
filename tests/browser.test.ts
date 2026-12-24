@@ -97,6 +97,11 @@ test('one person plays a whole match against the computer, through a refresh', a
   await page.keyboard.press('Space');
   await page.getByRole('region', { name: 'Final standings' }).waitFor();
   assert.deepEqual(await violations(page), []);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.waitForTimeout(300); // the page draws itself again first
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, 'the results fit a phone; their tables scroll by themselves');
+  }
   assert.equal(await page.evaluate(() => localStorage.getItem('meridian_pass_and_play_v1')), null, 'a finished match is not offered again');
   assert.deepEqual(errors, []);
   await context.close();
