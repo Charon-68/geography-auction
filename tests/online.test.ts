@@ -298,6 +298,7 @@ function dailyLimits(dayKey: string) {
 
 test('the server scores a daily from its limits, once per player per day', async () => {
   const [erin, frank] = [await signInTestUser('erin'), await signInTestUser('frank')];
+  const ours = [erin, frank].map(({ uid }) => `Player ${uid.slice(-8)}`); // other tests save a daily at the same time
   const today = getUtcDayKey();
   const { limits, score, rank } = dailyLimits(today);
   const submit = (idToken: string, body: object) => call('/api/daily/submit', body, bearer(idToken));
@@ -313,10 +314,10 @@ test('the server scores a daily from its limits, once per player per day', async
     assert.equal((await submit(erin.idToken, { dayKey, limits: dailyLimits(dayKey).limits })).data.code, 'DAY_CLOSED', dayKey);
   }
 
-  const first = await submit(erin.idToken, { dayKey: today, limits, displayName: 'Erin', score: 1500 });
+  const first = await submit(erin.idToken, { dayKey: today, limits, displayName: ours[0], score: 1500 });
   assert.equal(first.status, 200, JSON.stringify(first.data));
-  assert.deepEqual(first.data.entry, { displayName: 'Erin', score, rank, streak: 1 });
-  const race = await Promise.all([1, 2].map(() => submit(frank.idToken, { dayKey: today, limits })));
+  assert.deepEqual(first.data.entry, { displayName: ours[0], score, rank, streak: 1 });
+  const race = await Promise.all([1, 2].map(() => submit(frank.idToken, { dayKey: today, limits, displayName: ours[1] })));
   assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
 
   const again = await submit(erin.idToken, { dayKey: today, limits, displayName: 'Other' });
@@ -325,7 +326,7 @@ test('the server scores a daily from its limits, once per player per day', async
 
   const board = await call(`/api/daily/leaderboard?day=${today}`);
   assert.equal(board.status, 200);
-  assert.equal(board.data.items.length, 2);
+  assert.equal(board.data.items.filter((i: { displayName: string }) => ours.includes(i.displayName)).length, 2);
   assert.deepEqual(Object.keys(board.data.items[0]).sort(), ['displayName', 'rank', 'score', 'streak']);
   assert.ok(!JSON.stringify(board.data).includes(erin.uid));
   for (const day of ['', 'x', '2020-01-01']) assert.equal((await call(`/api/daily/leaderboard?day=${day}`)).status, 400, day);

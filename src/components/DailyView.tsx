@@ -10,7 +10,7 @@ import {
 import { loadDailyLeaderboard, submitDailyResult } from '../services/cloudSync';
 import { PLAYER_COLORS, type City, type GameMode, type Player } from '../types/game';
 import type { DailyEntry } from '../types/multiplayer';
-import { liveDailyStreak, loadDaily, storeDaily, type DailySave } from '../utils/dailySave';
+import { liveDailyStreak, loadDaily, storeDaily, type DailyPlayer, type DailySave } from '../utils/dailySave';
 import { countPlay } from '../utils/notes';
 import { buildDailyShareText, shareText, TIER_SQUARE } from '../utils/share';
 import { audio } from '../utils/sound';
@@ -50,10 +50,16 @@ function PracticeButtons({ onPlay }: { onPlay: (play: DailyPlay) => void }) {
   );
 }
 
+/** Whose Daily to show. Without a connection to the sign-in service nobody knows, so it stays the last player's. */
+function useDailyPlayer(): DailyPlayer {
+  const { user, authReady, firebaseAvailable } = useAuth();
+  return user?.uid ?? (authReady && firebaseAvailable ? null : undefined);
+}
+
 /** The Daily tab on the auction page. */
 export function DailyPanel({ onPlay }: { onPlay: (play: DailyPlay) => void }) {
   const { user } = useAuth();
-  const { dayKey, limits } = loadDaily(user?.uid);
+  const { dayKey, limits } = loadDaily(useDailyPlayer());
   const mode = dailyMode(dayKey);
   const finished = playDaily(dailySeed(dayKey), mode, limits).current === null;
   const streak = user ? liveDailyStreak(user.uid) : 0;
@@ -117,9 +123,9 @@ interface DailyViewProps {
 }
 
 export function DailyView({ play, onPlay, onExit, onOpenCloud }: DailyViewProps) {
-  const { user } = useAuth();
+  const player = useDailyPlayer();
   const isDaily = play === 'daily';
-  const [save, setSave] = useState<DailySave>(() => (isDaily ? loadDaily(user?.uid) : { dayKey: '', limits: [] }));
+  const [save, setSave] = useState<DailySave>(() => (isDaily ? loadDaily(player) : { dayKey: '', limits: [] }));
   const [practiceSeed] = useState(() => `practice:${Math.random()}`);
   const mode = isDaily ? dailyMode(save.dayKey) : play;
   const seed = isDaily ? dailySeed(save.dayKey) : practiceSeed;
@@ -132,12 +138,16 @@ export function DailyView({ play, onPlay, onExit, onOpenCloud }: DailyViewProps)
 
   // The account can load, or change, after this screen opened.
   useEffect(() => {
-    if (isDaily && user && save.uid && save.uid !== user.uid) {
-      setSave(loadDaily(user.uid));
-      setSaleIndex(null);
-      setIsRevealing(false);
-    }
-  }, [isDaily, user, save.uid]);
+    if (!isDaily || player === undefined || (save.uid ?? null) === player) return;
+    const theirs = loadDaily(player);
+    if (theirs.limits.length > 0) storeDaily(theirs); // a guest's match now belongs to whoever signed in
+    setSave(theirs);
+    if (String(theirs.limits) === String(save.limits)) return;
+    setDraft(suggestedLimit(playDaily(dailySeed(theirs.dayKey), dailyMode(theirs.dayKey), theirs.limits).players[0]));
+    setSaleIndex(null);
+    setIsRevealing(false);
+    setRevealedIds([]);
+  }, [isDaily, player, save]);
 
   const update = (next: DailySave) => {
     setSave(next);
@@ -206,7 +216,7 @@ export function DailyView({ play, onPlay, onExit, onOpenCloud }: DailyViewProps)
           state={state}
           review={<PerfectGame seed={seed} mode={mode} limits={save.limits} score={state.players[0].cities.reduce((sum, c) => sum + c.city.total, 0)} />}
           save={isDaily ? save : null}
-          onSubmitted={(uid, entry) => update({ ...save, uid, entry })}
+          onSubmitted={(entry) => update({ ...save, entry })}
           onPlay={onPlay}
           onExit={onExit}
           onOpenCloud={onOpenCloud}
@@ -465,7 +475,7 @@ interface DailyResultProps {
   review: ReactNode;
   /** Null for practice. */
   save: DailySave | null;
-  onSubmitted: (uid: string, entry: DailyEntry) => void;
+  onSubmitted: (entry: DailyEntry) => void;
   onPlay: (play: DailyPlay) => void;
   onExit: () => void;
   onOpenCloud: () => void;
@@ -565,15 +575,15 @@ function DailyBoard({
   const [error, setError] = useState<{ message: string; canRetry: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [board, setBoard] = useState<DailyEntry[] | 'loading' | 'failed'>('loading');
-  const { entry, dayKey, limits } = save;
+  const { uid, entry, dayKey, limits } = save;
 
   useEffect(() => {
-    if (!user || entry) return;
+    if (!user || entry || user.uid !== uid) return; // the match can still be the one of whoever played before
     let active = true;
     setError(null);
     void submitDailyResult(user, dayKey, limits).then((res) => {
       if (!active) return;
-      if (res.entry) onSubmitted(user.uid, res.entry);
+      if (res.entry) onSubmitted(res.entry);
       else setError({ message: res.message, canRetry: res.canRetry });
     });
     return () => {
@@ -581,7 +591,7 @@ function DailyBoard({
     };
     // One attempt per account and per press of "Try again"; the other values are fixed once the match is over.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.uid, entry, dayKey, attempt]);
+  }, [user?.uid, uid, entry, dayKey, attempt]);
 
   useEffect(() => {
     let active = true;

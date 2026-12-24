@@ -240,6 +240,57 @@ test('what you learn on one device is known on the next', async () => {
   await Promise.all([phone.context.close(), laptop.context.close()]);
 });
 
+test('two people share one browser: each account keeps its own Daily, and a guest can play', async () => {
+  const [ann, ben] = [await newAccount('Ann'), await newAccount('Ben')];
+  const { page, context, errors } = await openApp(browser, '/daily', ben, { width: 390 });
+  const place = (n: number) => page.getByRole('heading', { name: `Place ${n} of 12` });
+  const signOut = async () => {
+    await page.getByRole('button', { name: 'Open leaderboard and cloud ledger' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('dialog').getByLabel('Email').waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+  };
+  const next = page.getByRole('button', { name: /^(Next place|Reveal the scores)$/ });
+  const finish = async () => {
+    for (let lot = 1; lot <= 12; lot++) {
+      await place(lot).waitFor();
+      await page.keyboard.press('p');
+      await next.waitFor();
+      const isOver = (await next.innerText()).startsWith('Reveal');
+      await next.click();
+      if (isOver) break;
+    }
+    await page.getByRole('button', { name: 'All', exact: true }).click();
+    await page.getByRole('button', { name: 'View Full Standings' }).click();
+  };
+  let sent = 0;
+  page.on('request', (r) => void (sent += Number(r.url().endsWith('/api/daily/submit'))));
+  await finish();
+  await page.getByText('Your score is in.').waitFor();
+
+  await signOut();
+  await place(1).waitFor(); // a guest has not played yet
+  await signIn(page, ann);
+  await place(1).waitFor();
+  await page.keyboard.press('p');
+  await next.waitFor();
+
+  await signOut();
+  await signIn(page, ben);
+  await page.getByText('Your score is in.').waitFor();
+  await visitApp(page, '/daily'); // and the same after a fresh start
+  await page.getByText('Your score is in.').waitFor();
+  await signOut();
+  await finish(); // as a guest
+  await page.getByText('Sign in to add this score').waitFor();
+  await signIn(page, ann);
+  await place(2).waitFor();
+  assert.equal(sent, 1, 'the match of the guest is not sent as the one Ann is still playing');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('Android is offered the Share menu once', async () => {
   const { page, errors } = await openApp(browser, '/crew', await newAccount('Cleo'), { userAgent: 'Mozilla/5.0 (Linux; Android 16) Chrome/143 Mobile' });
   await page.getByLabel('Name of the crew').fill('Solo');
