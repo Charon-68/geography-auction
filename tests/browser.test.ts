@@ -238,6 +238,14 @@ test('every daily game opens from the start screen in one tap', async () => {
     (await list.getByRole('link').evaluateAll((links) => links.map((a) => a.getAttribute('href')))).sort(),
     GAME_IDS.filter((id) => !isOwnGame(id)).map((id) => GAMES[id].url as string).sort()
   );
+  // Every tile shows the game's logo (Mapple and FactMap have a drawn pin), and the names fit beside it.
+  const logos = await list.locator('img').evaluateAll((all) => Promise.all((all as HTMLImageElement[]).map(async (img) => {
+    img.loading = 'eager';
+    await img.decode();
+    return img.naturalWidth;
+  })));
+  assert.equal(logos.filter(Boolean).length, GAME_IDS.length - 2);
+  assert.deepEqual(await list.locator('li').evaluateAll((all) => all.filter((li) => [...li.querySelectorAll('*')].some((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 1)).map((li) => li.textContent)), []);
   await list.getByRole('button', { name: 'Mapple Daily' }).click();
   await page.getByRole('tab', { name: 'Daily', selected: true }).waitFor();
   await page.goBack();
