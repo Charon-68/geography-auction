@@ -242,7 +242,7 @@ export function OnlineLobbyView({
   const unitLabel = isCountries ? 'countries' : 'cities';
   const totalLots = members.length * settings.citiesPerPlayer;
   const race = settings.quiz && raceQuiz(settings.quiz, '');
-  const canStart = isHost && members.length >= 2;
+  const isAlone = members.filter((m) => m.connected).length < 2;
 
   const handleCopy = async (text: string, which: 'code' | 'link') => {
     await copyText(text);
@@ -417,12 +417,12 @@ export function OnlineLobbyView({
               <AtlasButton
                 variant={isCountries ? 'ocean' : 'forest'}
                 size="lg"
-                disabled={!canStart}
+                disabled={isAlone}
                 onClick={onStartGame}
                 aria-keyshortcuts="Enter"
                 className="max-[399px]:flex-1 max-[399px]:px-2 min-[400px]:min-w-[190px]"
               >
-                <span>{members.length < 2 ? 'Need 2+ Players' : race ? 'Start Race' : settings.hotPotato ? 'Start Game' : 'Start Auction'}</span>
+                <span>{isAlone ? 'Need 2+ Players' : race ? 'Start Race' : settings.hotPotato ? 'Start Game' : 'Start Auction'}</span>
                 <ArrowRight className="h-4 w-4" />
               </AtlasButton>
             ) : (

@@ -560,6 +560,30 @@ test('an empty table stops, and carries on when somebody returns', async () => {
   assert.deepEqual([gameState!.phase, gameState!.lotNumber, gameState!.bidHistory.length], ['BIDDING', 1, 0]);
 });
 
+test('a match starts only when two players are really there', async () => {
+  const { data: host } = await call('/api/rooms/create', { playerName: 'Host' });
+  const { roomCode } = host;
+  const { data: guest } = await call('/api/rooms/join', { roomCode, playerName: 'Guest' });
+  const send = (message: object) => call('/api/rooms/action', { roomCode, playerId: host.playerId, message }, bearer(host.sessionToken));
+  const view = async (): Promise<RoomSnapshot> =>
+    (await call(`/api/rooms/${roomCode}/state`, undefined, { ...bearer(host.sessionToken), 'X-Player-Id': host.playerId })).data.snapshot;
+  const listen = async () => {
+    const line = new AbortController();
+    await fetch(`${BASE}/api/rooms/${roomCode}/stream`, { headers: { ...bearer(guest.sessionToken), 'X-Player-Id': guest.playerId }, signal: line.signal });
+    return line;
+  };
+  (await listen()).abort(); // the phone of the guest is locked
+  for (let i = 0; i < 80 && (await view()).members[1].connected; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await view()).members[1].connected, false);
+  assert.equal((await send({ type: 'room:start' })).data.code, 'NEED_PLAYERS');
+  assert.equal((await view()).status, 'LOBBY');
+
+  const line = await listen();
+  await send({ type: 'room:start' });
+  assert.equal((await view()).status, 'PLAYING');
+  line.abort();
+});
+
 test('a match ends when everyone who still needs places has gone', async () => {
   const { data: host } = await call('/api/rooms/create', { playerName: 'Host', settings: { mode: 'cities', citiesPerPlayer: 2, startingBudget: 100 } });
   const { roomCode } = host;

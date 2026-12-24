@@ -1497,7 +1497,7 @@ function executeRoomCommand(
 
     case 'room:start': {
       if (!isHost || room.status !== 'LOBBY') return;
-      if (room.members.length < MIN_PLAYERS) {
+      if (room.members.filter((m) => m.connected).length < MIN_PLAYERS) {
         onError('NEED_PLAYERS', `Need at least ${MIN_PLAYERS} players to start.`);
         return;
       }
