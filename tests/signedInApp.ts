@@ -56,11 +56,12 @@ export async function newAccount(displayName: string): Promise<string> {
 interface Options {
   width?: number;
   theme?: 'light' | 'dark';
+  userAgent?: string;
 }
 
 /** A browser of its own on that page, signed in unless `email` is missing. */
-export async function openApp(browser: Browser, at: string, email?: string, { width = 390, theme = 'light' }: Options = {}): Promise<{ page: Page; context: BrowserContext; errors: string[] }> {
-  const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'] });
+export async function openApp(browser: Browser, at: string, email?: string, { width = 390, theme = 'light', userAgent }: Options = {}): Promise<{ page: Page; context: BrowserContext; errors: string[] }> {
+  const context = await browser.newContext({ viewport: { width, height: 844 }, userAgent, serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'] });
   await context.route(/^https:/, (route) => route.abort()); // tests stay on this machine
   await context.route(/^https:\/\/(identitytoolkit|securetoken)\.googleapis\.com\//, async (route) =>
     route.fulfill({ response: await route.fetch({ url: route.request().url().replace('https:/', AUTH) }) })

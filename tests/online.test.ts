@@ -747,6 +747,14 @@ test('the owner runs the crew, and leaving hands it on', async () => {
   assert.deepEqual(dayIn(changed, today).games.map((g) => g.game), ['wordle', 'maptap', 'krillion'], 'this week keeps its games');
   for (const bad of [{ word: 'maptap' }, { map: 'chess' }, { name: '' }]) assert.equal((await asFinn('/settings', { ...set, ...bad })).status, 400, JSON.stringify(bad));
 
+  // The second to join chooses the wildcard of the second week.
+  assert.equal(changed.next.pickerUid, gus.uid);
+  assert.equal((await asFinn('/settings', { ...set, wild: 'farflung' })).data.code, 'NOT_YOUR_TURN');
+  for (const wild of ['wordle', 'chess', 3, null]) assert.equal((await asGus('/settings', { ...set, wild })).status, 400, String(wild));
+  assert.equal((await asGus('/settings', { ...set, wild: 'farflung', name: 'Mine' })).data.code, 'NOT_ALLOWED');
+  const chosen = (await asGus('/settings', { ...set, wild: 'farflung' })).data.crews[0] as CrewView;
+  assert.deepEqual(chosen.next.games, ['connections', 'mapple', 'farflung']);
+
   const renewed = (await asFinn('/settings', { ...set, remove: gus.uid })).data.crews[0] as CrewView;
   assert.notEqual(renewed.code, crew.code, 'the old link stops working for whoever was removed');
   assert.deepEqual((await asGus('')).data.crews, []);

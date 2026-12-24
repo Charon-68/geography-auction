@@ -1,4 +1,5 @@
 import { formatPoints } from '../engine/auction';
+import type { Row } from '../engine/crew';
 import { matchTag } from '../engine/commissions';
 import { dailyStandings, type DailyState } from '../engine/daily';
 import { formatClock, isRight, quizTotal, scoreQuiz, type Quiz } from '../engine/mapple';
@@ -41,6 +42,11 @@ export function buildMappleShareText(title: string, quiz: Quiz, answers: string[
     `${scoreQuiz(quiz, answers)} / ${quizTotal(quiz)} in ${formatClock(timeMs)}`,
     url,
   ].join('\n');
+}
+
+/** The week so far. Only closed days are in it, so it gives nothing away. */
+export function buildCrewText(crewName: string, title: string, rows: Pick<Row, 'name' | 'place' | 'points'>[], url: string): string {
+  return [`Meridian Crew · ${crewName}`, title, ...rows.filter((r) => r.points > 0).map((r) => `${r.place}. ${r.name} ${r.points}`), url].join('\n');
 }
 
 export async function copyText(text: string): Promise<boolean> {

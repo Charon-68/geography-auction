@@ -1,14 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { motion } from 'framer-motion';
 import type { User } from 'firebase/auth';
 import { ArrowRight, Settings, UserPlus } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { addDays, MAX_CREWS, readShares, type CrewView as Board, type GameId } from '../../engine/crew';
+import { addDays, gameInfo, MAX_CREWS, readShares, type CrewView as Board, type GameId } from '../../engine/crew';
 import { localDay } from '../../utils/crewSave';
 import { AtlasButton, AtlasSegmented } from '../AtlasControls';
 import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
 import { HowToPlay } from '../HowToPlay';
-import { Field, InviteDialog, PasteDialog, SettingsDialog, TypeDialog } from './CrewDialogs';
+import { Field, InviteDialog, PasteDialog, SettingsDialog, SharedDialog, TypeDialog, WildcardDialog } from './CrewDialogs';
 import { CrewTable } from './CrewTable';
 import { CrewDay, friendsOf } from './CrewToday';
 import { useCrew, type CrewActions } from './useCrew';
@@ -17,6 +17,9 @@ interface CrewViewProps {
   /** The code of an invite link, until it is used or put away. */
   joinCode: string;
   onJoinDone: () => void;
+  /** A result that came through the phone's Share menu, until it is saved or put away. */
+  sharedText: string;
+  onSharedDone: () => void;
   onPlayOwn: (game: GameId) => void;
   onOpenCloud: () => void;
 }
@@ -62,7 +65,7 @@ function Welcome({ isInvited, onOpenCloud }: { isInvited: boolean; onOpenCloud: 
   );
 }
 
-function SignedInCrew({ user, joinCode, onJoinDone, onPlayOwn }: CrewViewProps & { user: User }) {
+function SignedInCrew({ user, joinCode, onJoinDone, sharedText, onSharedDone, onPlayOwn }: CrewViewProps & { user: User }) {
   const { profile } = useAuth();
   const actions = useCrew(user, profile?.displayName);
   const { crews, isLoading, isBusy, note, act } = actions;
@@ -134,7 +137,7 @@ function SignedInCrew({ user, joinCode, onJoinDone, onPlayOwn }: CrewViewProps &
       {crews.length > 1 && (
         <AtlasSegmented value={crew.id} onChange={setOpenId} options={crews.map((c) => ({ value: c.id, label: c.name }))} className="mb-5 max-w-full overflow-x-auto" />
       )}
-      <CrewBoard key={crew.id} crew={crew} me={user.uid} actions={actions} onPlayOwn={onPlayOwn} onAnother={crews.length < MAX_CREWS ? () => setIsAdding(true) : undefined} />
+      <CrewBoard key={crew.id} crew={crew} me={user.uid} {...{ actions, sharedText, onSharedDone, onPlayOwn }} onAnother={crews.length < MAX_CREWS ? () => setIsAdding(true) : undefined} />
     </>
   );
 }
@@ -197,17 +200,19 @@ function NewCrew({ isBusy, error, onBack, onStart, onJoin }: NewCrewProps) {
 }
 
 type Tab = 'today' | 'yesterday' | 'table';
-type Dialog = 'invite' | 'settings' | 'paste' | 'type' | 'unread';
+type Dialog = 'invite' | 'settings' | 'paste' | 'type' | 'unread' | 'wildcard';
 
 interface CrewBoardProps {
   crew: Board;
   me: string;
   actions: CrewActions;
+  sharedText: string;
+  onSharedDone: () => void;
   onPlayOwn: (game: GameId) => void;
   onAnother?: () => void;
 }
 
-function CrewBoard({ crew, me, actions, onPlayOwn, onAnother }: CrewBoardProps) {
+function CrewBoard({ crew, me, actions, sharedText, onSharedDone, onPlayOwn, onAnother }: CrewBoardProps) {
   const { isBusy, note, setNote, act, send } = actions;
   const [tab, setTab] = useState<Tab>('today');
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -227,6 +232,13 @@ function CrewBoard({ crew, me, actions, onPlayOwn, onAnother }: CrewBoardProps) 
     if (isReadable) void send({ text });
     else if (toType.length === 0) setNote({ isGood: false, text: 'I can\u2019t read this one, and all three games are in already.' });
   };
+  // Anyone can send a link with a text in it, so a shared result is saved only after a yes.
+  const shared = useMemo(() => readShares(sharedText, Date.now()), [sharedText]);
+  useEffect(() => {
+    if (!sharedText || shared.length > 0) return;
+    setDialog('unread');
+    onSharedDone();
+  }, [sharedText, shared, onSharedDone]);
   /** Browsers ask the player first, and some do not allow it at all: then there is a box to paste into. */
   const pasteFromClipboard = async () => {
     const text = await navigator.clipboard?.readText().catch(() => null);
@@ -279,6 +291,7 @@ function CrewBoard({ crew, me, actions, onPlayOwn, onAnother }: CrewBoardProps) 
           isToday={tab === 'today'}
           onPaste={() => void pasteFromClipboard()}
           onType={() => setDialog('type')}
+          onChooseWildcard={() => setDialog('wildcard')}
           onUndo={(game) => void act('/undo', { game, dayKey: day.dayKey }, 'Taken back. You can post it again.')}
         />
       ) : (
@@ -289,6 +302,21 @@ function CrewBoard({ crew, me, actions, onPlayOwn, onAnother }: CrewBoardProps) 
 
       <InviteDialog crew={crew} open={dialog === 'invite'} onClose={close} />
       <PasteDialog open={dialog === 'paste'} onClose={close} onPaste={paste} />
+      <SharedDialog
+        results={shared}
+        onClose={onSharedDone}
+        onSave={() => {
+          onSharedDone();
+          void send({ text: sharedText });
+        }}
+      />
+      <WildcardDialog
+        crew={crew}
+        open={dialog === 'wildcard'}
+        isBusy={isBusy}
+        onClose={close}
+        onChoose={(wild) => void act('/settings', { crewId: crew.id, wild }, `${gameInfo(wild).name} is the next wildcard.`).then(close)}
+      />
       <TypeDialog
         games={dialog === 'type' || dialog === 'unread' ? toType : null}
         isUnread={dialog === 'unread'}

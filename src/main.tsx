@@ -2,7 +2,10 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { CrashScreen } from './components/CrashScreen.tsx';
 import { AuthProvider } from './contexts/AuthContext.tsx';
+import { watchInstall } from './utils/install.ts';
 import './index.css';
+
+watchInstall();
 
 // A deploy deletes the old build's files. A tab from before it reloads once when it needs one of them.
 const RELOADED_KEY = 'meridian_reloaded_at';

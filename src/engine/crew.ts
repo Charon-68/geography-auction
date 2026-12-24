@@ -149,6 +149,12 @@ export function gamesOf(crew: Crew, week: string): GameId[] {
 
 export const membersHere = (crew: Crew) => crew.members.filter((m) => !m.left);
 
+/** Whose turn it is to choose the wildcard of a week. */
+export function pickerOf(crew: Crew, week: string): string | undefined {
+  const members = membersHere(crew);
+  return members[Math.max(0, weeksBetween(crew.startedWeek, week)) % members.length]?.uid;
+}
+
 // ---- Reading results ----
 
 /** What a game's own number means, for a shared text and a typed one alike. Null is a failed puzzle. */
@@ -374,7 +380,7 @@ export interface CrewView {
   lastWeek?: { monday: string; rows: WeekRow[] };
   season: { number: number; weeks: string[]; rows: SeasonRow[] };
   /** The first week whose games can still be changed. */
-  next: { week: string; games: GameId[] };
+  next: { week: string; games: GameId[]; pickerUid?: string };
 }
 
 function daysToShow(now: number): string[] {
@@ -423,6 +429,6 @@ export function crewView(crew: Crew, weeks: Record<string, CrewWeek>, viewer: st
     week: { monday, rows: weekTable(crew, monday, weeks[monday], now) },
     ...(before >= crew.startedWeek && { lastWeek: { monday: before, rows: weekTable(crew, before, weeks[before], now) } }),
     season: { ...season, rows: seasonTable(crew, season.weeks, weeks, now) },
-    next: { week: next, games: gamesOf(crew, next) },
+    next: { week: next, games: gamesOf(crew, next), pickerUid: pickerOf(crew, next) },
   };
 }

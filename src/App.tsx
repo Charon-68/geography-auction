@@ -66,6 +66,11 @@ const DAILY_PAGES: Record<string, DailyPlay> = { '/daily': 'daily', '/practice/c
 const LEARN_PAGE = '/mapple/learn';
 const CREW_PAGE = '/crew';
 const readJoinCode = () => (new URLSearchParams(window.location.search).get('join') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+/** What another app shared with Meridian (`share_target` in the manifest). */
+const readSharedText = () => {
+  const params = new URLSearchParams(window.location.search);
+  return ['title', 'text', 'url'].map((name) => params.get(name) ?? '').filter(Boolean).join('\n').slice(0, 5000);
+};
 const isMapplePage = (path: string) => path === '/mapple' || path.startsWith('/mapple/');
 
 /** Plays what a move sounds like, and keeps the step so it can be undone. */
@@ -99,7 +104,6 @@ function LoadingNote({ children }: { children: string }) {
 
 export default function App() {
   const initialUrlRoom = useMemo(() => readRoomCodeFromUrl(), []);
-  const [showSplash, setShowSplash] = useState(true);
   // Fetched after the first screen, not at the end of a match: a deploy in between deletes the old file.
   useEffect(() => {
     const load = () => {
@@ -125,6 +129,10 @@ export default function App() {
   const [crew, setCrew] = useState(() => window.location.pathname === CREW_PAGE && !initialUrlRoom);
   /** The crew in the address the player came with, until they join or put it away. */
   const [joinCode, setJoinCode] = useState(() => (crew ? readJoinCode() : ''));
+  /** Kept until the player has said whether to save it. The address forgets it at once. */
+  const [sharedText, setSharedText] = useState(() => (crew ? readSharedText() : ''));
+  const forgetSharedText = useCallback(() => setSharedText(''), []);
+  const [showSplash, setShowSplash] = useState(!sharedText);
   const forgetJoinCode = useCallback(() => setJoinCode(''), []);
   /** Null while Mapple is closed. */
   const [mapple, setMapple] = useState<MapplePhase | 'learn' | null>(() =>
@@ -473,6 +481,7 @@ export default function App() {
     else if (showCrew) {
       setCrew(false);
       setJoinCode('');
+      setSharedText('');
     } else resetToSetup();
   };
 
@@ -775,7 +784,7 @@ export default function App() {
             />
           ) : showCrew ? (
             <Suspense fallback={<LoadingNote>Opening your crew…</LoadingNote>}>
-              <CrewView joinCode={joinCode} onJoinDone={forgetJoinCode} onPlayOwn={playForCrew} onOpenCloud={() => setCloudOpen(true)} />
+              <CrewView joinCode={joinCode} onJoinDone={forgetJoinCode} sharedText={sharedText} onSharedDone={forgetSharedText} onPlayOwn={playForCrew} onOpenCloud={() => setCloudOpen(true)} />
             </Suspense>
           ) : (
             <>

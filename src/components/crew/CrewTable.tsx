@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { Share2 } from 'lucide-react';
 import type { CrewView, WeekRow } from '../../engine/crew';
-import { AtlasSegmented } from '../AtlasControls';
+import { buildCrewText, shareText } from '../../utils/share';
+import { AtlasButton, AtlasSegmented } from '../AtlasControls';
 import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
 import { listOf } from './useCrew';
 
@@ -37,6 +39,13 @@ export function CrewTable({ crew, me }: { crew: CrewView; me: string }) {
   const { week, lastWeek, season } = crew;
   const rows = span === 'week' ? week.rows : season.rows;
   const best = lastWeek ? winners(lastWeek.rows) : [];
+  const [isCopied, setIsCopied] = useState(false);
+  const share = async () => {
+    const title = span === 'week' ? `Week of ${formatDay(week.monday)}` : `Season ${season.number}`;
+    if ((await shareText(buildCrewText(crew.name, title, rows, `${window.location.origin}/crew`))) !== 'copied') return;
+    setIsCopied(true);
+    window.setTimeout(() => setIsCopied(false), 2000);
+  };
   return (
     <section className="atlas-plate max-w-3xl rounded-xl px-4 py-5 sm:px-6 sm:py-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -90,6 +99,12 @@ export function CrewTable({ crew, me }: { crew: CrewView; me: string }) {
         <p className={`mt-1.5 text-sm ${BODY}`}>
           Last week&rsquo;s winner: <strong className="text-[#1F2922] dark:text-[#EAE3D2]">{listOf(best.map((r) => (r.uid === me ? 'you' : r.name)))}</strong>, {best[0].points} points.
         </p>
+      )}
+      {rows.some((row) => row.points > 0) && (
+        <AtlasButton variant="paper" size="sm" className="mt-4" onClick={() => void share()}>
+          <Share2 className="h-3.5 w-3.5" />
+          {isCopied ? 'Copied' : span === 'week' ? 'Share the week' : 'Share the season'}
+        </AtlasButton>
       )}
     </section>
   );

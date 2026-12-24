@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { Express, Request } from 'express';
 import {
-  crewView, FIRST_GAMES, GAMES, gamesOf, isCrewDayOpen, isGameOf, MAX_CREWS, MAX_MEMBERS, membersHere, nextChoiceWeek, readShares, typedResult, weekOf, weeksToLoad,
+  crewView, FIRST_GAMES, GAMES, gamesOf, isCrewDayOpen, isGameOf, MAX_CREWS, MAX_MEMBERS, membersHere, nextChoiceWeek, pickerOf, readShares, typedResult, weekOf, weeksToLoad,
   withoutResult, withResult, addDays,
   type Crew, type CrewWeek, type CrewView, type GameId, type Outcome, type Result, type SavedShare, type Share,
 } from '../src/engine/crew';
@@ -197,10 +197,17 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
   });
 
   route('post', '/settings', async ({ user, body, now }) => {
-    const { crewId, name, word, map, remove, newLink } = body;
+    const { crewId, name, word, map, wild, remove, newLink } = body;
     await update(crewId, user.uid, (crew) => {
-      if (crew.ownerUid !== user.uid) throw new Refusal(403, 'NOT_ALLOWED', 'Only the owner can change that.');
       let next = crew;
+      if (wild !== undefined) {
+        const week = nextChoiceWeek(now);
+        if (pickerOf(crew, week) !== user.uid) throw new Refusal(403, 'NOT_YOUR_TURN', 'The wildcard is somebody else\u2019s choice this week.');
+        if (!isGameOf('wild', wild)) throw new Refusal(400, 'INVALID_GAME', 'That game cannot go there.');
+        next = { ...next, wild: { ...next.wild, [week]: wild } };
+      }
+      const isOwnersChange = [name, word, map, remove, newLink].some((change) => change !== undefined);
+      if (isOwnersChange && crew.ownerUid !== user.uid) throw new Refusal(403, 'NOT_ALLOWED', 'Only the owner can change that.');
       if (name !== undefined) next = { ...next, name: crewName(name) };
       if (word !== undefined || map !== undefined) {
         const week = nextChoiceWeek(now);

@@ -20,6 +20,7 @@ function Dialog({ onClose, label, className = 'max-w-2xl p-6 sm:p-8', children }
   useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
+    dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus(); // or the browser picks the first button, which is Close
     return () => dialog.close();
   }, []);
   return (
