@@ -1844,7 +1844,7 @@ async function startServer(): Promise<void> {
     const idToken = getBearerToken(req);
     return idToken ? (await firebaseRuntime.verifyFirebaseIdToken(idToken, true)) ?? ('invalid' as const) : null;
   };
-  const crew = mountCrew(app, { ledger: firebaseRuntime.ledger, whoIs, submittedName });
+  const crew = mountCrew(app, { ledger: firebaseRuntime.ledger, whoIs, submittedName, isTooMany });
 
   mountNotes(app, { store: firebaseRuntime.notes, whoIs });
 

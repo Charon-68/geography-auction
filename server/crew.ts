@@ -40,8 +40,10 @@ interface CrewDeps {
   /** The signed-in player, null for a guest, or 'invalid' for a token that does not check out. */
   whoIs: (req: Request) => Promise<VerifiedFirebaseUser | null | 'invalid'>;
   submittedName: (raw: unknown, accountName: string) => string;
+  isTooMany: (req: Request, what: string, max: number, windowMs: number, by?: number) => boolean;
 }
 interface Call {
+  req: Request;
   user: VerifiedFirebaseUser;
   body: Record<string, unknown>;
   now: number;
@@ -81,7 +83,7 @@ export function crewNight(ledger: DurableMatchLedger, { crewId, crewName, today 
 }
 
 /** Friends' daily games on one board. Every route answers with the player's crews as they are allowed to see them. */
-export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDeps) {
+export function mountCrew(app: Express, { ledger, whoIs, submittedName, isTooMany }: CrewDeps) {
   const crewsOf = (uid: string) => ledger.crewsWhere('memberUids', uid);
 
   const viewsFor = async (uid: string, now: number): Promise<CrewView[]> => {
@@ -101,7 +103,7 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
         const user = await whoIs(req);
         if (!user || user === 'invalid') throw new Refusal(401, 'AUTH_REQUIRED', 'Sign in to open your crew.');
         const now = Date.now();
-        const answer = await act({ user, now, body: req.body && typeof req.body === 'object' ? req.body : {} });
+        const answer = await act({ req, user, now, body: req.body && typeof req.body === 'object' ? req.body : {} });
         res.json({ ok: true, ...answer, crews: await viewsFor(user.uid, now) });
       } catch (err) {
         if (err instanceof Refusal) {
@@ -178,10 +180,19 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName }: CrewDe
     await ledger.updateCrew(crew.id, () => crew);
   });
 
-  route('post', '/join', async ({ user, body, now }) => {
+  /** Throws for an address that keeps guessing: a crew that is not there costs a read each time. */
+  const find = async <T>(req: Request, read: () => Promise<T | null | undefined>): Promise<T> => {
+    if (isTooMany(req, 'wrong crew', 20, 60_000, 0)) throw new Refusal(429, 'RATE_LIMIT', 'Too many wrong codes. Wait a minute, then try again.');
+    const found = await read();
+    if (found) return found;
+    isTooMany(req, 'wrong crew', 20, 60_000);
+    throw notFound();
+  };
+
+  route('post', '/join', async ({ req, user, body, now }) => {
     const code = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
-    const [invited] = new RegExp(`^[${CODE_LETTERS}]{${CODE_LENGTH}}$`).test(code) ? await ledger.crewsWhere('code', code) : [];
-    if (!invited) throw notFound();
+    if (!new RegExp(`^[${CODE_LETTERS}]{${CODE_LENGTH}}$`).test(code)) throw notFound();
+    const invited = await find(req, async () => (await ledger.crewsWhere('code', code))[0]);
     if (isHere(invited, user.uid)) return;
     await refuseTooMany(user.uid);
     await ledger.updateCrew(invited.id, (crew) => {

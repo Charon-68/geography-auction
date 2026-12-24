@@ -1285,6 +1285,20 @@ test("a crew holds twelve, and our own dailies record themselves", async () => {
   assert.equal((await asHugo('/undo', { game: 'mapple', dayKey: today })).data.code, 'TOO_LATE');
 });
 
+test('wrong invite codes are limited, for the one who guesses', async () => {
+  const [nosy, invited] = [await signInTestUser('nosy'), await signInTestUser('invited')];
+  const crew = (await crewCaller(await signInTestUser('hostess'), 'Hostess')('', { name: 'Quiet Ones' })).data.crews[0] as CrewView;
+  const from = (ip: string) => ({ 'X-Forwarded-For': `${ip}, 162.158.79.68, 10.226.0.196` });
+  const join = (user: { idToken: string }, code: string, ip: string) => call('/api/crew/join', { code }, { ...bearer(user.idToken), ...from(ip) });
+  const seen: number[] = [];
+  for (let i = 0; i < 25; i++) {
+    seen.push((await join(nosy, `WRNG${'ABCDEFGHJKMNPQRSTUVWXYZ23456'[i]}${'ABC'[i % 3]}22`, '198.51.100.30')).status);
+    await new Promise((r) => setTimeout(r, 60)); // slower than the limit for any request
+  }
+  assert.deepEqual([new Set(seen.slice(0, 20)), new Set(seen.slice(21))], [new Set([404]), new Set([429])], String(seen));
+  assert.equal((await join(invited, crew.code, '203.0.113.30')).data.crews[0].members.length, 2);
+});
+
 /** A crew of two, with the calls of both. */
 async function crewOfTwo(ada: TestUser, ben: TestUser) {
   const [asAda, asBen] = [crewCaller(ada, 'Ada'), crewCaller(ben, 'Ben')];
