@@ -1,6 +1,6 @@
-# Meridian
+# Huhdle
 
-Geography auction game: React 19 + Vite client, one Express server (`server.ts`) that owns online rooms, Firebase Auth + Firestore for accounts and records. Live at https://meridian-auction.onrender.com (Render free plan). Current state: `STATUS.md`. Feature plans: `docs/plans/`. Threat model: `security_spec.md`. Deep background: `HANDOVER.md` (a snapshot from 2026-12-22; this file and `STATUS.md` win where they differ).
+Geography games to play with friends (Auctionle, Hot Potato, Mapple, Crew): React 19 + Vite client, one Express server (`server.ts`) that owns online rooms, Firebase Auth + Firestore for accounts and records. Live at https://huhdle.onrender.com (Render free plan). Called Meridian until 2026-12-25. Current state: `STATUS.md`. Feature plans: `docs/plans/`. Threat model: `security_spec.md`. Deep background: `HANDOVER.md` (a snapshot from 2026-12-22; this file and `STATUS.md` win where they differ).
 
 ## Hard rules
 - **Free only.** Firebase Spark and Render Free. Never enable billing, or add Cloud Functions, TTL policies, paid disks or paid APIs.
@@ -18,6 +18,9 @@ Use npm (`package-lock.json` is the only lockfile). Node 22.9 or newer.
 - `firebase deploy --only firestore:rules,firestore:indexes --project <id>`: production change, needs approval. Never pass `--force` (it deletes indexes missing from the file).
 
 ## How it fits together
+- Names: the site is Huhdle, the auction game Auctionle, its daily Daily Auctionle. Stored things keep the old name on purpose, and renaming one loses what people saved: `meridian_*` keys in browsers, the game id `meridian` in `src/engine/crew.ts`, the seed in `src/engine/daily.ts`, the cache name in `src/sw.js`, the Firebase project.
+- Two Render services run this repository. `huhdle` is the site; `meridian-auction` only sends people there and must stay (`server/address.ts`, which also explains why it is a page and not a redirect). It hands every `/api` call except `/api/health` to the new server with a fixed list of headers, so a new request header needs a line in `SENT_ON`.
+- A new page that stands on its own needs an entry in `PAGES` in `server/address.ts`: the sitemap and the canonical links come from there. Keep the Google tag in `index.html`.
 - `src/engine/turns.ts` holds every move (bid, pass, next lot, free picks), shared by Pass & Play (in `App.tsx`) and the server: change a rule there, once. Sounds and clocks belong to the callers. `src/engine/auction.ts` holds decks, checks and scoring. A commission (`src/engine/commissions.ts`) rescores the pool before the deck is dealt, so everything after reads `city.total`.
 - Hot Potato (`hotPotato` on the settings and game state) uses the same slots, reveal and receipts. `src/engine/hotPotato.ts` holds its deck, `pushLot` and `takeLot`, used by `server.ts` and `App.tsx`. No place has a price there (`price` is always 0): read spending from balances, and hide prices and bargains.
 - Scores are stored out of 500 a lot (50 a factor) in saved matches, receipts and Firestore rules, and shown out of 100. Convert only for display, with `formatPoints` / `toPoints`.
@@ -27,7 +30,7 @@ Use npm (`package-lock.json` is the only lockfile). Node 22.9 or newer.
 - TV mode (`/tv`, `src/components/tv/`): a TV is a stream without a player (`/api/rooms/:code/watch`), so it gets the snapshot with nothing from `privateView`. It opens rooms with nobody in them; the first to join runs the room. Every size on a TV page is in rem and must fit one screen without scrolling, and a browser test checks that nothing on it is under 15 px at 1280 × 720. While `hasTv` is set, phones turn into paddles: no postcard, no map and no sound (`isPaddle` in `App.tsx`). Both kinds of screen listen with `listenToRoom`.
 - A sealed lot is `BIDDING` with `isSealedLot` set and an empty `activePlayerId`; players answer with `auction:setLimit`. Ties go to the first limit in, so `bidLimits` insertion order matters.
 - At RESULTS the server signs one receipt. `/api/matches/submit` checks the ID token, signature, expiry and seat owner, then writes four documents in one transaction (`server/firebaseAdmin.ts`), so a replay returns 409. Only Classic auctions write the leaderboard one, never Hot Potato.
-- Daily Meridian (`src/engine/daily.ts`) is a pure replay of a seed plus the player's limits. The browser plays it alone; `/api/daily/submit` takes the limits, replays them and stores the score, so never trust a score from the client.
+- Daily Auctionle (`src/engine/daily.ts`) is a pure replay of a seed plus the player's limits. The browser plays it alone; `/api/daily/submit` takes the limits, replays them and stores the score, so never trust a score from the client.
 - The Daily's perfect game (`src/engine/bestDaily.ts`) searches with `playDaily` itself, in the browser and only at the end. It is a very good game, not a proven best one.
 - Computer players (`src/engine/bots.ts`) are Pass & Play only: a `bot` on the player, moved by a timer in `AuctionStage`. They reuse the Daily's `botLimit`, and changing that changes the Daily being played that day.
 - A Pass & Play match is stored in the browser after every move (`src/utils/localMatch.ts`). A new required field on `AuctionGameState` must cope with a stored match that lacks it.
