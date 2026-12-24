@@ -27,7 +27,7 @@ export function GamePicker({ hotPotato, mode, onChange }: GamePickerProps) {
   }
   return (
     <div>
-      <div className="grid grid-cols-2 gap-4 sm:gap-6">
+      <div className="grid gap-2 max-[370px]:[&_span]:text-[0.6875rem] min-[350px]:grid-cols-2 min-[350px]:gap-3 sm:gap-6">
         <AtlasTiles<'auction' | 'potato'>
           label="Game"
           value={hotPotato ? 'potato' : 'auction'}

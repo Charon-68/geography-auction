@@ -173,9 +173,9 @@ export function SetupView({
 
   return (
     <div className="min-h-[calc(100vh-4rem)]">
-      <section className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 sm:py-8 lg:px-10 lg:py-12">
+      <section className="mx-auto max-w-[1440px] px-4 py-4 sm:px-6 sm:py-8 lg:px-10 lg:py-12">
         {resume}
-        <div className="grid grid-cols-1 items-start gap-5 sm:gap-8 lg:grid-cols-12 lg:gap-10">
+        <div className="grid grid-cols-1 items-start gap-4 sm:gap-8 lg:grid-cols-12 lg:gap-10">
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -200,11 +200,11 @@ export function SetupView({
                 { value: 'online', label: 'Online Room' },
                 { value: 'daily', label: 'Daily' },
               ]}
-              className="mt-4 max-sm:flex sm:mt-6 max-sm:[&>button]:grow max-sm:[&>button]:justify-center max-sm:[&>button]:px-2"
+              className="mt-3.5 max-sm:flex sm:mt-6 max-sm:[&>button]:grow max-sm:[&>button]:justify-center max-sm:[&>button]:px-2"
             />
 
             {!isDaily && (
-              <div className="mt-4 space-y-3.5 sm:mt-5 sm:space-y-5">
+              <div className="mt-3.5 space-y-3 sm:mt-5 sm:space-y-5">
                 <GamePicker
                   hotPotato={hotPotato}
                   mode={mode}
@@ -351,9 +351,9 @@ export function SetupView({
                       </Stepper>
                     </div>
                     <div>
-                      <span className={`flex justify-between ${FIELD_LABEL}`}>
+                      <span className={`flex justify-between gap-2 whitespace-nowrap ${FIELD_LABEL}`}>
                         {isCountries ? 'Countries each' : 'Cities each'}
-                        <span className="font-medium whitespace-nowrap text-[#66614F] max-[349px]:hidden dark:text-[#8A96A3]">{totalLots} in all</span>
+                        <span className="min-w-0 truncate font-medium text-[#66614F] max-[349px]:hidden dark:text-[#8A96A3]">{totalLots} in all</span>
                       </span>
                       <Stepper
                         what="picks per player"
@@ -367,7 +367,7 @@ export function SetupView({
                     </div>
                   </div>
 
-                  <AtlasButton type="submit" aria-keyshortcuts="Enter" variant={isCountries ? 'ocean' : 'forest'} size="lg" className="mt-5 w-full text-base">
+                  <AtlasButton type="submit" aria-keyshortcuts="Enter" variant={isCountries ? 'ocean' : 'forest'} size="lg" className="mt-4 w-full text-base sm:mt-5">
                     <span>{hotPotato ? 'Start Game' : 'Start Auction'}</span>
                     <ArrowRight className="h-4 w-4" />
                   </AtlasButton>

@@ -39,7 +39,7 @@ export function CommissionPicker({ value, onChange }: CommissionPickerProps) {
         value={value}
         onChange={onChange}
         options={COMMISSION_IDS.map((id) => ({ value: id, label: COMMISSIONS[id].label, icon: ICONS[id] }))}
-        className="grid-cols-4"
+        className="grid-cols-4 max-[349px]:[&_span]:text-[0.6875rem]"
       />
       <p aria-live="polite" className="mt-2 text-sm text-[#434B3E] dark:text-[#B8B09E]">{describe(value)}</p>
     </div>

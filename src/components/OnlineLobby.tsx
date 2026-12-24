@@ -378,7 +378,7 @@ export function OnlineLobbyView({
                 disabled={!canStart}
                 onClick={onStartGame}
                 aria-keyshortcuts="Enter"
-                className="min-w-[190px]"
+                className="max-[399px]:flex-1 max-[399px]:px-2 min-[400px]:min-w-[190px]"
               >
                 <span>{members.length < 2 ? 'Need 2+ Players' : race ? 'Start Race' : settings.hotPotato ? 'Start Game' : 'Start Auction'}</span>
                 <ArrowRight className="h-4 w-4" />
