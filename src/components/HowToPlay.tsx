@@ -50,6 +50,7 @@ const GUIDES = {
     goal: 'Know every country by its name, its place and its flag.',
     steps: [
       { title: 'Pick a game and a region', text: 'Name them all, find them on the map, or work with flags. Play the whole world or one continent. Pinch or scroll to zoom in on small countries.' },
+      { title: 'Or a quick game', text: 'Neighbours, Odd one out and Order it: ten questions in two minutes, and a reason after every answer. In Order it, drag the card into a gap or tap the gap.' },
       { title: 'Beat the clock', text: 'Most right answers wins. With equal answers, the faster time is better.' },
       { title: 'One answer each', text: 'A wrong tap or a skip counts as a miss and shows you the right answer. A wrong spelling costs nothing, so try again.' },
       { title: 'Practise what you missed', text: 'After a game you can replay only those countries, without a clock.' },

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Share2 } from 'lucide-react';
-import { countryName, formatClock, isRight, missedCodes, quizTotal, scoreQuiz, type Quiz } from '../../engine/mapple';
+import { countryName, formatClock, isQuick, isRight, missedCodes, quizTotal, scoreQuiz, type Quiz } from '../../engine/mapple';
+import { figureOf, reasonOf } from '../../engine/quickGames';
 import { buildMappleShareText, shareText } from '../../utils/share';
 import { AtlasButton } from '../AtlasControls';
 import { CountryFlag } from '../CountryFlag';
@@ -117,7 +118,9 @@ export function QuizResult({ quiz, title, answers, timeMs, headline, isBest = fa
                         <CountryFlag country={countryName(q.code)} isoCode={q.code} label="" className="h-6 w-9 shrink-0" />
                         <span className="min-w-0 text-sm">
                           <strong className="block truncate text-[#1F2922] dark:text-[#EAE3D2]">{countryName(q.code)}</strong>
-                          {answers[i] && <span className={`block truncate text-xs ${MUTED}`}>You picked {countryName(answers[i])}</span>}
+                          {(isQuick(q.kind) || answers[i]) && (
+                            <span className={`block truncate text-xs ${MUTED}`}>{q.kind === 'order' ? figureOf(q.code, q.by!) : isQuick(q.kind) ? reasonOf(q) : `You picked ${countryName(answers[i])}`}</span>
+                          )}
                         </span>
                       </li>
                     )

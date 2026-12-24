@@ -2,16 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { motion } from 'framer-motion';
 import { ArrowRight, Check, Flame, SkipForward, X } from 'lucide-react';
 import { continuesName, exactCountry, guessCountry } from '../../engine/countryNames';
-import { continentOf, countryName, formatClock, isComplete, isRight, quizTotal, REGION_LABELS, scoreQuiz, type Quiz } from '../../engine/mapple';
+import { continentOf, countryName, formatClock, isComplete, isQuick, isRight, quizTotal, REGION_LABELS, scoreQuiz, type Quiz } from '../../engine/mapple';
+import { promptOf, reasonOf } from '../../engine/quickGames';
 import { isTextField, openDialog } from '../../utils/shortcuts';
 import { audio } from '../../utils/sound';
 import { AtlasButton } from '../AtlasControls';
 import { CountryFlag } from '../CountryFlag';
 import { BODY, HEADING, MUTED } from '../DailyView';
 import { CountryList } from './CountryList';
+import { Options } from './Options';
+import { OrderBoard } from './OrderBoard';
 import { mapSize, QuizMap, type Mark } from './QuizMap';
 
 const REVEAL_MS = 1900;
+/** Quick games give a reason after every answer, right or wrong. */
+const REASON_MS = { right: 900, wrong: 2600 };
 const FLASH_MS = 1100;
 
 interface ClockProps {
@@ -76,7 +81,7 @@ interface QuizPlayProps {
 export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer, onFinish, aside }: QuizPlayProps) {
   const { questions, limitMs } = quiz;
   const [answers, setAnswers] = useState(initialAnswers);
-  /** The missed question on show, with what was picked instead. */
+  /** The answered question still on show, with what was picked. */
   const [reveal, setReveal] = useState<{ index: number; given: string } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [text, setText] = useState('');
@@ -92,7 +97,7 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
   const question = questions?.[index];
   const kind = question?.kind ?? 'all';
   const isTyped = kind === 'all' || kind === 'name' || kind === 'flag';
-  const hasMap = kind !== 'flag' && kind !== 'pick';
+  const hasMap = kind === 'all' || kind === 'find' || kind === 'name' || kind === 'border';
   const total = quizTotal(quiz);
   const score = useMemo(() => scoreQuiz(quiz, answers), [quiz, answers]);
   const streak = streakOf(quiz, answers);
@@ -118,7 +123,7 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
     else audio.playPass();
     if (!isComplete(quiz, next)) return next;
     setStoppedAt(Date.now());
-    if (right) finish(next, Date.now());
+    if (right && !isQuick(kind)) finish(next, Date.now());
     return next;
   };
 
@@ -127,7 +132,10 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
     const right = isRight(question, code);
     setText('');
     record(code, right);
-    if (right) {
+    if (isQuick(question.kind)) {
+      setReveal({ index, given: code });
+      say(reasonOf(question), !right);
+    } else if (right) {
       setFlash(question.code);
       say(countryName(question.code));
     } else {
@@ -145,9 +153,11 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
 
   useEffect(() => {
     if (!reveal) return;
-    const timer = window.setTimeout(continueAfterReveal, REVEAL_MS);
+    const asked = questions![reveal.index];
+    const ms = !isQuick(asked.kind) ? REVEAL_MS : isRight(asked, reveal.given) ? REASON_MS.right : REASON_MS.wrong;
+    const timer = window.setTimeout(continueAfterReveal, ms);
     return () => window.clearTimeout(timer);
-  }, [reveal, continueAfterReveal]);
+  }, [reveal, questions, continueAfterReveal]);
 
   useEffect(() => {
     if (!flash) return;
@@ -229,6 +239,12 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
       for (const code of answers) if (code) out[code] = 'right';
       return out;
     }
+    if (question?.kind === 'border') {
+      out[question.of!] = 'target';
+      if (reveal?.given) out[reveal.given] = 'missed';
+      if (reveal) out[question.code] = 'right';
+      return out;
+    }
     questions.slice(0, reveal ? reveal.index : answers.length).forEach((q, i) => {
       if (q.kind === kind || kind === 'find' || kind === 'name') out[q.code] = isRight(q, answers[i]) ? 'right' : 'missed';
     });
@@ -237,7 +253,9 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
     return out;
   }, [questions, answers, reveal, question, kind]);
 
-  const callouts: { code: string; mark: Mark }[] = reveal
+  const callouts: { code: string; mark: Mark }[] = kind === 'border'
+    ? reveal ? [{ code: question!.code, mark: 'right' }] : []
+    : reveal
     ? [...(reveal.given ? [{ code: reveal.given, mark: 'missed' as const }] : []), { code: question!.code, mark: 'target' }]
     : flash
       ? [{ code: flash, mark: 'right' }]
@@ -251,7 +269,26 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
         : kind === 'flag'
           ? 'Whose flag is this?'
           : null;
-  const game = (
+  const skip = question && <SkipButton isRevealing={reveal !== null} onSkip={() => answer('')} onNext={continueAfterReveal} />;
+  const status = (
+    <p role="status" className="min-h-6 text-sm font-semibold">
+      {notice && (
+        <motion.span
+          key={notice.id}
+          initial={{ opacity: 0, x: notice.bad ? -6 : 0, y: notice.bad ? 0 : 4 }}
+          animate={{ opacity: 1, x: 0, y: 0 }}
+          transition={{ duration: 0.18 }}
+          className={`inline-flex items-center gap-1.5 ${notice.bad ? 'text-[#A03D2A] dark:text-[#E5836B]' : 'text-[#2E5A3E] dark:text-[#6EC292]'}`}
+        >
+          {notice.bad ? <X aria-hidden="true" className="h-4 w-4" strokeWidth={2.6} /> : <Check aria-hidden="true" className="h-4 w-4" strokeWidth={2.6} />}
+          {notice.text}
+        </motion.span>
+      )}
+    </p>
+  );
+  const game = kind === 'order' ? (
+    <OrderBoard question={question!} given={reveal && reveal.given} onPlace={answer} skip={skip} status={status} />
+  ) : (
     <>
       <div className="atlas-plate rounded-xl p-4 sm:p-5">
         {isTyped ? (
@@ -288,32 +325,25 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
                 maxLength={60}
                 className="h-12 w-full min-w-0 rounded-lg border-[1.5px] border-[#1F2922] bg-[#FCF8EE] px-4 text-lg font-semibold text-[#1F2922] placeholder-[#8F7F63] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1F2922]/25 dark:border-[#39485A] dark:bg-[#1C2733] dark:text-[#EAE3D2] dark:placeholder-[#6B7987] dark:focus-visible:ring-[#D9A744]/40"
               />
-              {question && <SkipButton isRevealing={reveal !== null} onSkip={() => answer('')} onNext={continueAfterReveal} />}
+              {skip}
             </div>
           </form>
         ) : (
           <div className="flex items-center justify-between gap-3">
             <h2 className={`${HEADING} min-w-0 text-2xl leading-tight sm:text-3xl`}>
-              <span className={`block font-sans text-sm font-semibold ${BODY}`}>{kind === 'find' ? 'Tap this country' : 'Pick the flag of'}</span>
-              {countryName(question!.code)}
+              {isQuick(kind) ? (
+                promptOf(question!)
+              ) : (
+                <>
+                  <span className={`block font-sans text-sm font-semibold ${BODY}`}>{kind === 'find' ? 'Tap this country' : 'Pick the flag of'}</span>
+                  {countryName(question!.code)}
+                </>
+              )}
             </h2>
-            <SkipButton isRevealing={reveal !== null} onSkip={() => answer('')} onNext={continueAfterReveal} />
+            {skip}
           </div>
         )}
-        <p role="status" className="mt-2 min-h-6 text-sm font-semibold">
-          {notice && (
-            <motion.span
-              key={notice.id}
-              initial={{ opacity: 0, x: notice.bad ? -6 : 0, y: notice.bad ? 0 : 4 }}
-              animate={{ opacity: 1, x: 0, y: 0 }}
-              transition={{ duration: 0.18 }}
-              className={`inline-flex items-center gap-1.5 ${notice.bad ? 'text-[#A03D2A] dark:text-[#E5836B]' : 'text-[#2E5A3E] dark:text-[#6EC292]'}`}
-            >
-              {notice.bad ? <X aria-hidden="true" className="h-4 w-4" strokeWidth={2.6} /> : <Check aria-hidden="true" className="h-4 w-4" strokeWidth={2.6} />}
-              {notice.text}
-            </motion.span>
-          )}
-        </p>
+        <div className="mt-2">{status}</div>
       </div>
 
       {hasMap && (
@@ -321,9 +351,14 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
           region={quiz.region}
           marks={marks}
           callouts={callouts}
-          focus={kind === 'name' || reveal ? question?.code : undefined}
+          focus={kind === 'border' ? question!.of : kind === 'name' || reveal ? question?.code : undefined}
+          isClose={kind === 'border'}
           onPick={kind === 'find' ? (reveal ? continueAfterReveal : answer) : undefined}
-          className={`mt-4 max-sm:aspect-auto max-sm:h-[calc(100svh-400px)] ${mapSize(quiz.region)}`} // on a phone, room to zoom matters more than the shape
+          className={
+            kind === 'border'
+              ? 'mt-3 aspect-[2/1] min-h-[200px] max-h-[max(200px,calc(100svh-450px))] max-sm:aspect-auto max-sm:h-[calc(100svh-460px)] sm:mt-4' // the choices go below
+              : `mt-4 max-sm:aspect-auto max-sm:h-[calc(100svh-400px)] ${mapSize(quiz.region)}` // on a phone, room to zoom matters more than the shape
+          }
         />
       )}
 
@@ -345,33 +380,14 @@ export function QuizPlay({ quiz, title, startedAt, initialAnswers = [], onAnswer
         </motion.div>
       )}
 
-      {kind === 'pick' && (
+      {question?.options && (
         <motion.div
           key={index}
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
-          className="mx-auto mt-4 grid w-full max-w-[max(320px,calc(150svh-650px))] grid-cols-2 gap-3 sm:gap-4" // both rows fit the screen
         >
-          {question!.options!.map((code, i) => {
-            const isAnswer = reveal && code === question!.code;
-            const isWrong = reveal && code === reveal.given;
-            return (
-              <button
-                key={code}
-                type="button"
-                aria-label={reveal ? countryName(code) : `Flag ${i + 1}`}
-                aria-keyshortcuts={reveal ? undefined : String(i + 1)}
-                onClick={() => (reveal ? continueAfterReveal() : answer(code))}
-                className={`atlas-btn h-auto! flex-col gap-2! p-2.5! sm:p-3! ${
-                  isAnswer ? 'atlas-btn-forest' : isWrong ? 'atlas-btn-terracotta' : 'atlas-btn-paper'
-                } ${reveal && !isAnswer && !isWrong ? 'opacity-55' : ''}`}
-              >
-                <CountryFlag country="" isoCode={code} label="" className="aspect-[3/2] h-auto w-full" />
-                <span className="text-xs sm:text-sm">{reveal ? countryName(code) : i + 1}</span>
-              </button>
-            );
-          })}
+          <Options question={question} given={reveal && reveal.given} onPick={answer} onNext={continueAfterReveal} />
         </motion.div>
       )}
     </>

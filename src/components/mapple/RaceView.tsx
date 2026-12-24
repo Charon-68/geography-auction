@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { formatClock, MODE_LABELS, quizTotal, raceQuiz, REGION_LABELS } from '../../engine/mapple';
+import { formatClock, quizTotal, raceQuiz, titleOf } from '../../engine/mapple';
 import type { Racer, RoomSnapshot } from '../../types/multiplayer';
 import { audio } from '../../utils/sound';
 import { AtlasButton } from '../AtlasControls';
@@ -32,7 +32,7 @@ function Race({ snapshot, playerId, isHost, onAnswers, onPlayAgain, onBackToLobb
   const [startedAt] = useState(() => race.startsAt - snapshot.serverTime + Date.now());
   const [initialAnswers] = useState(() => snapshot.myAnswers ?? []);
   const [finished, setFinished] = useState<{ answers: string[]; timeMs: number } | null>(null);
-  const title = `Race · ${MODE_LABELS[mode]} · ${REGION_LABELS[region]}`;
+  const title = `Race · ${titleOf({ mode, region })}`;
 
   const me = race.racers.find((r) => r.id === playerId);
   const isDone = finished !== null || me?.timeMs != null || race.over;
