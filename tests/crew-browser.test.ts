@@ -27,6 +27,14 @@ const mapTap = (score: number) => `www.maptap.gg ${new Date().toLocaleDateString
 const pathOf = (page: Page) => new URL(page.url()).pathname + new URL(page.url()).search;
 const score = (page: Page, text: string) => page.locator('li').filter({ hasText: text });
 
+async function signOut(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Open leaderboard and cloud ledger' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('dialog').getByLabel('Email').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+}
+
 async function giveUp(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Give up' }).click();
   await page.getByRole('button', { name: 'End now?' }).click();
@@ -236,6 +244,8 @@ test('what you learn on one device is known on the next', async () => {
   const laptop = await openApp(browser, '/mapple/learn', email, { width: 1280 });
   await laptop.page.getByText('8 / 197 known').waitFor();
   // Somebody else on that laptop starts with an empty map.
+  await signOut(laptop.page);
+  await laptop.page.getByText('8 / 197 known').waitFor({ state: 'detached' });
   assert.deepEqual([...phone.errors, ...laptop.errors], []);
   await Promise.all([phone.context.close(), laptop.context.close()]);
 });
@@ -244,13 +254,6 @@ test('two people share one browser: each account keeps its own Daily, and a gues
   const [ann, ben] = [await newAccount('Ann'), await newAccount('Ben')];
   const { page, context, errors } = await openApp(browser, '/daily', ben, { width: 390 });
   const place = (n: number) => page.getByRole('heading', { name: `Place ${n} of 12` });
-  const signOut = async () => {
-    await page.getByRole('button', { name: 'Open leaderboard and cloud ledger' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
-    await page.getByRole('dialog').getByLabel('Email').waitFor();
-    await page.keyboard.press('Escape');
-    await page.getByRole('dialog').waitFor({ state: 'detached' });
-  };
   const next = page.getByRole('button', { name: /^(Next place|Reveal the scores)$/ });
   const finish = async () => {
     for (let lot = 1; lot <= 12; lot++) {
@@ -269,24 +272,62 @@ test('two people share one browser: each account keeps its own Daily, and a gues
   await finish();
   await page.getByText('Your score is in.').waitFor();
 
-  await signOut();
+  await signOut(page);
   await place(1).waitFor(); // a guest has not played yet
   await signIn(page, ann);
   await place(1).waitFor();
   await page.keyboard.press('p');
   await next.waitFor();
 
-  await signOut();
+  await signOut(page);
   await signIn(page, ben);
   await page.getByText('Your score is in.').waitFor();
   await visitApp(page, '/daily'); // and the same after a fresh start
   await page.getByText('Your score is in.').waitFor();
-  await signOut();
+  await signOut(page);
   await finish(); // as a guest
   await page.getByText('Sign in to add this score').waitFor();
   await signIn(page, ann);
   await place(2).waitFor();
   assert.equal(sent, 1, 'the match of the guest is not sent as the one Ann is still playing');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('two people share one browser: each account keeps its own Mapple daily, and a guest can play', async () => {
+  const [ann, ben] = [await newAccount('Ann'), await newAccount('Ben')];
+  const { page, context, errors } = await openApp(browser, '/mapple', ben, { width: 390 });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const isIn = page.getByText('Your score is in.');
+  let sent = 0;
+  page.on('request', (r) => void (sent += Number(r.url().endsWith('/api/mapple/finish') && 'authorization' in r.headers())));
+  await page.getByRole('tab', { name: 'Daily' }).click();
+  await button('Play the daily').click();
+  await giveUp(page);
+  await isIn.waitFor();
+
+  await signOut(page);
+  await button('Play the daily').waitFor(); // a guest has not played yet
+  await signIn(page, ann);
+  await button('Play the daily').click();
+  await page.getByText('1 of 10').first().waitFor();
+
+  await signOut(page);
+  await signIn(page, ben);
+  await button('See your result').click();
+  await isIn.waitFor();
+
+  await signOut(page);
+  await button('Play the daily').click(); // as a guest
+  await giveUp(page);
+  await page.getByText('Sign in to put this score on the leaderboard.').waitFor();
+  await signIn(page, ann);
+  await button('Give up').waitFor(); // Ann goes on with her own
+  await signOut(page);
+  await button('All games').click();
+  await signIn(page, ann);
+  await button('Continue the daily').waitFor(); // signing in on the start page starts nothing
+  assert.equal(sent, 1, 'the game of the guest is not sent as the one Ann is still playing');
   assert.deepEqual(errors, []);
   await context.close();
 });

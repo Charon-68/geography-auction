@@ -1,5 +1,6 @@
 import { parseLearnRecord, type LearnRecord } from '../engine/learn';
 import { dailyBoard, isAnswerList, isOpenBoard, quizForBoard, regionCodes, sortValue, type QuizScore } from '../engine/mapple';
+import type { DailyPlayer } from './dailySave';
 
 /** One game on a board: enough to play on, show the result again, or send it later. */
 export interface MappleRun {
@@ -15,8 +16,9 @@ export interface MappleRun {
   signed?: string;
   /** The code of the challenge this game can become. */
   challenge?: string;
-  /** What the server stored, and for which account. */
+  /** What the server stored. */
   entry?: QuizScore;
+  /** The account it belongs to. A guest's has none. */
   uid?: string;
 }
 
@@ -57,19 +59,34 @@ export function recordBest(board: string, result: Best): boolean {
   return true;
 }
 
+/** What several people kept in this browser: one for each account and one for guests, the last player's first. */
+function readShared<T extends { uid?: string }>(key: string): T[] {
+  const kept = read(key) as T | T[] | null;
+  return (Array.isArray(kept) ? kept : [kept]).filter((one): one is T => Boolean(one)); // a single one was stored until 2026-12-25
+}
+
+/** A player's own, or a guest's, who takes it along when signing in. */
+function pickShared<T extends { uid?: string }>(all: T[], player: DailyPlayer): T | undefined {
+  if (player === undefined) return all[0];
+  return all.find((kept) => kept.uid === (player ?? undefined)) ?? all.find((kept) => !kept.uid);
+}
+
+function isOpenRun(run: MappleRun): boolean {
+  const quiz = isOpenBoard(run.board) ? quizForBoard(run.board, '') : null;
+  return quiz !== null && isAnswerList(run.answers, quiz) && Number.isFinite(run.startedAt) && (run.board === dailyBoard() || !run.entry);
+}
+
+const dailyRuns = () => readShared<MappleRun>(DAILY_KEY).filter(isOpenRun);
+
 /** Today's daily, or yesterday's while it can still be sent. */
-export function loadDailyRun(uid?: string): MappleRun | null {
-  const run = read(DAILY_KEY) as MappleRun | null;
-  if (!run || !isOpenBoard(run.board)) return null;
-  const quiz = quizForBoard(run.board, '');
-  if (!quiz || !isAnswerList(run.answers, quiz) || !Number.isFinite(run.startedAt)) return null;
-  if (run.board !== dailyBoard() && run.entry) return null;
-  // Someone else's saved result must not stop this account from playing.
-  return run.uid && uid && run.uid !== uid ? null : run;
+export function loadDailyRun(player?: DailyPlayer): MappleRun | null {
+  const run = pickShared(dailyRuns(), player);
+  return run ? { ...run, uid: player === undefined ? run.uid : (player ?? undefined) } : null;
 }
 
 export function storeDailyRun(run: MappleRun): void {
-  write(DAILY_KEY, run);
+  const isSame = (old: MappleRun) => old.uid === run.uid || (!old.uid && old.startedAt === run.startedAt);
+  write(DAILY_KEY, [run, ...dailyRuns().filter((old) => !isSame(old))]);
 }
 
 /** A go at a challenge. `rowId` is its line in the table, once the server has it. */
@@ -89,14 +106,16 @@ export function storeChallengeRun(code: string, { board, seed, ticket, startedAt
   write(CHALLENGES_KEY, [{ code, run }, ...challengeRuns().filter((c) => c?.code !== code)].slice(0, MAX_CHALLENGES));
 }
 
-const learnOwner = () => (read(LEARN_KEY) as { uid?: string } | null)?.uid;
+type Learned = LearnRecord & { uid?: string };
 
-/** What this browser's player knows from the Learn page. Another account starts with nothing here. */
-export function loadLearn(uid?: string): LearnRecord {
-  const owner = learnOwner();
-  return parseLearnRecord(uid && owner && owner !== uid ? null : read(LEARN_KEY), regionCodes('world'));
+/** What a player knows from the Learn page. */
+export function loadLearn(player?: DailyPlayer): LearnRecord {
+  return parseLearnRecord(pickShared(readShared<Learned>(LEARN_KEY), player), regionCodes('world'));
 }
 
-export function storeLearn(record: LearnRecord, uid = learnOwner()): void {
-  write(LEARN_KEY, { ...record, uid });
+export function storeLearn(record: LearnRecord, player?: DailyPlayer): void {
+  const all = readShared<Learned>(LEARN_KEY);
+  const own = pickShared(all, player);
+  const uid = player === undefined ? own?.uid : (player ?? undefined);
+  write(LEARN_KEY, [{ ...record, uid }, ...all.filter((kept) => kept !== own && kept.uid !== uid)]);
 }
