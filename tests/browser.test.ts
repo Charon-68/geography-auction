@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import { GAME_IDS, GAMES, isOwnGame } from '../src/engine/crew';
 import { problems, violations } from './a11y';
 
 const BASE = 'http://127.0.0.1:3988';
@@ -133,7 +134,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Play Daily' }).click();
     await check('daily desk');
     await page.getByRole('button', { name: 'Back' }).click();
-    await page.getByRole('button', { name: /^Mapple/ }).click();
+    await page.getByRole('button', { name: /^Mapple The country quiz/ }).click();
     await page.getByRole('heading', { name: 'Mapple' }).waitFor();
     await check('Mapple');
     await page.getByRole('button', { name: /^Learn/ }).click();
@@ -172,10 +173,34 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+test('every daily game opens from the start screen in one tap', async () => {
+  const { page, context, errors } = await open({ width: 360 });
+  const list = page.getByRole('region', { name: 'Daily games' });
+  assert.deepEqual(
+    (await list.getByRole('link').evaluateAll((links) => links.map((a) => a.getAttribute('href')))).sort(),
+    GAME_IDS.filter((id) => !isOwnGame(id)).map((id) => GAMES[id].url as string).sort()
+  );
+  await list.getByRole('button', { name: 'Mapple Daily' }).click();
+  await page.getByRole('tab', { name: 'Daily', selected: true }).waitFor();
+  await page.goBack();
+  await list.getByRole('button', { name: 'Daily Meridian' }).click();
+  await page.getByText('Place 1 of 12').waitFor();
+  await page.goBack();
+
+  // The auction stays one tap away, and a friend with a room link does not have to scroll past the list.
+  await page.getByRole('button', { name: /^Auction/ }).click();
+  await page.waitForFunction(() => Math.abs(document.querySelector('h1')!.getBoundingClientRect().top - 80) < 40);
+  await visit(page, '/?room=ABCD');
+  const [form, games] = await Promise.all([page.getByLabel('Room code').boundingBox(), list.boundingBox()]);
+  assert.ok(form!.y < games!.y, 'the join form comes first');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('every screen is a page: Back, Forward and a reload lead where they should', async () => {
   const { page, context, errors } = await open();
   const path = () => new URL(page.url()).pathname;
-  await page.getByRole('button', { name: /^Mapple/ }).click();
+  await page.getByRole('button', { name: /^Mapple The country quiz/ }).click();
   await page.getByRole('heading', { name: 'Mapple' }).waitFor();
   assert.equal(path(), '/mapple');
   await page.goBack();
