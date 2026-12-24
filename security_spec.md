@@ -23,7 +23,7 @@
    - **`/learnRecords/{uid}`**: **Completely closed (default deny)**. Read and written only for the verified UID. What a browser sends is checked card by card (`parseLearnRecord`).
    - **`/playCounts/{day}` and `/crashNotes/{id}`**: **Completely closed (default deny)**. `/api/notes` answers only the UID in `OWNER_UID`. Anybody can send a count or a crash note, so counts are written every five minutes at most, crash texts are cut, and at most ten crash writes happen between two flushes. No names, no addresses and no full user agent are kept.
 
-3. **Room codes are the key to a room.** Whoever has one can join it, or watch it without a seat (`GET /api/rooms/:code/watch`, for TVs, four per room). A watcher gets what every player sees and nothing from `privateView`: no limits, field notes, tokens or sealed scores. Looking up unknown room or challenge codes is limited to 20 a minute per address, because each one costs a read.
+3. **Room codes are the key to a room.** Whoever has one can join it, or watch it without a seat (`GET /api/rooms/:code/watch`, for TVs, four per room). A watcher gets what every player sees and nothing from `privateView`: no limits, field notes, tokens or sealed scores. Looking up unknown room or challenge codes is limited to 20 a minute per address, because each one costs a read. One address keeps 20 rooms open at most (`MAX_ROOMS_EACH`); the address is never stored.
 
 ## 2. Adversarial Scenarios Blocked
 1. Direct client write to `/leaderboard/*` with fake `100.0%` score -> `PERMISSION_DENIED`.

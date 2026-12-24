@@ -513,6 +513,29 @@ test('every visitor has limits of their own, also behind the addresses that Rend
   assert.equal(await join('ZZZZ', '203.0.113.9'), 404, 'somebody else may still mistype one');
 });
 
+test('one visitor keeps twenty rooms open at most, and others can still open theirs', async () => {
+  const open = (ip: string) => call('/api/rooms/create', { playerName: 'Host' }, { 'X-Forwarded-For': `${ip}, 162.158.79.68, 10.226.0.196` });
+  const [mine, theirs] = ['198.51.100.20', '203.0.113.20'];
+  const made = [];
+  for (let i = 0; i < 20; i++) made.push(await open(mine));
+  assert.deepEqual([...new Set(made.map((r) => r.status))], [200]);
+  const refused = await open(mine);
+  assert.deepEqual([refused.status, refused.data.code], [503, 'TOO_MANY_ROOMS']);
+  assert.equal((await open(theirs)).status, 200);
+  const [{ data }] = made;
+  await call('/api/rooms/action', { roomCode: data.roomCode, playerId: data.playerId, message: { type: 'room:leave' } }, bearer(data.sessionToken));
+  assert.equal((await open(mine)).status, 200, 'a closed room makes space');
+});
+
+test('rooms have one way in, the one with limits', async () => {
+  const answer = await new Promise((resolve) => {
+    const socket = new WebSocket(`${BASE.replace('http', 'ws')}/ws`);
+    socket.onopen = () => (socket.close(), resolve('open'));
+    socket.onerror = () => resolve('closed');
+  });
+  assert.equal(answer, 'closed');
+});
+
 test('a player who left gets a short clock, and a full one on returning', async () => {
   const { roomCode, host, guest, send, view, until } = await startRoom();
   await send(host, { type: 'auction:revealComplete' });
