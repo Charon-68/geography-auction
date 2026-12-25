@@ -8,6 +8,7 @@ import { asGameMode, type CommissionId, type GameMode } from '../src/types/game'
 import { getUtcDayKey } from '../src/engine/daily';
 import type { Challenge } from '../src/engine/challenge';
 import { membersHere, type Crew, type CrewWeek } from '../src/engine/crew';
+import { mergeClub, parseClub, type Club } from '../src/engine/club';
 import { mergeLearn, type LearnRecord } from '../src/engine/learn';
 import { sortValue, type QuizScore } from '../src/engine/mapple';
 import { envValue } from '../src/lib/envValue';
@@ -82,6 +83,8 @@ export interface DurableMatchLedger {
   getQuizBoard(board: string): Promise<QuizScore[]>;
   /** Adds to what an account knows from the Learn page, and answers with all of it. */
   mergeLearn(uid: string, record: LearnRecord): Promise<LearnRecord>;
+  /** Adds to an account's Squadle club, and answers with all of it. */
+  mergeClub(uid: string, club: Club): Promise<Club>;
   /** Like `updateCrew`, for a challenge. */
   updateChallenge(code: string, change: (challenge: Challenge | null) => Challenge | null): Promise<Challenge | null>;
   /** The crews a player is in, those they have left, or the one an invite code opens. */
@@ -631,6 +634,17 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
     });
   }
 
+  async mergeClub(uid: string, club: Club): Promise<Club> {
+    const ref = this.db.collection('clubRecords').doc(uid);
+    return this.db.runTransaction(async (tx) => {
+      const stored = (await tx.get(ref)).get('club') as string | undefined; // one text, like the Learn record
+      const merged = mergeClub(stored ? parseClub(JSON.parse(stored)) : club, club);
+      const text = JSON.stringify(merged);
+      if (text !== stored) tx.set(ref, { club: text });
+      return merged;
+    });
+  }
+
   async updateChallenge(code: string, change: (challenge: Challenge | null) => Challenge | null): Promise<Challenge | null> {
     const ref = this.db.collection('challenges').doc(code);
     return this.db.runTransaction(async (tx) => {
@@ -721,6 +735,7 @@ export class MemoryMatchLedger implements DurableMatchLedger {
   private readonly daily = new Map<string, DailyEntry>();
   private readonly quizBoards = new Map<string, Map<string, QuizScore>>();
   private readonly learned = new Map<string, LearnRecord>();
+  private readonly clubs = new Map<string, Club>();
   private readonly challenges = new Map<string, Challenge>();
   private readonly crews = new Map<string, { crew: Crew; weeks: Map<string, CrewWeek> }>();
 
@@ -853,6 +868,12 @@ export class MemoryMatchLedger implements DurableMatchLedger {
   async mergeLearn(uid: string, record: LearnRecord): Promise<LearnRecord> {
     const merged = mergeLearn(this.learned.get(uid) ?? record, record);
     this.learned.set(uid, merged);
+    return merged;
+  }
+
+  async mergeClub(uid: string, club: Club): Promise<Club> {
+    const merged = mergeClub(this.clubs.get(uid) ?? club, club);
+    this.clubs.set(uid, merged);
     return merged;
   }
 
