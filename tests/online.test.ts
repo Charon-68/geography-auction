@@ -583,6 +583,55 @@ test('whoever misses two turns in a row gets a short clock, until they make a mo
   assert.deepEqual(dozing(awake), []);
 });
 
+/** One browser's line to its room. `heard` is everything that arrived, `ended` tells when the server hangs up. */
+async function listen(roomCode: string, seat: Seat) {
+  const line = new AbortController();
+  const res = await fetch(`${BASE}/api/rooms/${roomCode}/stream`, { headers: { ...bearer(seat.sessionToken), 'X-Player-Id': seat.playerId }, signal: line.signal });
+  const got = { heard: '', close: () => line.abort(), ended: Promise.resolve() };
+  got.ended = (async () => {
+    for await (const chunk of res.body!) got.heard += Buffer.from(chunk).toString();
+  })().catch(() => {});
+  return got;
+}
+
+test('a signed-in player takes their seat back from another device, also in the middle of a match', async () => {
+  const [ann, bea, cat] = await Promise.all(['ann.seat', 'bea.seat', 'cat.seat'].map((name) => signInTestUser(name)));
+  const as = (user: TestUser) => ({ 'X-Firebase-Id-Token': user.idToken });
+  const { data: host } = await call('/api/rooms/create', { playerName: 'Ann', settings: { mode: 'cities', citiesPerPlayer: 2 } }, as(ann));
+  const roomCode: string = host.roomCode;
+  const join = (user?: TestUser) => call('/api/rooms/join', { roomCode, playerName: 'Bea' }, user && as(user));
+  const state = (seat: Seat) => call(`/api/rooms/${roomCode}/state`, undefined, { ...bearer(seat.sessionToken), 'X-Player-Id': seat.playerId });
+  const { data: phone } = await join(bea);
+  const { data: tablet } = await join(bea);
+  assert.equal(tablet.playerId, phone.playerId, 'the same seat, before the match has started');
+  assert.equal(tablet.snapshot.members.length, 2);
+
+  const line = await listen(roomCode, tablet);
+  await call('/api/rooms/action', { roomCode, playerId: host.playerId, message: { type: 'room:start' } }, bearer(host.sessionToken));
+  const laptop = await join(bea);
+  assert.equal(laptop.status, 200, JSON.stringify(laptop.data));
+  assert.equal(laptop.data.playerId, phone.playerId);
+  assert.equal(laptop.data.snapshot.status, 'PLAYING');
+  await line.ended;
+  assert.match(line.heard, /"type":"room:left","reason":"You are playing on another device now\."/);
+  assert.deepEqual([(await state(phone)).status, (await state(tablet)).status, (await state(laptop.data)).status], [401, 401, 200]);
+
+  for (const stranger of [await join(), await join(cat)]) assert.deepEqual([stranger.status, stranger.data.code], [409, 'GAME_IN_PROGRESS']);
+  assert.equal((await state(laptop.data)).status, 200, 'and nobody else gets it');
+});
+
+test('a player who left, came back and dropped out again counts as away', async () => {
+  const { roomCode, host, guest, send, view } = await startRoom();
+  const before = await listen(roomCode, guest);
+  await send(guest, { type: 'room:leave' });
+  await before.ended;
+  await call('/api/rooms/rejoin', { roomCode, ...guest });
+  const after = await listen(roomCode, guest);
+  after.close();
+  await new Promise((r) => setTimeout(r, 5000));
+  assert.equal((await view(host)).members.find((m) => m.id === guest.playerId)!.connected, false);
+});
+
 test('an empty table stops, and carries on when somebody returns', async () => {
   const { roomCode, host, guest, send } = await startRoom();
   await send(host, { type: 'auction:revealComplete' });

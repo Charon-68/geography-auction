@@ -623,6 +623,21 @@ function sendSse(res: express.Response, payload: ServerMessage): void {
   }
 }
 
+/** Ends every line this player has to the room. With a reason, their browser also forgets the seat. */
+function hangUp(room: RoomRecord, member: InternalMember, reason?: string): void {
+  for (const client of [...room.sseClients]) {
+    if (client.memberId !== member.id) continue;
+    if (reason) sendSse(client.res, { type: 'room:left', reason });
+    room.sseClients.delete(client);
+    try {
+      client.res.end();
+    } catch {
+      // ignore
+    }
+  }
+  member.sseCount = 0;
+}
+
 function broadcastRoom(room: RoomRecord, soundCue?: SoundCuePayload): void {
   room.lastActivityAt = Date.now();
   room.rev += 1;
@@ -1343,18 +1358,20 @@ function joinRoomRecord(
   const code = normalizeRoomCode(roomCode);
   const room = rooms.get(code);
   if (!room) return { ok: false, code: 'ROOM_NOT_FOUND', message: 'Room code not found.' };
+  const mine = firebaseUid && room.members.find((m) => m.firebaseUid === firebaseUid);
+  if (mine) {
+    // Their other device ran out of battery, or they changed to a bigger screen. Its token stops working.
+    mine.sessionToken = crypto.randomBytes(24).toString('hex');
+    hangUp(room, mine, 'You are playing on another device now.');
+    markMemberConnected(room, mine);
+    return { ok: true, room, member: mine };
+  }
   if (room.status !== 'LOBBY') {
-    return { ok: false, code: 'GAME_IN_PROGRESS', message: 'This game has already started.' };
+    const message = firebaseUid ? 'This game has already started.' : 'This game has already started. If you are in it on another device, sign in and join again.';
+    return { ok: false, code: 'GAME_IN_PROGRESS', message };
   }
   if (room.members.length >= MAX_PLAYERS) {
     return { ok: false, code: 'ROOM_FULL', message: 'This room already has 8 players.' };
-  }
-  if (firebaseUid && room.members.some((m) => m.firebaseUid === firebaseUid)) {
-    return {
-      ok: false,
-      code: 'UID_ALREADY_BOUND_IN_ROOM',
-      message: 'This Google account is already seated in this room.',
-    };
   }
 
   const memberId = `p-${crypto.randomUUID().slice(0, 8)}`;
@@ -1391,16 +1408,7 @@ function removeMemberFromRoomExplicit(room: RoomRecord, memberId: string): void 
     clearTimeout(member.disconnectTimer);
     member.disconnectTimer = null;
   }
-  for (const client of [...room.sseClients]) {
-    if (client.memberId === memberId) {
-      room.sseClients.delete(client);
-      try {
-        client.res.end();
-      } catch {
-        // ignore
-      }
-    }
-  }
+  hangUp(room, member);
 
   if (room.status === 'LOBBY') {
     room.members.splice(idx, 1);
@@ -1485,17 +1493,7 @@ function executeRoomCommand(
         clearTimeout(removed.disconnectTimer);
         removed.disconnectTimer = null;
       }
-      for (const client of [...room.sseClients]) {
-        if (client.memberId === removed.id) {
-          sendSse(client.res, { type: 'room:left', reason: 'Removed by host.' });
-          room.sseClients.delete(client);
-          try {
-            client.res.end();
-          } catch {
-            // ignore
-          }
-        }
-      }
+      hangUp(room, removed, 'Removed by host.');
       broadcastRoom(room);
       return;
     }
