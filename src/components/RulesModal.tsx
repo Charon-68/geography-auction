@@ -60,7 +60,7 @@ export function RulesModal({ guide, open, onClose }: RulesModalProps) {
             </li>
             <li>
               When only one eligible player remains, their final slots auto-pick one by one for{' '}
-              <strong className="font-mono-tabular text-[#2E5A3E] dark:text-[#6EC292]">$0</strong>, then the Reveal Ceremony opens automatically.
+              <strong className="font-mono-tabular text-[#2E5A3E] dark:text-[#6EC292]">$0</strong>, then the Reveal Ceremony opens automatically. Free places come from the weaker half of what is left.
             </li>
           </ul>
         </section>

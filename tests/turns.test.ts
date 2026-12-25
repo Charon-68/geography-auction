@@ -112,6 +112,28 @@ test('after ten lots in a row that nobody wanted, the missing places are free', 
   assert.deepEqual(state.players.map((p) => [p.cities.length, p.balance]), bought.players.map((p) => [3, p.balance]));
 });
 
+test('free places come from the weaker half of what is left, and each only once', () => {
+  const seen = new Set<string>();
+  const deal = (start: AuctionGameState, count: number) => {
+    const left = [...start.deck, ...start.reserveDeck].sort((a, b) => a.total - b.total);
+    const next = nextLot(start);
+    const free = next.autoAwardQueue!.cities;
+    assert.equal(free.length, count);
+    const best = left[Math.ceil(left.length / 2) - 1].total;
+    assert.ok(free.every((c) => c.total <= best), `${free.map((c) => c.total)} is above ${best}`);
+    const after = [...next.deck, ...next.reserveDeck].map((c) => c.id);
+    assert.deepEqual([...after, ...free.map((c) => c.id)].sort(), left.map((c) => c.id).sort());
+    free.forEach((c) => seen.add(c.id));
+  };
+  for (let i = 0; i < 20; i++) {
+    const last = table([500, 500], { picks: 3 });
+    last.players[0].cities = last.deck.splice(0, 3).map((city, n) => ({ city, price: 10, lotNumber: n + 1, isFreeAutoAward: false, bidCount: 1 }));
+    deal({ ...last, phase: 'SOLD_BANNER' }, 3);
+    deal({ ...table([5, 0]), phase: 'SOLD_BANNER' }, 1);
+  }
+  assert.ok(seen.size > 30, 'not always the same few');
+});
+
 test('undo takes back the last human move, along with what the computer did since', () => {
   const start = table([500, 500, 500], { bots: [false, true, true] });
   assert.equal(canUndo(start), false);
