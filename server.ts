@@ -15,6 +15,7 @@ import {
   revealOrder,
 } from './src/engine/auction';
 import { commissionFor, isCommissionId } from './src/engine/commissions';
+import { DIVISIONS, readChallengeCode } from './src/engine/season';
 import { isEra, nearestSquadSize } from './src/engine/football';
 import type { TasteRules } from './src/engine/taste';
 import { GAMES } from './src/engine/crew';
@@ -53,6 +54,7 @@ import {
 import { createFirebaseServerRuntime, LEADERBOARD_SIZE, ReplayDetectedError } from './server/firebaseAdmin';
 import { auctionCounted } from './src/types/notes';
 import { crewNight, mountCrew, Refusal, type CrewNight } from './server/crew';
+import { mountFootball } from './server/football';
 import { mountMapple } from './server/mapple';
 import { cleanName } from './server/names';
 import { mountNotes } from './server/notes';
@@ -1850,6 +1852,7 @@ async function startServer(): Promise<void> {
   app.use('/api/leaderboard', rateLimitMiddleware(30));
   app.use('/api/daily', rateLimitMiddleware(30));
   app.use('/api/mapple', rateLimitMiddleware(30));
+  app.use('/api/football', rateLimitMiddleware(30));
   app.use('/api/crew', rateLimitMiddleware(20));
   app.use('/api/notes', rateLimitMiddleware(10));
 
@@ -2117,6 +2120,8 @@ async function startServer(): Promise<void> {
       res.status(503).json({ ok: false, code: 'PERSISTENCE_UNAVAILABLE', message: 'Could not load the leaderboard right now.' });
     }
   });
+
+  mountFootball(app, { ledger: firebaseRuntime.ledger, whoIs });
 
   const { describeChallenge } = mountMapple(app, {
     secret: RECEIPT_SECRET,
@@ -2424,6 +2429,19 @@ async function startServer(): Promise<void> {
     // A file that is gone is a 404, not the app: after a deploy, an open tab must notice that its old files went away.
     app.use('/assets', (_req, res) => {
       res.status(404).type('text').send('Not found');
+    });
+    // A friend's season, with the points to beat in the chat.
+    app.get('/football/vs/:code', (req, res, next) => {
+      const run = readChallengeCode(String(req.params.code));
+      if (!run) return next();
+      res.setHeader('Cache-Control', 'no-cache');
+      res.type('html').send(
+        withPreview(withAddress(index, req.path), {
+          title: `Beat ${run.target} points in Squadle`,
+          description: `The same ${DIVISIONS[run.division]} season, the same lists of footballers. Draft your eleven and see who knows more.`,
+          url: SITE + req.path,
+        })
+      );
     });
     app.get('/c/:code', rateLimitMiddleware(10), async (req, res, next) => {
       const card = await describeChallenge(req, String(req.params.code)).catch(() => null);

@@ -30,7 +30,7 @@ const CHALLENGES_KEY = 'meridian_mapple_challenges_v1';
 const MAX_CHALLENGES = 30;
 const LEARN_KEY = 'meridian_mapple_learn_v1';
 
-function read(key: string): unknown {
+export function read(key: string): unknown {
   try {
     return JSON.parse(window.localStorage.getItem(key) ?? 'null');
   } catch {
@@ -38,7 +38,7 @@ function read(key: string): unknown {
   }
 }
 
-function write(key: string, value: unknown): void {
+export function write(key: string, value: unknown): void {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
@@ -60,13 +60,13 @@ export function recordBest(board: string, result: Best): boolean {
 }
 
 /** What several people kept in this browser: one for each account and one for guests, the last player's first. */
-function readShared<T extends { uid?: string }>(key: string): T[] {
+export function readShared<T extends { uid?: string }>(key: string): T[] {
   const kept = read(key) as T | T[] | null;
   return (Array.isArray(kept) ? kept : [kept]).filter((one): one is T => Boolean(one)); // a single one was stored until 2026-12-25
 }
 
 /** A player's own, or a guest's, who takes it along when signing in. */
-function pickShared<T extends { uid?: string }>(all: T[], player: DailyPlayer): T | undefined {
+export function pickShared<T extends { uid?: string }>(all: T[], player: DailyPlayer): T | undefined {
   if (player === undefined) return all[0];
   return all.find((kept) => kept.uid === (player ?? undefined)) ?? all.find((kept) => !kept.uid);
 }

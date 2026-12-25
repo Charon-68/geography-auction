@@ -39,6 +39,14 @@ const GROUPS: { title: string; keys: [keys: string, action: string][] }[] = [
     ],
   },
   {
+    title: 'Squadle club',
+    keys: [
+      ['1 – 3', 'Sign somebody, or choose a plan'],
+      ['Space', 'Skip ahead to the next decision'],
+      ['↑ ↓', 'Higher, or lower'],
+    ],
+  },
+  {
     title: 'TV mode',
     keys: [['F', 'Full screen']],
   },

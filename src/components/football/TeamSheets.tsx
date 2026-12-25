@@ -16,7 +16,7 @@ function groupsOf(cards: City[]): { name: string; members: string[] }[] {
 }
 
 /** The squads as they line up, and how each score came about. Takes the place of the map. */
-export function TeamSheets({ standings, size }: { standings: PlayerStanding[]; size: number }) {
+export function TeamSheets({ standings, size, turf }: { standings: PlayerStanding[]; size: number; turf?: string }) {
   const [shownId, setShownId] = useState(standings[0]?.player.id);
   const shown = standings.find((s) => s.player.id === shownId) ?? standings[0];
   const cards = shown?.player.cities.map((c) => c.city) ?? [];
@@ -53,9 +53,9 @@ export function TeamSheets({ standings, size }: { standings: PlayerStanding[]; s
       <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="lg:col-span-8">
           <div className="sm:hidden">
-            <Pitch player={shown.player} size={size} revealed={ALL} className="aspect-[1.35/1]" />
+            <Pitch turf={turf} player={shown.player} size={size} revealed={ALL} className="aspect-[1.35/1]" />
           </div>
-          <Pitch player={shown.player} size={size} revealed={ALL} isLarge className="aspect-[1.75/1] shadow-[4px_5px_0_rgba(31,41,34,0.12)] max-sm:hidden dark:shadow-[4px_5px_0_rgba(0,0,0,0.48)]" />
+          <Pitch turf={turf} player={shown.player} size={size} revealed={ALL} isLarge className="aspect-[1.75/1] shadow-[4px_5px_0_rgba(31,41,34,0.12)] max-sm:hidden dark:shadow-[4px_5px_0_rgba(0,0,0,0.48)]" />
         </div>
         <div className="atlas-plate rounded-xl p-5 lg:col-span-4">
           <Sum report={report} />

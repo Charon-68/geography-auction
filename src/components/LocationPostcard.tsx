@@ -12,6 +12,8 @@ interface LocationPostcardProps {
   showCaption?: boolean;
   /** Overlay primary title & region directly onto the dimmed flag/photo plate to avoid redundant labels below. */
   overlayTitle?: boolean;
+  /** For a card that shares its row with others: a smaller name. */
+  isSmall?: boolean;
   /** Optional status line rendered cleanly above the overlaid location title (e.g. "1 — Going once!"). */
   overlayEyebrow?: ReactNode;
   /** Optional slot for stamp/step overlays anchored over the card. */
@@ -34,6 +36,7 @@ export function LocationPostcard({
   aspectClass = 'aspect-[16/10]',
   showCaption = true,
   overlayTitle = false,
+  isSmall = false,
   overlayEyebrow,
   children,
   className = '',
@@ -129,12 +132,12 @@ export function LocationPostcard({
             {overlayEyebrow && <div className="mb-1.5">{overlayEyebrow}</div>}
             <h2
               className="font-display-soft font-bold tracking-tight text-[#FAF4E6] leading-[1.04] drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)]"
-              style={{ fontSize: 'clamp(1.85rem, 3.6vw, 3.15rem)', textWrap: 'balance' }}
+              style={{ fontSize: isSmall ? '1.55rem' : 'clamp(1.85rem, 3.6vw, 3.15rem)', textWrap: 'balance' }}
             >
               {name}
             </h2>
             {subLabel && (
-              <p className="mt-1 text-sm sm:text-base font-medium text-[#EFE6D2] drop-shadow-[0_1px_6px_rgba(0,0,0,0.55)]">
+              <p className={`mt-1 text-sm ${isSmall ? '' : 'sm:text-base'} font-medium text-[#EFE6D2] drop-shadow-[0_1px_6px_rgba(0,0,0,0.55)]`}>
                 {subLabel}
               </p>
             )}

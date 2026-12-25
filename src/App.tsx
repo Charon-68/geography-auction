@@ -3,10 +3,11 @@ import { TopBar } from './components/TopBar';
 import { HomeView } from './components/HomeView';
 import { describeMatch, ResumeCard } from './components/ResumeCard';
 import { SetupView } from './components/SetupView';
-import { DailyView, isFootballPlay, type DailyPlay } from './components/DailyView';
+import { DailyView, isFootballPlay, useDailyPlayer, type DailyPlay } from './components/DailyView';
 import type { MapplePhase } from './components/mapple/MappleView';
 import type { GameId } from './engine/crew';
 import type { QuizRegion } from './engine/mapple';
+import type { ClubPage } from './components/football/club/ClubView';
 import { OnlineEntryCard, OnlineLobbyView } from './components/OnlineLobby';
 import { loadFlags } from './components/CountryFlag';
 import { AuctionStage } from './components/AuctionStage';
@@ -29,6 +30,8 @@ import { audio, type SoundSettings } from './utils/sound';
 import { saveMatchRecord } from './utils/history';
 import { clearLocalMatch, isUnfinished, loadLocalMatch, ownStanding, storeLocalMatch } from './utils/localMatch';
 import { crewToday, localDay } from './utils/crewSave';
+import { clubEventOf } from './engine/clubEvents';
+import { creditClub, setClubPlayer } from './utils/clubStore';
 import { countPlay } from './utils/notes';
 import { loadSettings, storeSettings } from './utils/settings';
 import { useAwake } from './hooks/useAwake';
@@ -60,6 +63,9 @@ const LearnView = lazy(() => loadMapple().then((m) => ({ default: m.LearnView })
 const loadCrew = () => import('./components/crew/CrewView');
 const CrewView = lazy(() => loadCrew().then((m) => ({ default: m.CrewView })));
 
+const loadClub = () => import('./components/football/club/ClubView');
+const ClubView = lazy(() => loadClub().then((m) => ({ default: m.ClubView })));
+
 const NotesView = lazy(() => import('./components/NotesView').then((m) => ({ default: m.NotesView })));
 
 const loadTv = () => import('./components/tv/TvView');
@@ -87,7 +93,15 @@ const DAILY_PAGES: Record<string, DailyPlay> = {
 const LEARN_PAGE = '/mapple/learn';
 const CREW_PAGE = '/crew';
 const AUCTION_PAGE = '/auction';
+/** The club, with everything there is to play in Squadle, and the auction's setup behind it. */
 const FOOTBALL_PAGE = '/football';
+const FOOTBALL_AUCTION = '/football/auction';
+const CLUB_PAGES = ['season', 'season/daily', 'mystery', 'duel', 'album', 'trophies'] as const;
+const readClubPage = (path = window.location.pathname): ClubPage | null => {
+  if (path === FOOTBALL_PAGE || path === FOOTBALL_AUCTION || path === '/football/daily' || path === '/practice/footballers') return 'home';
+  const code = /^\/football\/vs\/([a-z0-9-]{1,40})$/.exec(path)?.[1];
+  return code ? `vs/${code}` : (CLUB_PAGES.find((page) => path === `${FOOTBALL_PAGE}/${page}`) ?? null);
+};
 const readJoinCode = () => (new URLSearchParams(window.location.search).get('join') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 /** What another app shared with Huhdle (`share_target` in the manifest). */
 const readSharedText = () => {
@@ -124,6 +138,9 @@ function advance(prev: AuctionGameState): AuctionGameState {
   return next;
 }
 
+/** Names one finished Squadle auction, so that the club is paid for it once. */
+const clubKeyOf = (state: AuctionGameState, receiptId?: string) => `auction:${receiptId ?? state.botSeed ?? ''}`;
+
 const isSettled = ({ phase }: AuctionGameState) => phase === 'SOLD_BANNER' || phase === 'UNSOLD_BANNER';
 
 function LoadingNote({ children }: { children: string }) {
@@ -143,6 +160,7 @@ export default function App() {
       void loadResults().catch(() => {}); // tried again when the results open
       void loadMapple().catch(() => {});
       void loadCrew().catch(() => {});
+      void loadClub().catch(() => {});
     };
     if (document.readyState === 'complete') load();
     else window.addEventListener('load', load, { once: true });
@@ -158,9 +176,11 @@ export default function App() {
     return play && !initialUrlRoom ? { play, round: 1 } : null;
   });
   /** The auction's setup page. It stays open underneath a match, a room or the Daily that was started there. */
-  const [auction, setAuction] = useState(() => [AUCTION_PAGE, FOOTBALL_PAGE].includes(window.location.pathname) || initialUrlRoom !== '');
+  const [auction, setAuction] = useState(() => [AUCTION_PAGE, FOOTBALL_AUCTION].includes(window.location.pathname) || initialUrlRoom !== '');
   /** That page is Squadle's: the same auction, but of footballers. */
-  const [football, setFootball] = useState(() => window.location.pathname === FOOTBALL_PAGE && !initialUrlRoom);
+  const [football, setFootball] = useState(() => window.location.pathname === FOOTBALL_AUCTION && !initialUrlRoom);
+  /** Null while Squadle is closed. Its club stays open underneath an auction, a Daily or a room that was started there. */
+  const [clubPage, setClubPage] = useState<ClubPage | null>(() => (initialUrlRoom ? null : readClubPage()));
   /** Stays open underneath when Mapple, the Daily or a room is opened from it, so that they lead back to it. */
   const [crew, setCrew] = useState(() => window.location.pathname === CREW_PAGE && !initialUrlRoom);
   /** The address of a page nothing on the start screen leads to. */
@@ -214,6 +234,8 @@ export default function App() {
   const [leaving, setLeaving] = useState<'ask' | 'stuck' | null>(null);
   const { user, profile, refreshProfile, setCloudStatus } = useAuth();
   const localRecordedKeyRef = useRef<string | null>(null);
+  const clubPlayer = useDailyPlayer();
+  useEffect(() => setClubPlayer(clubPlayer, user), [clubPlayer, user]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -285,6 +307,9 @@ export default function App() {
     const analytics = computeGameAnalytics(gs.players, gs.citiesPerPlayer, gs.startingBudget);
     const champ = analytics.standings[0];
     if (!champ) return;
+
+    const event = clubEventOf(gs, analytics, mp.playerId, true);
+    if (event) creditClub(event, clubKeyOf(gs, mp.snapshot.matchReceipt?.receiptId));
 
     const playedAt = new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
     const receipt = mp.snapshot.matchReceipt ?? null;
@@ -370,6 +395,7 @@ export default function App() {
     setAuction(true);
     setFootball(unfinished.mode === 'footballers');
     if (unfinished.mode === 'footballers') {
+      setClubPage('home');
       setBrief(unfinished.commission);
       setFootballPotato(unfinished.hotPotato);
       setEra(unfinished.era ?? 'all');
@@ -493,6 +519,8 @@ export default function App() {
     });
 
     const mine = ownStanding(state.players, analytics.standings);
+    const event = clubEventOf(state, analytics, mine.player.id, false);
+    if (event) creditClub(event, clubKeyOf(state));
     if (state.mode === 'footballers') {
       setLastSyncStatus(null); // stays in this browser: the database rules only know places
     } else if (user) {
@@ -530,6 +558,7 @@ export default function App() {
   const showMapple = !inOnlineRoom && mapple !== null;
   const showCrew = !inOnlineRoom && crew && !showMapple && !showDaily;
   const showSide = !inOnlineRoom && sidePage !== null && !showMapple && !showDaily;
+  const showClub = !inOnlineRoom && clubPage !== null && !auction && !showMapple && !showDaily && !showSide;
   /** Fills the whole screen, without the menu bar. */
   const tvRoom = showSide && sidePage.startsWith(`${TV_PAGE}/`) ? sidePage.slice(4) : null;
   const showOnTv = (code: string) => {
@@ -542,12 +571,12 @@ export default function App() {
     setLinkRoom('');
   };
 
-  const isSetup = !inOnlineRoom && !showMapple && !showDaily && !showCrew && !showSide && state.phase === 'SETUP';
+  const isSetup = !inOnlineRoom && !showMapple && !showDaily && !showCrew && !showSide && !showClub && state.phase === 'SETUP';
   const isStart = isSetup && !auction;
   /** Mapple, alone or in a room. */
   const isQuiz = showMapple || Boolean(mp.snapshot?.settings.quiz);
   /** Leaving now would lose something: a room, a running quiz, an auction or its results. The Daily saves itself. */
-  const asksFirst = inOnlineRoom || (showMapple ? mapple === 'playing' : !showDaily && !showCrew && !showSide && !isSetup);
+  const asksFirst = inOnlineRoom || (showMapple ? mapple === 'playing' : !showDaily && !showCrew && !showSide && !showClub && !isSetup);
 
   const resetToSetup = () => {
     clearLocalMatch();
@@ -571,6 +600,7 @@ export default function App() {
       setJoinCode('');
       setSharedText('');
     } else if (showSide) setSidePage(tvRoom ? TV_PAGE : null);
+    else if (showClub) setClubPage(clubPage === 'home' ? null : 'home');
     else if (isSetup) {
       setAuction(false);
       setLinkRoom('');
@@ -616,8 +646,14 @@ export default function App() {
     setCrew(true);
   };
 
+  const openClub = (page: ClubPage = 'home') => {
+    mp.clearError();
+    setClubPage(page);
+  };
+
   const openAuction = (isFootball = false) => {
     mp.clearError();
+    setClubPage(isFootball ? 'home' : null);
     setFootball(isFootball);
     setAuction(true);
   };
@@ -629,7 +665,9 @@ export default function App() {
   };
 
   const trail = ['/'];
-  if (auction) trail.push(linkRoom ? `/?room=${linkRoom}` : football ? FOOTBALL_PAGE : AUCTION_PAGE);
+  if (clubPage) trail.push(FOOTBALL_PAGE);
+  if (clubPage && clubPage !== 'home') trail.push(`${FOOTBALL_PAGE}/${clubPage}`);
+  if (auction) trail.push(linkRoom ? `/?room=${linkRoom}` : football ? FOOTBALL_AUCTION : AUCTION_PAGE);
   if (crew) trail.push(joinCode ? `${CREW_PAGE}?join=${joinCode}` : CREW_PAGE);
   if (sidePage?.startsWith(`${TV_PAGE}/`)) trail.push(TV_PAGE);
   if (sidePage) trail.push(sidePage);
@@ -637,7 +675,7 @@ export default function App() {
   else if (daily) trail.push(daily.play === 'daily' ? '/daily' : daily.play === 'football' ? '/football/daily' : `/practice/${daily.play}`);
   if (mp.snapshot) trail.push(`/?room=${mp.snapshot.roomCode}`);
   else if (showMapple && mapple !== 'home' && !challenge) trail.push(mapple === 'learn' ? LEARN_PAGE : '/mapple/play');
-  else if (!showMapple && !showDaily && !showCrew && !showSide && !isSetup) trail.push(state.phase === 'RESULTS' ? '/results' : '/play');
+  else if (!showMapple && !showDaily && !showCrew && !showSide && !showClub && !isSetup) trail.push(state.phase === 'RESULTS' ? '/results' : '/play');
 
   usePages(
     trail,
@@ -648,11 +686,13 @@ export default function App() {
     },
     (path) => {
       if (path === LEARN_PAGE && (isStart || (showMapple && mapple === 'home'))) setMapple('learn');
-      else if (DAILY_PAGES[path] && isSetup) handlePlayDaily(DAILY_PAGES[path]);
+      else if (DAILY_PAGES[path] && (isSetup || showClub)) handlePlayDaily(DAILY_PAGES[path]);
+      else if (path === FOOTBALL_AUCTION && (isStart || showClub)) openAuction(true);
+      else if (readClubPage(path) && (isStart || showClub)) openClub(readClubPage(path)!);
       else if (path.startsWith(TV_PAGE) && (isSetup || showSide)) setSidePage(readSidePage(path));
       else if (!isStart && !showCrew) return false;
       else if (path === CREW_PAGE && isStart) openCrew();
-      else if ((path === AUCTION_PAGE || path === FOOTBALL_PAGE) && isStart) openAuction(path === FOOTBALL_PAGE);
+      else if (path === AUCTION_PAGE && isStart) openAuction();
       else if (path === '/mapple') openMapple();
       else if (DAILY_PAGES[path]) handlePlayDaily(DAILY_PAGES[path]);
       else return false;
@@ -729,7 +769,7 @@ export default function App() {
   const isHotPotato = isSetup ? (football ? footballPotato : hotPotato) : mp.snapshot?.settings.hotPotato ?? displayState.hotPotato;
   const isFootball = showDaily ? isFootballPlay(daily.play) : isSetup ? football : (mp.snapshot?.settings.mode ?? displayState.mode) === 'footballers';
   const isDailyGuide = showDaily || (isSetup && playFormat === 'daily');
-  const auctionGuide = isFootball
+  const auctionGuide = showClub ? 'club' : isFootball
     ? isDailyGuide ? 'squadDaily' : isHotPotato ? 'squadPotato' : 'squad'
     : isDailyGuide ? 'daily' : isHotPotato ? 'hotPotato' : 'auction';
 
@@ -738,7 +778,7 @@ export default function App() {
     ? 'quiz'
     : showDaily
       ? 'auction'
-      : inOnlineLobby || showMapple || displayState.phase === 'SETUP'
+      : inOnlineLobby || showMapple || showClub || displayState.phase === 'SETUP'
         ? 'home'
         : displayState.phase === 'REVEAL_CEREMONY'
           ? 'reveal'
@@ -753,7 +793,7 @@ export default function App() {
       : displayState.mode;
 
   const confirmText = inOnlineRoom
-    ? { title: 'Leave online room?', body: `You will exit the room and return to ${crew ? 'your crew' : auction ? 'the auction page' : 'the page before it'}.`, stay: 'Stay', leave: 'Leave Room' }
+    ? { title: 'Leave online room?', body: `You will exit the room and return to ${crew ? 'your crew' : clubPage && !auction ? 'your club' : auction ? 'the auction page' : 'the page before it'}.`, stay: 'Stay', leave: 'Leave Room' }
     : showMapple
       ? {
           title: 'Leave this quiz?',
@@ -833,14 +873,14 @@ export default function App() {
 
       <div className="relative z-10 flex min-h-screen flex-col">
         {tvRoom === null && <TopBar
-          phase={inOnlineLobby || mp.snapshot?.race || showDaily || showMapple || showCrew || showSide ? 'REVEALING' : displayState.phase}
+          phase={inOnlineLobby || mp.snapshot?.race || showDaily || showMapple || showCrew || showSide || showClub ? 'REVEALING' : displayState.phase}
           mode={activeMode}
           theme={theme}
           soundEnabled={sound.soundEnabled && !isPaddle}
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           onToggleSound={isPaddle ? showEverything : toggleSound}
           onOpenSound={() => setSoundOpen(true)}
-          backTo={showMapple && mapple !== 'home' && !challenge ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? auctionName : 'Huhdle') : showSide && auction ? auctionName : showCrew || showSide || (isSetup && !isStart) ? 'Huhdle' : undefined}
+          backTo={showMapple && mapple !== 'home' && !challenge ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? auctionName : clubPage ? 'Squadle' : 'Huhdle') : showSide && auction ? auctionName : (showClub && clubPage !== 'home') || (isSetup && football) ? 'Squadle' : showClub || showCrew || showSide || (isSetup && !isStart) ? 'Huhdle' : undefined}
           isHome={isStart}
           onOpenRules={isStart || showSide || (showMapple && mapple === 'learn') ? undefined : () => setRulesOpen(true)}
           onOpenCloud={() => setCloudOpen(true)}
@@ -851,7 +891,7 @@ export default function App() {
               : null
           }
           onRequestRestart={handleRequestRestart}
-          lotProgressText={showCrew || showSide || showMapple ? undefined : showDaily ? (daily.play === 'daily' || daily.play === 'football' ? 'Daily' : 'Practice') : lotProgressText}
+          lotProgressText={showCrew || showSide || showClub || showMapple ? undefined : showDaily ? (daily.play === 'daily' || daily.play === 'football' ? 'Daily' : 'Practice') : lotProgressText}
           hideHeaderStart={!inOnlineRoom && playFormat !== 'local'}
           restartLabel={inOnlineRoom ? 'Leave Room' : 'New Game'}
           onStartFromHeader={handleStartFromHeader}
@@ -966,12 +1006,25 @@ export default function App() {
                 <NotesView onOpenCloud={() => setCloudOpen(true)} />
               )}
             </Suspense>
+          ) : showClub ? (
+            <Suspense fallback={<LoadingNote>Opening your club…</LoadingNote>}>
+              <ClubView
+                page={clubPage}
+                onPage={openClub}
+                night={theme === 'dark'}
+                onAuction={() => openAuction(true)}
+                onDailyAuction={() => handlePlayDaily('football')}
+                resume={clubPage === 'home' ? resume : null}
+                isGuest={!user}
+                onOpenCloud={() => setCloudOpen(true)}
+              />
+            </Suspense>
           ) : isStart ? (
             <HomeView
               resume={resume}
               crewToday={crewToday(user?.uid)}
               onOpenAuction={() => openAuction()}
-              onOpenFootball={() => openAuction(true)}
+              onOpenFootball={() => openClub()}
               onOpenMapple={() => openMapple()}
               onOpenCrew={openCrew}
               onPlayOwn={playOwn}
@@ -1081,6 +1134,8 @@ export default function App() {
                     matchReceipt={inOnlineGame ? mp.snapshot?.matchReceipt ?? null : null}
                     cloudSyncStatus={lastSyncStatus}
                     onOpenCloud={() => setCloudOpen(true)}
+                    clubKey={clubKeyOf(displayState, inOnlineGame ? mp.snapshot?.matchReceipt?.receiptId : undefined)}
+                    clubSeat={inOnlineGame ? mp.playerId : displayState.players.find((p) => !p.bot)?.id}
                     onPlayAgain={inOnlineGame ? mp.playAgain : handlePlayAgainSamePlayers}
                     onRematchShuffled={
                       inOnlineGame ? mp.rematchShuffled : handleRematchShuffled

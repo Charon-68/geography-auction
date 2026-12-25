@@ -15,6 +15,7 @@ import { dailyBoard, quizForBoard, raceQuiz, type QuizPick } from '../src/engine
 import { CITIES } from '../src/data/cities';
 import { FACTORS } from '../src/types/game';
 import { CHALLENGE_CODE, type ChallengeRow } from '../src/engine/challenge';
+import { newClub, type Club } from '../src/engine/club';
 import type { LearnRecord } from '../src/engine/learn';
 import { nextPair } from '../src/engine/taste';
 import type { Notes } from '../src/types/notes';
@@ -966,6 +967,19 @@ test('what somebody has learned is kept with the account, and two devices add up
   const odd = { place: { XX: card, IT: { step: 9, due: now }, ES: { step: 1, due: now * 2 }, PT: card }, flag: 7 };
   assert.deepEqual(await learn(other, odd), { place: { PT: card }, flag: {} });
   assert.deepEqual(await learn(lena, 'x'), { place: { FR: card }, flag: { DE: card } });
+});
+
+test('a Squadle club is kept with the account, two devices add up, and rubbish is left out', async () => {
+  const [mia, other] = [await signInTestUser('mia'), await signInTestUser('other club')];
+  const send = async (user: TestUser, club: unknown) => (await call('/api/football/club', { club }, bearer(user.idToken))).data.club as Club;
+  assert.equal((await call('/api/football/club', { club: {} })).status, 401);
+  const day = new Date().toISOString().slice(0, 10);
+  const phone = { ...newClub(), cards: { 'fb-pele': day }, counts: { wins: 3 }, look: { ...newClub().look, name: 'Mia Rovers' }, lookAt: 1 };
+  assert.deepEqual(await send(mia, phone), phone);
+  const both = await send(mia, { ...newClub(), cards: { 'fb-xavi': day, nobody: day }, counts: { wins: 1, duelBest: 9 }, days: { '2099-01-01': { xp: 9999, plays: 1 } } });
+  assert.deepEqual(both, { ...phone, cards: { 'fb-pele': day, 'fb-xavi': day }, counts: { wins: 3, duelBest: 9 } });
+  assert.deepEqual(await send(other, 'x'), newClub(), 'nobody sees another one\u2019s');
+  assert.deepEqual(await send(mia, null), both);
 });
 
 test('a rematch leaves out players who are gone', async () => {

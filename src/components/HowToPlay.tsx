@@ -44,6 +44,18 @@ const GUIDES = {
     ],
     tip: `You start with $${DAILY_BUDGET.toLocaleString('en-US')} and leftover cash is worth nothing, so bid what a place is really worth to you.`,
   },
+  club: {
+    title: 'Your club',
+    goal: 'Build a club that lasts: every game you finish makes it grow.',
+    steps: [
+      { title: 'Do the hat-trick', text: 'An auction, a mystery and a season, new every day and the same for everybody. All three bring a bonus.' },
+      { title: 'Climb the divisions', text: 'In a season you draft eleven footballers from lists of three, name a captain and choose a plan for three big matches. The first three clubs go up, the last two go down.' },
+      { title: 'Know the plans', text: 'All-out attack beats keep the ball, keep the ball beats counter-attack, and counter-attack beats all-out attack.' },
+      { title: 'Fill the album', text: 'Whoever you sign stays there with their rating. What you learn there helps in the next auction. Clubs and countries are sets.' },
+      { title: 'Take a day off', text: 'One missed day in seven does not break your streak.' },
+    ],
+    tip: 'Points raise your level, and levels bring crests, colours and pitches. None of it can be bought.',
+  },
   squad: {
     title: 'Squadle',
     goal: 'Buy the squad with the highest score: good footballers, in the right positions, who know each other.',

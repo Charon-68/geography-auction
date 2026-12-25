@@ -33,6 +33,8 @@ import { audio } from '../utils/sound';
 import { buildReceiptText, shareText } from '../utils/share';
 import { commissionOf, isRankedMatch, matchTag } from '../engine/commissions';
 import { CommissionNote } from './Commission';
+import { useClub, useReward } from '../utils/clubStore';
+import { RewardCard } from './football/club/parts';
 import { CupView } from './football/CupView';
 import { TeamSheets } from './football/TeamSheets';
 import { WORDS } from '../utils/words';
@@ -48,6 +50,9 @@ interface ResultsViewProps {
   matchReceipt?: SignedMatchReceipt | null;
   cloudSyncStatus?: CloudSyncStatus | null;
   onOpenCloud?: () => void;
+  /** Squadle: the auction the club was paid for, and the seat it was played from. */
+  clubKey?: string;
+  clubSeat?: string | null;
 }
 
 type ExplorerTab = 'cities' | 'factors' | 'unsold';
@@ -78,7 +83,11 @@ export function ResultsView({
   matchReceipt = null,
   cloudSyncStatus = null,
   onOpenCloud,
+  clubKey = '',
+  clubSeat = null,
 }: ResultsViewProps) {
+  const clubReward = useReward(clubKey);
+  const club = useClub();
   const isDark = useIsDark();
   const words = WORDS[state.mode];
   const isCountries = state.mode === 'countries';
@@ -339,7 +348,8 @@ export function ResultsView({
       </div>
 
       {/* Completed Territory Ownership World Atlas */}
-      {isFootball ? <TeamSheets standings={analytics.standings} size={state.citiesPerPlayer} /> : <section className="mt-8">
+      {isFootball && <RewardCard reward={clubReward} signed={state.players.find((p) => p.id === clubSeat)?.cities.map((c) => c.city.id) ?? []} className="mt-8" />}
+      {isFootball ? <TeamSheets turf={club.look.turf} standings={analytics.standings} size={state.citiesPerPlayer} /> : <section className="mt-8">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
             The final map
