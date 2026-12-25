@@ -85,7 +85,8 @@ New to the map? <b>Learn</b> lets you wander it first.
 <img src="docs/readme/squadle.webp" alt="Squadle results: a squad on the pitch with its ratings, gold lines between footballers who share a club or a country" />
 <h3>⚽ Squadle</h3>
 <b>Same auction, but Pelé is up.</b><br />
-Bid for 293 footballers, modern stars and legends. You need a goalkeeper, a shape and some chemistry, and then your squads play for the cup.
+Bid for 293 footballers, modern stars and legends. You need a goalkeeper, a shape and some chemistry, and then your squads play for the cup.<br />
+Then build <b>your club</b>: draft a new eleven each season, climb six divisions, find the mystery footballer of the day and fill the album.
 </td>
 </tr>
 </table>
