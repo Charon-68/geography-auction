@@ -3,7 +3,7 @@ import type { Express, Request } from 'express';
 import {
   crewView, daysToShow, FIRST_GAMES, GAMES, gamesOf, isCrewDayOpen, isGameOf, isOwnGame, MAX_CREWS, MAX_MEMBERS, membersHere, nextChoiceWeek, pickerOf, readShares, typedResult, weekOf, weeksToLoad,
   withNight, withoutResult, withResult, withStamp, addDays,
-  type Crew, type CrewWeek, type CrewView, type GameId, type Outcome, type Result, type SavedShare, type Share,
+  type Crew, type CrewWeek, type CrewView, type GameId, type LeftCrew, type Outcome, type Result, type SavedShare, type Share,
 } from '../src/engine/crew';
 import { STAMPS, type StampKind } from '../src/types/multiplayer';
 import { allWeeks, crewHistory } from '../src/engine/crewHistory';
@@ -98,6 +98,9 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName, isTooMan
     );
   };
 
+  /** Crews they have left that still list them. */
+  const leftBy = async (uid: string): Promise<LeftCrew[]> => (await ledger.crewsWhere('formerUids', uid)).map(({ id, name }) => ({ id, name }));
+
   const route = (method: 'get' | 'post', path: string, act: (call: Call) => Promise<object | void>) =>
     app[method](`/api/crew${path}`, async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
@@ -106,7 +109,7 @@ export function mountCrew(app: Express, { ledger, whoIs, submittedName, isTooMan
         if (!user || user === 'invalid') throw new Refusal(401, 'AUTH_REQUIRED', 'Sign in to open your crew.');
         const now = Date.now();
         const answer = await act({ req, user, now, body: req.body && typeof req.body === 'object' ? req.body : {} });
-        res.json({ ok: true, ...answer, crews: await viewsFor(user.uid, now) });
+        res.json({ ok: true, ...answer, crews: await viewsFor(user.uid, now), left: await leftBy(user.uid) });
       } catch (err) {
         if (err instanceof Refusal) {
           res.status(err.status).json({ ok: false, code: err.code, message: err.message });

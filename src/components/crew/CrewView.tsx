@@ -22,6 +22,7 @@ import { FriendDialog, Trophies } from './CrewHistory';
 import { friendsOf, NoteLine } from './CrewParts';
 import { CrewRaces } from './CrewRace';
 import { CrewTaste } from './CrewTaste';
+import { LeftCrews } from './LeftCrews';
 import { CrewDay } from './CrewToday';
 import { listOf, useCrew, type CrewActions } from './useCrew';
 
@@ -159,8 +160,14 @@ function SignedInCrew({ user, joinCode, onJoinDone, sharedText, onSharedDone, on
     );
   }
 
+  const leftCrews = <LeftCrews crews={actions.left} isBusy={isBusy} onErase={async (crewId) => (await act('/leave', { crewId, eraseMine: true })) !== null} />;
   if (crews.length === 0 || isAdding) {
-    return <NewCrew isBusy={isBusy} error={error} onBack={isAdding ? () => setIsAdding(false) : undefined} onStart={(name) => void enter('', { name })} onJoin={(code) => void join(code)} />;
+    return (
+      <>
+        <NewCrew isBusy={isBusy} error={error} onBack={isAdding ? () => setIsAdding(false) : undefined} onStart={(name) => void enter('', { name })} onJoin={(code) => void join(code)} />
+        {leftCrews}
+      </>
+    );
   }
 
   const crew = crews.find((c) => c.id === openId) ?? crews[0];
@@ -170,6 +177,7 @@ function SignedInCrew({ user, joinCode, onJoinDone, sharedText, onSharedDone, on
         <AtlasSegmented value={crew.id} onChange={setOpenId} options={crews.map((c) => ({ value: c.id, label: c.name }))} className="mb-5 max-w-full overflow-x-auto" />
       )}
       <CrewBoard key={crew.id} crew={crew} me={user.uid} {...{ actions, sharedText, onSharedDone, onPlayOwn, night, look }} onAnother={crews.length < MAX_CREWS ? () => setIsAdding(true) : undefined} />
+      {leftCrews}
     </>
   );
 }

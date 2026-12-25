@@ -221,6 +221,12 @@ test('a crew from the first invitation to leaving it', async () => {
   await ada.getByRole('button', { name: 'Leave this crew' }).click();
   await ada.getByRole('button', { name: 'Leave', exact: true }).click();
   await ada.getByRole('heading', { name: 'Start your crew' }).waitFor();
+  await ada.getByText('Your name and results are still in The Atlas Club.').waitFor();
+  await check(ada, 'after leaving');
+  await ada.getByRole('button', { name: 'Erase them' }).click();
+  await ada.getByRole('button', { name: 'Yes, erase for good' }).click();
+  await ada.getByText('Nothing of yours is left in The Atlas Club.').waitFor();
+  assert.equal(await ada.getByText('are still in').count(), 0);
   await ben.reload();
   await ben.getByRole('heading', { name: 'Invite your friends' }).waitFor();
   assert.deepEqual(found, []);

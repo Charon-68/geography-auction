@@ -1246,7 +1246,7 @@ test('two friends share a crew and its results, and strangers see nothing', asyn
   const today = getUtcDayKey();
 
   assert.equal((await call('/api/crew')).status, 401);
-  assert.deepEqual((await asAda('')).data, { ok: true, crews: [] });
+  assert.deepEqual((await asAda('')).data, { ok: true, crews: [], left: [] });
   assert.equal((await asAda('', { name: '  ' })).data.code, 'INVALID_NAME');
   assert.equal((await asAda('/result', { text: wordleOf(today, '4') })).data.code, 'NO_CREW');
   const [mine] = (await asAda('', { name: ' The  Atlas Club ' })).data.crews as CrewView[];
@@ -1422,10 +1422,27 @@ test('whoever left a crew or was removed can still erase their results there', a
   await asAda('/settings', { ...mine, remove: removed.uid });
   assert.equal((await played()).length, 3, 'leaving keeps the results');
   for (const crewId of [crew.id, 'no-such-crew', 'a/b', 7]) assert.equal((await asStranger('/leave', { crewId, eraseMine: true })).status, 404, String(crewId));
-  for (const theirs of [asGone, asRemoved]) assert.deepEqual((await theirs('/leave', erase)).data.crews, []);
+  for (const theirs of [asGone, asRemoved]) assert.deepEqual((await theirs('')).data.left, [{ id: crew.id, name: 'Leavers' }], 'they are told where');
+  for (const other of [asAda, asStranger]) assert.deepEqual((await other('')).data.left, []);
+  for (const theirs of [asGone, asRemoved]) {
+    const { crews, left } = (await theirs('/leave', erase)).data;
+    assert.deepEqual([crews, left], [[], []]);
+  }
   assert.deepEqual(await played(), [ada.uid]);
   const inside = JSON.stringify([(await db.doc(`crews/${crew.id}`).get()).data(), (await db.collection(`crews/${crew.id}/weeks`).get()).docs.map((d) => d.data())]);
   assert.ok(inside.includes(ada.uid) && !inside.includes(gone.uid) && !inside.includes(removed.uid), 'nothing of them is left');
+});
+
+test('somebody who left before the server kept a list of them is found once a friend opens the crew', async () => {
+  const [stays, went] = await Promise.all(['stays', 'went'].map((name) => signInTestUser(name)));
+  const [asStays, asWent] = [crewCaller(stays, 'Stays'), crewCaller(went, 'Went')];
+  const [today, startedWeek] = [getUtcDayKey(), weekOf(getUtcDayKey())];
+  const members = [{ uid: stays.uid, name: 'Stays', joined: today }, { uid: went.uid, name: 'Went', joined: today, left: today }];
+  const crew = { id: crypto.randomUUID(), code: 'ABCDEFGH', name: 'Old Friends', ownerUid: stays.uid, members, lineup: { [startedWeek]: { word: 'wordle', map: 'maptap' } }, wild: {}, startedWeek };
+  await db.doc(`crews/${crew.id}`).set({ ...crew, memberUids: [stays.uid] });
+  assert.equal((await asStays('')).data.crews[0].name, 'Old Friends');
+  for (let i = 0; i < 40 && !(await db.doc(`crews/${crew.id}`).get()).get('formerUids'); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual((await asWent('')).data.left, [{ id: crew.id, name: 'Old Friends' }]);
 });
 
 test('a whole crew can post in the same second', async () => {

@@ -62,6 +62,9 @@ export class ReplayDetectedError extends Error {
   }
 }
 
+/** Who is in a crew, who was, and the code that opens it. */
+type CrewField = 'memberUids' | 'formerUids' | 'code';
+
 export interface DurableMatchLedger {
   readonly mode: 'firestore' | 'memory';
   submitVerifiedMatch(input: MatchSubmissionWriteInput): Promise<{
@@ -81,8 +84,8 @@ export interface DurableMatchLedger {
   mergeLearn(uid: string, record: LearnRecord): Promise<LearnRecord>;
   /** Like `updateCrew`, for a challenge. */
   updateChallenge(code: string, change: (challenge: Challenge | null) => Challenge | null): Promise<Challenge | null>;
-  /** The crews a player is in, or the one an invite code opens. */
-  crewsWhere(field: 'memberUids' | 'code', value: string): Promise<Crew[]>;
+  /** The crews a player is in, those they have left, or the one an invite code opens. */
+  crewsWhere(field: CrewField, value: string): Promise<Crew[]>;
   /** Changes or starts a crew in one transaction. `change` gets what is stored and returns the new version, or null to leave it. It may run twice, or throw to stop. */
   updateCrew(id: string, change: (crew: Crew | null) => Crew | null): Promise<Crew | null>;
   /** Removes a crew with all its weeks. */
@@ -638,11 +641,13 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
     });
   }
 
-  async crewsWhere(field: 'memberUids' | 'code', value: string): Promise<Crew[]> {
+  async crewsWhere(field: CrewField, value: string): Promise<Crew[]> {
     const cached = this.crewCache.get(`${field} ${value}`);
     if (cached) return cached;
     const snap = await this.db.collection('crews').where(field, field === 'code' ? '==' : 'array-contains', value).get();
     const crews = snap.docs.map((docSnap) => toCrew(docSnap.data()));
+    // Crews last saved before 2026-12-26 do not say who has left. Saving them once more adds it.
+    for (const { id } of snap.docs.filter((docSnap) => !docSnap.get('formerUids'))) void this.updateCrew(id, (crew) => crew && { ...crew }).catch(() => {});
     this.crewCache.set(`${field} ${value}`, crews);
     return crews;
   }
@@ -663,7 +668,7 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
       const snap = await tx.get(ref);
       const old = snap.exists ? toCrew(snap.data()!) : null;
       const next = change(old);
-      if (next) tx.set(ref, { ...next, memberUids: membersHere(next).map((m) => m.uid) });
+      if (next) tx.set(ref, { ...next, memberUids: membersHere(next).map((m) => m.uid), formerUids: next.members.flatMap((m) => (m.left ? [m.uid] : [])) });
       return next ?? old;
     });
     this.crewCache.clear(); // crews change rarely, and one change can touch several players' lists
@@ -699,7 +704,7 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
   }
 }
 
-function toCrew({ memberUids: _, ...crew }: FirebaseFirestore.DocumentData): Crew {
+function toCrew({ memberUids: _here, formerUids: _gone, ...crew }: FirebaseFirestore.DocumentData): Crew {
   return crew as Crew;
 }
 
@@ -858,8 +863,8 @@ export class MemoryMatchLedger implements DurableMatchLedger {
     return next ?? old;
   }
 
-  async crewsWhere(field: 'memberUids' | 'code', value: string): Promise<Crew[]> {
-    return [...this.crews.values()].map(({ crew }) => crew).filter((crew) => (field === 'code' ? crew.code === value : membersHere(crew).some((m) => m.uid === value)));
+  async crewsWhere(field: CrewField, value: string): Promise<Crew[]> {
+    return [...this.crews.values()].map(({ crew }) => crew).filter((crew) => (field === 'code' ? crew.code === value : crew.members.some((m) => m.uid === value && Boolean(m.left) === (field === 'formerUids'))));
   }
 
   async updateCrew(id: string, change: (crew: Crew | null) => Crew | null): Promise<Crew | null> {
