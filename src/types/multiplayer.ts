@@ -1,6 +1,6 @@
 import type { FieldNote } from '../engine/hidden';
 import type { QuizPick } from '../engine/mapple';
-import type { AuctionGameState, City, CommissionId, FactorKey, GameMode } from './game';
+import type { AuctionGameState, City, CommissionId, Era, FactorKey, GameMode } from './game';
 
 export type RoomStatus = 'LOBBY' | 'PLAYING';
 
@@ -9,6 +9,8 @@ export interface RoomSettings {
   commission: CommissionId;
   /** What a crew cares for. Set by the server, and only then is there a `crew` commission to choose. */
   taste?: FactorKey[];
+  /** Squadle: whom to deal from. Set only while `mode` is `footballers`. */
+  era?: Era;
   startingBudget: number;
   citiesPerPlayer: number;
   /** Pay to push places away instead of bidding for them. Has no sealed lots. */

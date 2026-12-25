@@ -85,6 +85,11 @@ export function dailySeed(dayKey: string): string {
   return `meridian-daily-v1:${dayKey}`;
 }
 
+/** The Daily Squadle: footballers every day, for this browser only. */
+export function footballDailySeed(dayKey: string): string {
+  return `squadle-daily-v1:${dayKey}`;
+}
+
 /** Whether untrusted input could be a player's limits: one $10 step per lot, 0 to pass. */
 export function isLimitList(raw: unknown): raw is number[] {
   return (

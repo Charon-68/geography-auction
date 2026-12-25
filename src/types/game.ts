@@ -1,8 +1,15 @@
 export type PlayFormat = 'local' | 'online' | 'daily';
-export type GameMode = 'cities' | 'countries';
+/** `footballers` is Squadle, the auction of football players. Its lots go through everything as a `City` too. */
+export type GameMode = 'cities' | 'countries' | 'footballers';
+/** Reads a mode that was stored or sent. */
+export const asGameMode = (raw: unknown): GameMode => (raw === 'countries' || raw === 'footballers' ? raw : 'cities');
 
 /** `crew` is a crew's own taste, and only exists in rooms opened for that crew. */
-export type CommissionId = 'classic' | 'heritage' | 'escape' | 'refuge' | 'crew';
+export type CommissionId = 'classic' | 'heritage' | 'escape' | 'refuge' | 'crew' | 'showtime' | 'silverware' | 'grafters';
+
+export type Position = 'GK' | 'DEF' | 'MID' | 'FWD';
+/** Which footballers are dealt: everybody, those of today, or those who came before. */
+export type Era = 'all' | 'modern' | 'legends';
 
 export type FactorKey =
   | 'economy'
@@ -16,14 +23,26 @@ export type FactorKey =
   | 'influence'
   | 'climate';
 
-export interface FactorMeta {
-  key: FactorKey;
+export type FootballFactorKey =
+  | 'technique'
+  | 'vision'
+  | 'athleticism'
+  | 'output'
+  | 'bigGames'
+  | 'consistency'
+  | 'trophies'
+  | 'honours'
+  | 'flair'
+  | 'legacy';
+
+export interface FactorMeta<Key = FactorKey | FootballFactorKey> {
+  key: Key;
   label: string;
   shortLabel: string;
   index: number;
 }
 
-export const FACTORS: FactorMeta[] = [
+export const FACTORS: FactorMeta<FactorKey>[] = [
   { key: 'economy', label: 'Economy and wealth', shortLabel: 'Economy', index: 0 },
   { key: 'infrastructure', label: 'Infrastructure and transport', shortLabel: 'Infrastructure', index: 1 },
   { key: 'beauty', label: 'Beauty and architecture', shortLabel: 'Beauty', index: 2 },
@@ -36,6 +55,23 @@ export const FACTORS: FactorMeta[] = [
   { key: 'climate', label: 'Climate and environment', shortLabel: 'Climate', index: 9 },
 ];
 
+/** The ten that count for a footballer. They fit every position: a goalkeeper's end product is the save. */
+export const FOOTBALL_FACTORS: FactorMeta<FootballFactorKey>[] = [
+  { key: 'technique', label: 'Technique and touch', shortLabel: 'Technique', index: 0 },
+  { key: 'vision', label: 'Vision and reading the game', shortLabel: 'Vision', index: 1 },
+  { key: 'athleticism', label: 'Pace and power', shortLabel: 'Pace and power', index: 2 },
+  { key: 'output', label: 'Goals, assists, tackles or saves', shortLabel: 'End product', index: 3 },
+  { key: 'bigGames', label: 'Big games and nerve', shortLabel: 'Big games', index: 4 },
+  { key: 'consistency', label: 'Consistency and long career', shortLabel: 'Consistency', index: 5 },
+  { key: 'trophies', label: 'Trophies won', shortLabel: 'Trophies', index: 6 },
+  { key: 'honours', label: 'Personal honours', shortLabel: 'Honours', index: 7 },
+  { key: 'flair', label: 'Flair and entertainment', shortLabel: 'Flair', index: 8 },
+  { key: 'legacy', label: 'Legacy and influence', shortLabel: 'Legacy', index: 9 },
+];
+
+/** What a lot of this kind is scored on, always ten. */
+export const factorsOf = (mode: GameMode): FactorMeta[] => (mode === 'footballers' ? FOOTBALL_FACTORS : FACTORS);
+
 export type CityTier = 'high' | 'medium' | 'low';
 
 export type RawCityTuple = [
@@ -44,6 +80,10 @@ export type RawCityTuple = [
   region: string,
   scores: [number, number, number, number, number, number, number, number, number, number]
 ];
+
+/** One footballer as typed in: name, country, clubs with commas between them, scores, and a second position. */
+export type RawFootballer = [name: string, country: string, clubs: string, scores: number[], alsoPlays?: Position];
+export type RawFootballers = Record<Position, RawFootballer[]>;
 
 export interface City {
   id: string;
@@ -54,7 +94,13 @@ export interface City {
   scores: [number, number, number, number, number, number, number, number, number, number];
   total: number;
   isoCode?: string;
-  kind?: 'city' | 'country';
+  kind?: 'city' | 'country' | 'footballer';
+  /** Footballers only, like the three below. */
+  position?: Position;
+  /** Where they are just as good. */
+  alsoPlays?: Position;
+  clubs?: string[];
+  era?: Exclude<Era, 'all'>;
   /** What a crew's own taps add to `total`, or take from it. */
   favour?: number;
 }
@@ -117,6 +163,8 @@ export interface AuctionGameState {
   commission: CommissionId;
   /** What counts in the `crew` commission. */
   taste?: FactorKey[];
+  /** Squadle: whom the deck was dealt from. */
+  era?: Era;
   /** Players pay to push each place away; the first to stop receives it. See `engine/hotPotato.ts`. */
   hotPotato: boolean;
   phase: GamePhase;
