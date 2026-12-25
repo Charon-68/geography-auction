@@ -590,7 +590,7 @@ export function AuctionStage({
           timerTone === 'critical'
             ? 'text-[#A03D2A] dark:text-[#E56A54]'
             : timerTone === 'warn'
-              ? 'text-[#8B5A2B] dark:text-[#E5B85B]'
+              ? 'text-[#7A4E24] dark:text-[#E5B85B]'
               : 'text-[#1F2922] dark:text-[#EAE3D2]'
         }`}
         aria-live="off"
@@ -1171,7 +1171,7 @@ export function AuctionStage({
                       </p>
                     )}
                     {isRiskyAllIn && !inputError && (
-                      <p className="mt-1.5 text-xs font-semibold text-[#8B5A2B] dark:text-[#E5B85B]">
+                      <p className="mt-1.5 text-xs font-semibold text-[#7A4E24] dark:text-[#E5B85B]">
                         Leaves ${balanceAfterProposed} for {remainingSlotsAfterThis} left
                       </p>
                     )}

@@ -164,6 +164,8 @@ test('on a phone, Bid and Pass are on the screen from the first second of a turn
   await page.evaluate(() => window.scrollTo(0, 200));
   assert.ok(await inView(), 'after scrolling');
   assert.deepEqual(await violations(page), []);
+  await page.locator('span[aria-live=off]').filter({ hasText: /^[345]s$/ }).waitFor();
+  assert.deepEqual(await violations(page), [], 'while the clock runs low');
   await context.close();
 });
 
