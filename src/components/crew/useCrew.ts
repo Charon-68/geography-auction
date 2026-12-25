@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { gameInfo, type CrewView, type GameId, type SavedShare } from '../../engine/crew';
+import { gameInfo, type CrewView, type GameId, type LeftCrew, type SavedShare } from '../../engine/crew';
 import type { CrewHistory } from '../../engine/crewHistory';
 import { callCrew, type CrewAnswer } from '../../services/crew';
 import { loadCrews, loadUnsent, localDay, storeCrews, storeUnsent } from '../../utils/crewSave';
@@ -37,6 +37,7 @@ export function useCrew(user: User, displayName: string | undefined) {
   const name = useRef(displayName);
   name.current = displayName;
   const [crews, setCrews] = useState<CrewView[] | null>(() => loadCrews(user.uid));
+  const [left, setLeft] = useState<LeftCrew[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isBusy, setIsBusy] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
@@ -51,6 +52,7 @@ export function useCrew(user: User, displayName: string | undefined) {
       if ('crews' in answer && turn > applied.current) {
         applied.current = turn;
         setCrews(answer.crews);
+        setLeft(answer.left ?? []);
         storeCrews(user.uid, answer.crews);
       }
       return answer;
@@ -131,6 +133,6 @@ export function useCrew(user: User, displayName: string | undefined) {
     };
   }, [refresh]);
 
-  return { crews, isLoading, isBusy, note, setNote, act, save, send, loadHistory, refresh };
+  return { crews, left, isLoading, isBusy, note, setNote, act, save, send, loadHistory, refresh };
 }
 export type CrewActions = ReturnType<typeof useCrew>;

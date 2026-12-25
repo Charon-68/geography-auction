@@ -52,7 +52,7 @@ async function spawnServer(port = PORT, extra: Record<string, string> = {}): Pro
       ...extra,
     },
   });
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 400; i++) {
     try {
       if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return child;
     } catch {
@@ -68,6 +68,7 @@ async function startServer(): Promise<void> {
 }
 
 async function stopServer(child = server): Promise<void> {
+  if (child.exitCode !== null || child.signalCode) return; // already gone, so there is no exit to wait for
   const exited = new Promise((r) => child.once('exit', r));
   child.kill('SIGTERM');
   await exited;
@@ -548,6 +549,90 @@ test('a player who left gets a short clock, and a full one on returning', async 
   assert.ok(away.turnDeadlineAt! - away.serverTime <= 3000, 'nobody waits ten seconds for an empty chair');
   await call('/api/rooms/rejoin', { roomCode, ...active });
   assert.equal((await view(waiting)).turnDeadlineAt, live.turnDeadlineAt, 'coming back restores the clock but adds nothing');
+});
+
+test('whoever misses two turns in a row gets a short clock, until they make a move', async () => {
+  const { host, guest, send, view } = await startRoom();
+  const clock = (snap: RoomSnapshot) => snap.turnDeadlineAt! - snap.serverTime;
+  /** The host passes everything until the guest is up. */
+  const untilUp = async (): Promise<RoomSnapshot> => {
+    for (let step = 0; step < 40; step++) {
+      await new Promise((r) => setTimeout(r, 50)); // stay under the per-IP rate limit
+      const snap = await view(host);
+      const gs = snap.gameState!;
+      if (gs.phase === 'REVEALING') await send(host, { type: 'auction:revealComplete' });
+      else if (gs.phase !== 'BIDDING') await send(host, { type: 'auction:nextLot' });
+      else if (gs.activePlayerId === guest.playerId) return snap;
+      else await send(host, { type: 'auction:pass' });
+    }
+    throw new Error('never their turn');
+  };
+  const dozing = (snap: RoomSnapshot) => snap.members.filter((m) => m.isDozing).map((m) => m.id);
+
+  for (let missed = 0; missed < 2; missed++) {
+    const up = await untilUp();
+    assert.ok(clock(up) > 9000, `turn ${missed + 1} has the full clock`);
+    assert.deepEqual(dozing(up), []);
+    await new Promise((r) => setTimeout(r, clock(up) + 100));
+  }
+  const short = await untilUp();
+  assert.ok(clock(short) <= 4000, `nobody waits ten seconds a third time: ${clock(short)}`);
+  assert.deepEqual(dozing(short), [guest.playerId]);
+  await send(guest, { type: 'auction:pass' });
+  const awake = await untilUp();
+  assert.ok(clock(awake) > 9000, 'one move brings the full clock back');
+  assert.deepEqual(dozing(awake), []);
+});
+
+/** One browser's line to its room. `heard` is everything that arrived, `ended` tells when the server hangs up. */
+async function listen(roomCode: string, seat: Seat) {
+  const line = new AbortController();
+  const res = await fetch(`${BASE}/api/rooms/${roomCode}/stream`, { headers: { ...bearer(seat.sessionToken), 'X-Player-Id': seat.playerId }, signal: line.signal });
+  const got = { heard: '', close: () => line.abort(), ended: Promise.resolve() };
+  got.ended = (async () => {
+    for await (const chunk of res.body!) got.heard += Buffer.from(chunk).toString();
+  })().catch(() => {});
+  return got;
+}
+
+test('a signed-in player takes their seat back from another device, also in the middle of a match', async () => {
+  const [ann, bea, cat] = await Promise.all(['ann.seat', 'bea.seat', 'cat.seat'].map((name) => signInTestUser(name)));
+  const as = (user: TestUser) => ({ 'X-Firebase-Id-Token': user.idToken });
+  const { data: host } = await call('/api/rooms/create', { playerName: 'Ann', settings: { mode: 'cities', citiesPerPlayer: 2 } }, as(ann));
+  const roomCode: string = host.roomCode;
+  const join = (user?: TestUser) => call('/api/rooms/join', { roomCode, playerName: 'Bea' }, user && as(user));
+  const state = (seat: Seat) => call(`/api/rooms/${roomCode}/state`, undefined, { ...bearer(seat.sessionToken), 'X-Player-Id': seat.playerId });
+  const { data: phone } = await join(bea);
+  const { data: tablet } = await join(bea);
+  assert.equal(tablet.playerId, phone.playerId, 'the same seat, before the match has started');
+  assert.equal(tablet.snapshot.members.length, 2);
+
+  const line = await listen(roomCode, tablet);
+  await call('/api/rooms/action', { roomCode, playerId: host.playerId, message: { type: 'room:start' } }, bearer(host.sessionToken));
+  const laptop = await join(bea);
+  assert.equal(laptop.status, 200, JSON.stringify(laptop.data));
+  assert.equal(laptop.data.playerId, phone.playerId);
+  assert.equal(laptop.data.snapshot.status, 'PLAYING');
+  await line.ended;
+  assert.match(line.heard, /"type":"room:left","reason":"You are playing on another device now\."/);
+  assert.deepEqual([(await state(phone)).status, (await state(tablet)).status, (await state(laptop.data)).status], [401, 401, 200]);
+
+  for (const stranger of [await join(), await join(cat)]) assert.deepEqual([stranger.status, stranger.data.code], [409, 'GAME_IN_PROGRESS']);
+  assert.equal((await state(laptop.data)).status, 200, 'and nobody else gets it');
+});
+
+test('a player who left, came back and dropped out again counts as away', async () => {
+  const { roomCode, host, guest, send, view } = await startRoom();
+  const before = await listen(roomCode, guest);
+  await send(guest, { type: 'room:leave' });
+  await before.ended;
+  await call('/api/rooms/rejoin', { roomCode, ...guest });
+  const after = await listen(roomCode, guest);
+  after.close();
+  const isHere = async () => (await view(host)).members.find((m) => m.id === guest.playerId)!.connected;
+  assert.equal(await isHere(), true, 'they are back');
+  for (let i = 0; i < 60 && (await isHere()); i++) await new Promise((r) => setTimeout(r, 250));
+  assert.equal(await isHere(), false);
 });
 
 test('an empty table stops, and carries on when somebody returns', async () => {
@@ -1164,7 +1249,7 @@ test('two friends share a crew and its results, and strangers see nothing', asyn
   const today = getUtcDayKey();
 
   assert.equal((await call('/api/crew')).status, 401);
-  assert.deepEqual((await asAda('')).data, { ok: true, crews: [] });
+  assert.deepEqual((await asAda('')).data, { ok: true, crews: [], left: [] });
   assert.equal((await asAda('', { name: '  ' })).data.code, 'INVALID_NAME');
   assert.equal((await asAda('/result', { text: wordleOf(today, '4') })).data.code, 'NO_CREW');
   const [mine] = (await asAda('', { name: ' The  Atlas Club ' })).data.crews as CrewView[];
@@ -1340,10 +1425,27 @@ test('whoever left a crew or was removed can still erase their results there', a
   await asAda('/settings', { ...mine, remove: removed.uid });
   assert.equal((await played()).length, 3, 'leaving keeps the results');
   for (const crewId of [crew.id, 'no-such-crew', 'a/b', 7]) assert.equal((await asStranger('/leave', { crewId, eraseMine: true })).status, 404, String(crewId));
-  for (const theirs of [asGone, asRemoved]) assert.deepEqual((await theirs('/leave', erase)).data.crews, []);
+  for (const theirs of [asGone, asRemoved]) assert.deepEqual((await theirs('')).data.left, [{ id: crew.id, name: 'Leavers' }], 'they are told where');
+  for (const other of [asAda, asStranger]) assert.deepEqual((await other('')).data.left, []);
+  for (const theirs of [asGone, asRemoved]) {
+    const { crews, left } = (await theirs('/leave', erase)).data;
+    assert.deepEqual([crews, left], [[], []]);
+  }
   assert.deepEqual(await played(), [ada.uid]);
   const inside = JSON.stringify([(await db.doc(`crews/${crew.id}`).get()).data(), (await db.collection(`crews/${crew.id}/weeks`).get()).docs.map((d) => d.data())]);
   assert.ok(inside.includes(ada.uid) && !inside.includes(gone.uid) && !inside.includes(removed.uid), 'nothing of them is left');
+});
+
+test('somebody who left before the server kept a list of them is found once a friend opens the crew', async () => {
+  const [stays, went] = await Promise.all(['stays', 'went'].map((name) => signInTestUser(name)));
+  const [asStays, asWent] = [crewCaller(stays, 'Stays'), crewCaller(went, 'Went')];
+  const [today, startedWeek] = [getUtcDayKey(), weekOf(getUtcDayKey())];
+  const members = [{ uid: stays.uid, name: 'Stays', joined: today }, { uid: went.uid, name: 'Went', joined: today, left: today }];
+  const crew = { id: crypto.randomUUID(), code: 'ABCDEFGH', name: 'Old Friends', ownerUid: stays.uid, members, lineup: { [startedWeek]: { word: 'wordle', map: 'maptap' } }, wild: {}, startedWeek };
+  await db.doc(`crews/${crew.id}`).set({ ...crew, memberUids: [stays.uid] });
+  assert.equal((await asStays('')).data.crews[0].name, 'Old Friends');
+  for (let i = 0; i < 40 && !(await db.doc(`crews/${crew.id}`).get()).get('formerUids'); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual((await asWent('')).data.left, [{ id: crew.id, name: 'Old Friends' }]);
 });
 
 test('a whole crew can post in the same second', async () => {

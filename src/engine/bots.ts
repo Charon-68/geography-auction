@@ -9,10 +9,15 @@ import { BOTS, botLimit, createSeededRng, PERSONAS } from './daily';
 
 /** A lot that looks worse than this share of an average one is left for somebody else. */
 const JUNK = 0.35;
+/**
+ * How much more careful each further bidder makes a bot. With many bidders somebody always guesses too high, so prices
+ * would start above what the table can keep paying, and whoever waited would get the best places late and cheaply.
+ */
+const PACE = 0.4;
 /** In Hot Potato, how far below the deck's average a bad place scores. */
 const WEAK_SPREAD = 40;
 /** The same for every character: a bolder one would win twice as often as the rest. */
-const PUSH_NERVE = 1.1;
+const PUSH_NERVE = 1.5;
 /** The weak deck is narrow, so the full blur would make a bot toss a coin. */
 const PUSH_BLUR = 0.7;
 
@@ -30,12 +35,13 @@ function moodFor(state: AuctionGameState, bot: Player, city: City): () => number
 /** The most this bot will pay for the current lot, or 0 if it does not want it. */
 function auctionCeiling(state: AuctionGameState, bot: Player, persona: BotPersona, city: City): number {
   const open = state.citiesPerPlayer - bot.cities.length;
-  const limit = botLimit(persona, city, bot.balance, open, moodFor(state, bot, city));
+  const bidders = Math.max(2, getEligiblePlayers(state.players, state.citiesPerPlayer).length);
+  const limit = botLimit(persona, city, bot.balance, open, moodFor(state, bot, city)) * (2 / bidders) ** PACE;
   if (limit < (bot.balance / open) * JUNK) return 0;
   return Math.min(limit, bot.balance - MIN_BID * (open - 1)); // keeps $10 for each other slot
 }
 
-/** The most this bot will pay to push a place away: more for a bad one, spread over the places still to dodge. */
+/** The most this bot will pay to push a place away: far more for a terrible one, spread over the places still to dodge. */
 function pushCeiling(state: AuctionGameState, bot: Player, persona: BotPersona, city: City): number {
   const rng = moodFor(state, bot, city);
   const seen = city.total + (rng() + rng() - 1) * (BOTS[persona].blur * PUSH_BLUR);
@@ -47,7 +53,7 @@ function pushCeiling(state: AuctionGameState, bot: Player, persona: BotPersona, 
     0
   );
   const toDodge = Math.max(1, toGo - (state.citiesPerPlayer - bot.cities.length));
-  return Math.min(bot.balance, (bot.balance / toDodge) * PUSH_NERVE * dread);
+  return Math.min(bot.balance, (bot.balance / toDodge) * PUSH_NERVE * dread ** 2);
 }
 
 /** What the bot whose turn it is does: an amount to bid or push, or null to pass or take the place. */

@@ -157,6 +157,8 @@ export interface Crew {
   /** What they said on "This or that". */
   taste?: Taste;
 }
+/** What somebody still learns about a crew they are no longer in. */
+export type LeftCrew = Pick<Crew, 'id' | 'name'>;
 /** A match the crew played together, with what each player is ranked by, by uid. */
 export interface Night {
   at: number;

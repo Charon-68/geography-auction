@@ -78,7 +78,7 @@ function saveStoredSession(session: StoredRoomSession | null): void {
       const left = readStoredSession();
       sessionStorage.removeItem(SESSION_KEY);
       // Another tab may hold a different seat: only forget this one.
-      if (left && left.playerId === readLastSeat()?.playerId) forgetLastSeat();
+      if (left && left.sessionToken === readLastSeat()?.sessionToken) forgetLastSeat();
     } else {
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
       localStorage.setItem(LAST_SEAT_KEY, JSON.stringify({ ...session, savedAt: Date.now() }));

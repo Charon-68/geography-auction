@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { computeGameAnalytics, createNewGameState } from '../src/engine/auction';
+import { computeGameAnalytics, createNewGameState, getMinRequiredBid } from '../src/engine/auction';
 import { botMove, seatBots } from '../src/engine/bots';
+import { createSeededRng } from '../src/engine/daily';
 import { canUndo, grantFreePicks, nextLot, passTurn, placeBid, undoTurn, withUndo } from '../src/engine/turns';
-import type { AuctionGameState } from '../src/types/game';
+import type { AuctionGameState, Player } from '../src/types/game';
 import { ownStanding, parseLocalMatch } from '../src/utils/localMatch';
 import { parseSettings } from '../src/utils/settings';
 
@@ -145,14 +146,19 @@ test('undo takes back the last human move, along with what the computer did sinc
   assert.deepEqual([back.activePlayerId, back.currentBid, back.bidHistory.length, canUndo(back)], ['player-1', 0, 0, false]);
 });
 
-function playOut(state: AuctionGameState): { turns: number; state: AuctionGameState } {
+/** The most a person pays for a place with that total. */
+type Plan = (me: Player, total: number) => number;
+
+function playOut(state: AuctionGameState, plan?: Plan): { turns: number; state: AuctionGameState } {
   for (let turns = 0; turns < 20_000; turns++) {
     if (state.phase === 'REVEAL_CEREMONY') return { turns, state };
     if (state.phase === 'REVEALING') state = { ...state, phase: 'BIDDING' };
     else if (state.phase === 'AUTO_AWARD') state = nextLot(grantFreePicks(state));
     else if (state.phase !== 'BIDDING') state = nextLot(state);
     else {
-      const amount = botMove(state);
+      const me = state.players.find((p) => p.id === state.activePlayerId)!;
+      const least = getMinRequiredBid(state.currentBid);
+      const amount = me.bot || !plan ? botMove(state) : least <= Math.min(me.balance, plan(me, state.currentCity!.total)) ? least : null;
       const next = amount === null ? passTurn(state) : placeBid(state, amount);
       assert.notEqual(next, state, `a computer player tried ${amount}, which is not allowed`);
       state = next;
@@ -172,6 +178,25 @@ test('computer players only make legal moves and always finish with full portfol
       assert.ok(state.players.every((p) => p.cities.length === 6 && p.balance >= 0));
     }
   }
+});
+
+test('one simple plan does not beat the computer players most of the time', (t) => {
+  t.mock.method(Math, 'random', createSeededRng('the same games every time'));
+  const winsOf = (plan: Plan, seats: number, picks: number, hotPotato: boolean, games: number) => {
+    let wins = 0;
+    for (let i = 0; i < games; i++) {
+      const me = i % seats;
+      const { state } = playOut({ ...table(Array(seats).fill(1000), { picks, hotPotato, bots: Array.from({ length: seats }, (_, s) => s !== me) }), botSeed: `game ${i}` }, plan);
+      if (computeGameAnalytics(state.players, picks, 1000).standings[0].player.id === state.players[me].id) wins++;
+    }
+    return wins / games;
+  };
+  // Both players know every score, which nobody does.
+  const savesForTheBest: Plan = (me, total) => (total >= 380 ? me.balance * 0.55 : total >= 300 ? 10 : 0);
+  const savesForTheWorst: Plan = (me, total) => (total < 245 ? me.balance * 0.6 : 0);
+  const [best, worst] = [winsOf(savesForTheBest, 8, 3, false, 100), winsOf(savesForTheWorst, 4, 6, true, 300)];
+  assert.ok(best < 0.5, `saving up for the best places won ${best}`);
+  assert.ok(worst < 0.62, `saving up against the worst places won ${worst}`);
 });
 
 test('a computer player keeps its mind made up, and sits out for people', () => {

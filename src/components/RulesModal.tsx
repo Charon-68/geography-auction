@@ -46,7 +46,7 @@ export function RulesModal({ guide, open, onClose }: RulesModalProps) {
               Every player receives the same buy-in (default <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">$1,000</strong>) and collects the chosen number of lots. Unspent cash holds zero final score value.
             </li>
             <li>
-              Each turn has a <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">10-second</strong> clock—if time runs out, you automatically pass.
+              Each turn has a <strong className="font-mono-tabular text-[#1F2922] dark:text-[#EAE3D2]">10-second</strong> clock—if time runs out, you automatically pass. Online, whoever misses two turns in a row has 4 seconds until they make a move.
             </li>
             <li>
               In Pass & Play the computer can play any seat but one. It guesses scores as you do, and never sees them.
