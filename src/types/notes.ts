@@ -9,7 +9,11 @@ export const COUNTED = {
   onlinePotato: 'Hot Potato, online',
   localSquad: 'Squadle, one device',
   onlineSquad: 'Squadle, online',
-  squadDaily: 'Daily Squadle',
+  squadDaily: 'Daily Squadle Auction',
+  season: 'Squadle Season',
+  seasonDaily: 'Daily Squadle Season',
+  mystery: 'Daily Squadle Mystery',
+  duel: 'Higher or Lower',
   daily: 'Daily Auctionle',
   quiz: 'Mapple quiz',
   quizDaily: 'Mapple Daily',
@@ -26,7 +30,7 @@ export function auctionCounted(where: 'local' | 'online', { mode, hotPotato }: P
   return mode === 'footballers' ? `${where}Squad` : hotPotato ? `${where}Potato` : where;
 }
 /** The ones that have an end. */
-export const GAMES_COUNTED: Counted[] = ['local', 'localPotato', 'online', 'onlinePotato', 'localSquad', 'onlineSquad', 'squadDaily', 'daily', 'quiz', 'quizDaily', 'race', 'challenge'];
+export const GAMES_COUNTED: Counted[] = ['local', 'localPotato', 'online', 'onlinePotato', 'localSquad', 'onlineSquad', 'squadDaily', 'season', 'seasonDaily', 'mystery', 'daily', 'quiz', 'quizDaily', 'race', 'challenge'];
 
 export interface DayCounts {
   dayKey: string;

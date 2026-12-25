@@ -44,7 +44,7 @@ export interface Cup {
   topScorer: { name: string; playerId: string; goals: number } | null;
 }
 
-interface Side {
+export interface Side {
   id: string;
   spots: LineUpSpot[];
   attack: number;
@@ -60,7 +60,7 @@ const USUAL_GOALS = 1.4;
 /** The lower, the surer the better squad wins. */
 const LUCK = 150;
 
-function sideOf(player: Player, size: number): Side {
+export function sideOf(player: Player, size: number): Side {
   const cards = player.cities.map((c) => c.city);
   const { spots, chemistry } = squadReport(cards, isSquadSize(size) ? size : 5);
   const average = (weights: typeof ATTACK) => {
@@ -108,7 +108,7 @@ function shootOut(rng: () => number): [number, number] {
   return score;
 }
 
-function playMatch(home: Side, away: Side, rng: () => number, isFinal = false): CupMatch {
+export function playMatch(home: Side, away: Side, rng: () => number, isFinal = false): CupMatch {
   const goals = [...goalsOf(home, away, 0, 90, rng), ...goalsOf(away, home, 0, 90, rng)];
   const scoreOf = (): [number, number] => [goals.filter((g) => g.playerId === home.id).length, goals.filter((g) => g.playerId === away.id).length];
   const isLevel = () => scoreOf()[0] === scoreOf()[1];
@@ -122,7 +122,7 @@ export function winnerOf({ homeId, awayId, score, penalties }: CupMatch): string
   return home === away ? null : home > away ? homeId : awayId;
 }
 
-function tableOf(ids: string[], matches: CupMatch[]): CupRow[] {
+export function tableOf(ids: string[], matches: CupMatch[]): CupRow[] {
   const rows = ids.map((playerId): CupRow => {
     const row = { playerId, played: 0, won: 0, drawn: 0, lost: 0, scored: 0, conceded: 0, points: 0 };
     for (const match of matches) {

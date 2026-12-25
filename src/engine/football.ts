@@ -13,7 +13,7 @@ export const ERAS: Era[] = ['all', 'modern', 'legends'];
 export const isEra = (raw: unknown): raw is Era => ERAS.includes(raw as Era);
 
 /** Outfield shapes by the number of players in a squad. The goalkeeper comes on top. */
-const FORMATIONS = {
+export const FORMATIONS = {
   5: ['1-2-1', '2-1-1', '1-1-2'],
   7: ['2-3-1', '3-2-1', '2-2-2', '3-1-2'],
   11: ['4-3-3', '4-4-2', '3-5-2', '4-5-1', '3-4-3', '5-3-2'],
@@ -105,9 +105,10 @@ function fill(cards: City[], shape: Shape, worth: (card: City) => number): { val
 }
 
 /** Lines up a squad, whole or not, and adds it up. `isOpen` says which ratings may be used. */
-export function squadReport(cards: City[], size: SquadSize, isOpen: (card: City) => boolean = (card) => card.total > 0): SquadReport {
+export function squadReport(cards: City[], size: SquadSize, isOpen: (card: City) => boolean = (card) => card.total > 0, onlyShape?: Shape): SquadReport {
   const worth = (card: City) => (isOpen(card) ? card.total : UNKNOWN);
-  const best = FORMATIONS[size]
+  const formations: readonly string[] = onlyShape ? [`${onlyShape.DEF}-${onlyShape.MID}-${onlyShape.FWD}`] : FORMATIONS[size];
+  const best = formations
     .map((formation) => ({ formation, ...fill(cards, shapeOf(formation), worth) }))
     .reduce((a, b) => (b.value > a.value + 0.001 ? b : a));
   const open = shapeOf(best.formation);
