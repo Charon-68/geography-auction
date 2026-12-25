@@ -21,6 +21,7 @@ import { openRoomForTv } from '../hooks/useRoomScreen';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
 import { GamePicker } from './GamePicker';
+import { ShorterGame } from './ShorterGame';
 import { QuizPicker } from './mapple/QuizPicker';
 import { audio } from '../utils/sound';
 import { copyText } from '../utils/share';
@@ -559,6 +560,7 @@ export function OnlineLobbyView({
                     {settings.citiesPerPlayer}
                   </div>
                 )}
+                {isHost && <ShorterGame players={members.length} picks={settings.citiesPerPlayer} onChange={(citiesPerPlayer) => onUpdateSettings({ citiesPerPlayer })} />}
               </div>
             </div>
             )}

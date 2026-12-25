@@ -14,6 +14,7 @@ import {
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
 import { GamePicker } from './GamePicker';
+import { ShorterGame } from './ShorterGame';
 import { DailyPanel, type DailyPlay } from './DailyView';
 import { OnlineEntryCard } from './OnlineLobby';
 import { WorldAtlasMap } from './WorldAtlasMap';
@@ -369,6 +370,7 @@ export function SetupView({
                       </Stepper>
                     </div>
                   </div>
+                  <ShorterGame players={playerCount} picks={picksPerPlayer} onChange={setPicksPerPlayer} />
 
                   <AtlasButton type="submit" aria-keyshortcuts="Enter" variant={isCountries ? 'ocean' : 'forest'} size="lg" className="mt-4 w-full text-base sm:mt-5">
                     <span>{hotPotato ? 'Start Game' : 'Start Auction'}</span>

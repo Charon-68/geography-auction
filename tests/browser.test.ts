@@ -351,6 +351,30 @@ test('the auction page starts early on a phone, and one tap fills the other seat
   await context.close();
 });
 
+test('a big group is offered a shorter game, and nobody else', async () => {
+  const { page, context } = await open({ width: 390, height: 844 });
+  await openAuction(page);
+  const shorter = page.getByRole('button', { name: /each$/ });
+  await page.getByRole('button', { name: '5 players' }).click();
+  assert.equal(await shorter.count(), 0, '30 lots are fine');
+  await page.getByRole('button', { name: '8 players' }).click();
+  await page.getByText('48 in all').waitFor();
+  assert.deepEqual(await problems(page, 'a long match'), []);
+  await page.getByRole('button', { name: '48 lots take long. Play 3 each' }).click();
+  await page.getByText('24 in all').waitFor();
+  assert.equal(await shorter.count(), 0);
+
+  await page.getByRole('tab', { name: 'Online Room' }).click();
+  await page.getByRole('button', { name: /Create/ }).last().click();
+  await page.waitForURL(/room=/);
+  const roomCode = new URL(page.url()).searchParams.get('room')!;
+  await page.getByRole('button', { name: 'Increase picks per player' }).click();
+  for (let i = 0; i < 7; i++) await fetch(`${BASE}/api/rooms/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roomCode, playerName: `Guest ${i}` }) });
+  await page.getByRole('button', { name: '32 lots take long. Play 3 each' }).click();
+  await shorter.waitFor({ state: 'detached' });
+  await context.close();
+});
+
 test('Mapple starts from the first phone screen, and its rules are in the menu bar', async () => {
   const { page, context, errors } = await open({ width: 360, height: 740 });
   await visit(page, '/mapple');
