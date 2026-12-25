@@ -550,6 +550,39 @@ test('a player who left gets a short clock, and a full one on returning', async 
   assert.equal((await view(waiting)).turnDeadlineAt, live.turnDeadlineAt, 'coming back restores the clock but adds nothing');
 });
 
+test('whoever misses two turns in a row gets a short clock, until they make a move', async () => {
+  const { host, guest, send, view } = await startRoom();
+  const clock = (snap: RoomSnapshot) => snap.turnDeadlineAt! - snap.serverTime;
+  /** The host passes everything until the guest is up. */
+  const untilUp = async (): Promise<RoomSnapshot> => {
+    for (let step = 0; step < 40; step++) {
+      await new Promise((r) => setTimeout(r, 50)); // stay under the per-IP rate limit
+      const snap = await view(host);
+      const gs = snap.gameState!;
+      if (gs.phase === 'REVEALING') await send(host, { type: 'auction:revealComplete' });
+      else if (gs.phase !== 'BIDDING') await send(host, { type: 'auction:nextLot' });
+      else if (gs.activePlayerId === guest.playerId) return snap;
+      else await send(host, { type: 'auction:pass' });
+    }
+    throw new Error('never their turn');
+  };
+  const dozing = (snap: RoomSnapshot) => snap.members.filter((m) => m.isDozing).map((m) => m.id);
+
+  for (let missed = 0; missed < 2; missed++) {
+    const up = await untilUp();
+    assert.ok(clock(up) > 9000, `turn ${missed + 1} has the full clock`);
+    assert.deepEqual(dozing(up), []);
+    await new Promise((r) => setTimeout(r, clock(up) + 100));
+  }
+  const short = await untilUp();
+  assert.ok(clock(short) <= 4000, `nobody waits ten seconds a third time: ${clock(short)}`);
+  assert.deepEqual(dozing(short), [guest.playerId]);
+  await send(guest, { type: 'auction:pass' });
+  const awake = await untilUp();
+  assert.ok(clock(awake) > 9000, 'one move brings the full clock back');
+  assert.deepEqual(dozing(awake), []);
+});
+
 test('an empty table stops, and carries on when somebody returns', async () => {
   const { roomCode, host, guest, send } = await startRoom();
   await send(host, { type: 'auction:revealComplete' });

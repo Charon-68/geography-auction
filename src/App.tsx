@@ -977,6 +977,7 @@ export default function App() {
                   myPlayerId={mp.playerId}
                   isHost={mp.isHost}
                   connectedByPlayerId={connectedByPlayerId}
+                  isDozing={mp.snapshot?.members.some((m) => m.id === mp.playerId && m.isDozing)}
                   autoAwardSync={inOnlineGame ? mp.snapshot?.autoAwardSync : null}
                   turnDeadlineAt={inOnlineGame ? mp.snapshot?.turnDeadlineAt : null}
                   turnDurationMs={inOnlineGame ? mp.snapshot?.turnDurationMs : 10000}

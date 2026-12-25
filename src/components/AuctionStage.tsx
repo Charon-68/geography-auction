@@ -37,6 +37,8 @@ interface AuctionStageProps {
   myPlayerId?: string | null;
   isHost?: boolean;
   connectedByPlayerId?: Record<string, boolean>;
+  /** This player missed two turns, so their clock is short until they move. */
+  isDozing?: boolean;
   autoAwardSync?: AutoAwardSyncState | null;
   turnDeadlineAt?: number | null;
   turnDurationMs?: number;
@@ -104,6 +106,7 @@ export function AuctionStage({
   myPlayerId = null,
   isHost = true,
   connectedByPlayerId,
+  isDozing = false,
   autoAwardSync = null,
   turnDeadlineAt = null,
   turnDurationMs = 10000,
@@ -1220,7 +1223,7 @@ export function AuctionStage({
                     <div className="flex items-center justify-between pt-1 text-xs text-[#434B3E] dark:text-[#B8B09E]">
                       {(onlineMode || me || isBotTurn) && (
                         <span id="desk-status" role="status" className="shrink-0 pr-3 text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">
-                          {!isMyTurn ? waitReason : hotPotato ? 'Push it or take it.' : 'Bid or pass.'}
+                          {!isMyTurn ? waitReason : isDozing ? 'Move to get your full clock back.' : hotPotato ? 'Push it or take it.' : 'Bid or pass.'}
                         </span>
                       )}
                       <span className={`truncate pr-2 font-mono-tabular text-[11px] text-[#434B3E] dark:text-[#B8B09E] ${lastEntryText ? '' : 'pointer-coarse:invisible'}`}>

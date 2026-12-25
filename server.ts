@@ -87,6 +87,8 @@ interface InternalMember {
   disconnectTimer: NodeJS.Timeout | null;
   disconnectedAt: number | null;
   lastStampAt: number;
+  /** Turns in a row that ran out while they were here. Any move of theirs sets it back. */
+  missedTurns: number;
 }
 
 interface RoomRecord {
@@ -142,6 +144,8 @@ const TURN_DURATION_MS = 10_000;
 const LIMIT_BID_DELAY_MS = 700; // slow enough to follow as an auction
 const SAVE_GAP_MS = 5_000;
 const ABSENT_TURN_MS = 3_000; // nobody waits out a full clock for a player who has gone
+const DOZING_TURN_MS = 4_000; // or for one who is here but has stopped playing
+const DOZING_AFTER = 2; // missed turns in a row
 const STAMP_COOLDOWN_MS = 1500;
 const RECEIPT_TTL_MS = 15 * 60_000;
 const MAX_ACTIVE_ROOMS = Math.max(20, Math.min(5000, Number(process.env.MAX_ACTIVE_ROOMS || 500)));
@@ -528,6 +532,7 @@ function buildSnapshot(room: RoomRecord, viewerId: string): RoomSnapshot {
       connected: m.connected,
       seatIndex: m.seatIndex,
       boundUid: Boolean(m.firebaseUid),
+      ...(isDozing(room, m.id) && { isDozing: true }),
     }));
 
   let revealSyncOut: RevealSyncState | null = null;
@@ -720,7 +725,7 @@ function reviveRoom(saved: ReturnType<typeof packRoom>): void {
     openedBy: null,
     rev: saved.rev + REVIVED_AHEAD,
     soundSeq: saved.soundSeq + REVIVED_AHEAD,
-    members: saved.members.map((m) => ({ ...m, sseCount: 0, disconnectTimer: null })),
+    members: saved.members.map((m) => ({ ...m, missedTurns: 0, sseCount: 0, disconnectTimer: null })),
     bidLimits: new Map(saved.bidLimits),
     fieldNotes: new Map(saved.fieldNotes),
     race: saved.race && { ...saved.race, runs: new Map(saved.race.runs) },
@@ -853,6 +858,12 @@ function openEnvelopes(room: RoomRecord): void {
 
 const isAway = (room: RoomRecord, playerId: string): boolean => !room.members.find((m) => m.id === playerId)?.connected;
 
+/** Here, but not playing while somebody else is. When the whole table pauses, nobody is hurried. */
+function isDozing(room: RoomRecord, playerId: string): boolean {
+  const isAsleep = (m: InternalMember) => m.missedTurns >= DOZING_AFTER;
+  return room.members.some((m) => m.id === playerId && m.connected && isAsleep(m)) && room.members.some((m) => m.connected && !isAsleep(m));
+}
+
 function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_MS): void {
   clearRoomTimers(room);
   const gs = room.gameState;
@@ -866,7 +877,7 @@ function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_
     room.turnDeadlineAt = deadline;
     const msLeft = Math.max(0, deadline - Date.now());
     const waiting = getEligiblePlayers(gs.players, gs.citiesPerPlayer).some(
-      (p) => p.balance >= MIN_BID && !room.bidLimits.has(p.id) && !isAway(room, p.id)
+      (p) => p.balance >= MIN_BID && !room.bidLimits.has(p.id) && !isAway(room, p.id) && !isDozing(room, p.id)
     );
     scheduleRoomTimer(room, waiting ? msLeft : Math.min(LIMIT_BID_DELAY_MS, msLeft), () => openEnvelopes(room));
     return;
@@ -875,6 +886,7 @@ function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_
   const lotAtStart = gs.lotNumber;
   const histLenAtStart = gs.bidHistory.length;
   if (isAway(room, activeIdAtStart)) deadline = Math.min(deadline, Date.now() + ABSENT_TURN_MS);
+  else if (isDozing(room, activeIdAtStart)) deadline = Math.min(deadline, Date.now() + DOZING_TURN_MS);
   room.turnDeadlineAt = deadline;
   const msLeft = Math.max(0, deadline - Date.now());
   const isStuck = gs.hotPotato && !gs.players.some((p) => p.id === activeIdAtStart && p.balance >= MIN_BID); // cannot open
@@ -895,6 +907,8 @@ function startTurnTimer(room: RoomRecord, deadline = Date.now() + TURN_DURATION_
     if (nextBid <= (room.bidLimits.get(activeIdAtStart) ?? 0)) {
       settleMove(room, placeBid(curr, nextBid), 'bid');
     } else {
+      const sleeper = room.members.find((m) => m.id === activeIdAtStart);
+      if (sleeper?.connected && !isStuck && !room.bidLimits.has(sleeper.id)) sleeper.missedTurns += 1;
       settleMove(room, passTurn(curr));
     }
   });
@@ -1358,6 +1372,7 @@ function joinRoomRecord(
     disconnectTimer: null,
     disconnectedAt: null,
     lastStampAt: 0,
+    missedTurns: 0,
   };
 
   room.members.push(member);
@@ -1415,6 +1430,7 @@ function markMemberConnected(room: RoomRecord, member: InternalMember): void {
   const wasOffline = !member.connected;
   member.connected = true;
   member.disconnectedAt = null;
+  if (wasOffline) member.missedTurns = 0;
   if (room.hostId === member.id && room.hostTransferTimer) {
     clearTimeout(room.hostTransferTimer);
     room.hostTransferTimer = null;
@@ -1451,6 +1467,7 @@ function executeRoomCommand(
 ): void {
   const isHost = caller.id === room.hostId;
   room.lastActivityAt = Date.now();
+  caller.missedTurns = 0;
 
   switch (msg.type) {
     case 'room:leave': {

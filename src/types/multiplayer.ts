@@ -29,6 +29,8 @@ export interface RoomMember {
   connected: boolean;
   seatIndex: number;
   boundUid?: boolean;
+  /** Missed turns in a row while the others played on, so their clock is short until their next move. */
+  isDozing?: true;
 }
 
 export type SoundCuePayload =
