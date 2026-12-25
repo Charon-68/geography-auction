@@ -17,6 +17,9 @@ import { BidLimit, FieldNoteCard, StampBar } from './OnlineDesk';
 import { fetchLocationPhoto } from '../utils/locationPhoto';
 import { playerInk } from '../utils/ink';
 import { audio } from '../utils/sound';
+import { WORDS } from '../utils/words';
+import { Pitch } from './football/Pitch';
+import { SquadOutlook } from './football/SquadParts';
 
 import type { AutoAwardSyncState, StampEvent, StampKind } from '../types/multiplayer';
 
@@ -124,9 +127,10 @@ export function AuctionStage({
     !onlineMode ||
     isHost ||
     (Boolean(myPlayerId) && state.autoAwardQueue?.playerId === myPlayerId);
-  const isCountries = state.mode === 'countries';
+  const words = WORDS[state.mode];
+  const isFootball = state.mode === 'footballers';
   const { hotPotato } = state;
-  const primaryVariant = isCountries ? 'ocean' : 'forest';
+  const primaryVariant = words.accent;
   const minRequired = getMinRequiredBid(state.currentBid);
   const [bidInput, setBidInput] = useState<string>(String(minRequired));
   const [inputError, setInputError] = useState<string | null>(null);
@@ -171,11 +175,11 @@ export function AuctionStage({
   useEffect(() => {
     const upcoming = state.deck.slice(0, 2);
     upcoming.forEach((lot) => {
-      void fetchLocationPhoto(lot.name, lot.country, lot.kind || (isCountries ? 'country' : 'city')).then((photo) => {
+      void fetchLocationPhoto(lot.name, lot.country, words.kind).then((photo) => {
         if (photo) Object.assign(new Image(), { referrerPolicy: 'no-referrer', src: photo.url });
       });
     });
-  }, [state.deck, isCountries]);
+  }, [state.deck, words]);
 
   const prevTurnRef = useRef<string | null>(null);
 
@@ -600,7 +604,9 @@ export function AuctionStage({
     </div>
   );
 
-  const lotMap = isPaddle ? null : (
+  const lotMap = isPaddle ? null : isFootball ? (
+    deskPlayer && <Pitch player={deskPlayer} size={state.citiesPerPlayer} className="aspect-[2/1]" />
+  ) : (
     <WorldAtlasMap
       compact
       showOrnament={false}
@@ -637,7 +643,7 @@ export function AuctionStage({
         ? {
             backgroundColor: `color-mix(in srgb, ${
               state.players.find((p) => p.id === state.lastSold?.playerId)?.color ??
-              (isCountries ? '#1E4D6B' : '#2E5A3E')
+              (words.accent === 'ocean' ? '#1E4D6B' : '#2E5A3E')
             } 14%, var(--atlas-plate))`,
             borderColor:
               state.players.find((p) => p.id === state.lastSold?.playerId)?.color ?? 'var(--atlas-border-strong)',
@@ -646,7 +652,7 @@ export function AuctionStage({
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
-      <h1 className="sr-only">{hotPotato ? 'Hot Potato' : 'Auctionle'}, lot {state.lotNumber}</h1>
+      <h1 className="sr-only">{hotPotato ? 'Hot Potato' : words.game}, lot {state.lotNumber}</h1>
       {/* FULL-WIDTH SUSPENSEFUL INTERACTIVE AUTO-PICK STAGE (no empty right column!) */}
       {state.phase === 'AUTO_AWARD' && state.autoAwardQueue ? (
         <motion.section
@@ -725,7 +731,7 @@ export function AuctionStage({
                           country={city.country}
                           region={city.region}
                           isoCode={city.isoCode}
-                          kind={isCountries ? 'country' : 'city'}
+                          kind={words.kind}
                           aspectClass="aspect-[16/10]"
                           showCaption={false}
                           overlayTitle
@@ -821,7 +827,7 @@ export function AuctionStage({
                   <CountryFlag country={focalLot.country} isoCode={focalLot.isoCode} className="h-8 w-11 shrink-0" />
                   <p className="min-w-0">
                     <strong className="font-display-soft block truncate text-xl leading-tight text-[#1F2922] dark:text-[#EAE3D2]">{focalLot.name}</strong>
-                    <span className="block truncate text-xs text-[#434B3E] dark:text-[#B8B09E]">{isCountries ? focalLot.region : focalLot.country}</span>
+                    <span className="block truncate text-xs text-[#434B3E] dark:text-[#B8B09E]">{state.mode === 'countries' ? focalLot.region : isFootball ? `${focalLot.country} · ${focalLot.region}` : focalLot.country}</span>
                   </p>
                 </div>
               )
@@ -831,6 +837,9 @@ export function AuctionStage({
 
             {!isPaddle && <CommissionNote id={state.commission} taste={state.taste} />}
             {onlineMode && myNote && <FieldNoteCard note={myNote} />}
+            {isFootball && !isPaddle && focalLot && deskPlayer && state.phase !== 'UNSOLD_BANNER' && state.phase !== 'SOLD_BANNER' && (
+              <SquadOutlook card={focalLot} player={deskPlayer} size={state.citiesPerPlayer} isOwn={Boolean(me)} className="max-lg:order-last" /> /* on a phone the desk comes first */
+            )}
 
             {/* Clean Bid / Leader Ledger Strip */}
             <div className="atlas-plate rounded-xl px-5 py-4 max-sm:py-2.5 flex items-center justify-between gap-4">
@@ -1265,7 +1274,7 @@ export function AuctionStage({
       {/* Player Territory Portfolios */}
       <section className="mt-10" hidden={isPaddle}>
         <div className="mb-4 pb-3 atlas-rule-b">
-          <h3 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">Portfolios</h3>
+          <h3 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">{isFootball ? 'Squads' : 'Portfolios'}</h3>
         </div>
 
         <div
@@ -1400,6 +1409,7 @@ export function AuctionStage({
                             isoCode={ac.city.isoCode}
                             className="h-2.5 w-3.5 shrink-0"
                           />
+                          {ac.city.position && <span className="w-7 shrink-0 font-mono-tabular text-[10px] font-semibold text-[#66614F] dark:text-[#8A96A3]">{ac.city.position}</span>}
                           <span className="truncate font-medium text-[#1F2922] dark:text-[#EAE3D2]">
                             {ac.city.name}
                           </span>

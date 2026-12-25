@@ -661,6 +661,77 @@ const potato: Piece = {
   },
 };
 
+/** A ball that bounces on the grass in front of a small goal. */
+const football: Piece = {
+  tile: LEAF,
+  draw(pen, time) {
+    const { ctx } = pen;
+    const t = (time % 1.3) / 1.3;
+    const up = 4 * t * (1 - t);
+    const squash = up < 0.14 ? 1 - (0.14 - up) * 1.1 : 1;
+    pen.solid([[-0.4, -0.4], [0.4, -0.4], [0.4, 0.4], [-0.4, 0.4]], 0, 0.05, SAGE, LEAF, PINE);
+    pen.onFloor([0, 0, 0.05], () => {
+      ctx.beginPath();
+      ctx.rect(-0.34, -0.34, 0.68, 0.68);
+      ctx.rect(-0.25, -0.34, 0.5, 0.24);
+      pen.stroke(PAPER, 1.3);
+    });
+    const post = (x: number, y: number, z: number): Point => [x, y, z + 0.05];
+    ctx.beginPath();
+    for (let i = 0; i <= 6; i++) {
+      const x = -0.24 + i * 0.08;
+      ctx.moveTo(...iso(post(x, -0.34, 0)));
+      ctx.lineTo(...iso(post(x, -0.34, 0.32)));
+    }
+    for (let i = 1; i <= 4; i++) {
+      ctx.moveTo(...iso(post(-0.24, -0.34, i * 0.08)));
+      ctx.lineTo(...iso(post(0.24, -0.34, i * 0.08)));
+    }
+    pen.stroke(PAPER, 0.7);
+    pen.rod(post(-0.24, -0.34, 0), post(-0.24, -0.34, 0.34), 0.026, PAPER);
+    pen.rod(post(0.24, -0.34, 0), post(0.24, -0.34, 0.34), 0.026, PAPER);
+    pen.rod(post(-0.24, -0.34, 0.34), post(0.24, -0.34, 0.34), 0.026, PAPER);
+
+    pen.shade([0.1, 0.12, 0.05], 0.15 - 0.05 * up, 0.3);
+    const r = 0.17;
+    const [x, y] = iso([0.1, 0.12, 0.05 + r + 0.26 * up]);
+    ctx.save();
+    ctx.translate(x, y + r * (1 - squash));
+    ctx.scale(2 - squash, squash);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, TAU);
+    pen.finish(PAPER, 0);
+    ctx.save();
+    ctx.clip();
+    ctx.rotate(time * 1.4);
+    const corner = (i: number, far: number): [number, number] => [cos((i * TAU) / 5 - PI / 2) * far, sin((i * TAU) / 5 - PI / 2) * far];
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) ctx.lineTo(...corner(i, r * 0.36));
+    ctx.closePath();
+    pen.finish(INK, 0);
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath();
+      ctx.moveTo(...corner(i, r * 0.36));
+      ctx.lineTo(...corner(i, r * 0.72));
+      pen.stroke(INK, 0.9);
+      ctx.beginPath();
+      ctx.moveTo(...corner(i, r * 0.7));
+      ctx.lineTo(...corner(i + 0.34, r * 0.86));
+      ctx.lineTo(...corner(i + 0.26, r * 1.1));
+      ctx.lineTo(...corner(i - 0.26, r * 1.1));
+      ctx.lineTo(...corner(i - 0.34, r * 0.86));
+      ctx.closePath();
+      pen.finish(INK, 0);
+    }
+    ctx.restore();
+    pen.crescent(0, 0, r, pen.dark(0.14));
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, TAU);
+    pen.finish(null);
+    ctx.restore();
+  },
+};
+
 const coins: Piece = {
   tile: SAGE,
   draw(pen, t) {
@@ -940,6 +1011,6 @@ const signpost: Piece = {
 
 export const PIECES = {
   globe, gavel, compass, departures, chart, balloon, ship, volcano, windmill, pyramids, potato, coins, stamp, abacus, podium, flags, book, signpost,
-  southAmericaPuzzle, africaPuzzle, island,
+  southAmericaPuzzle, africaPuzzle, island, football,
 } satisfies Record<string, Piece>;
 export type PieceName = keyof typeof PIECES;

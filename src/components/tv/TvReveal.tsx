@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { formatPoints, scoreInsight } from '../../engine/auction';
 import type { AcquiredCity, AuctionGameState, Player } from '../../types/game';
 import type { RoomSnapshot } from '../../types/multiplayer';
+import { portfolioScore } from '../../engine/football';
+import { WORDS } from '../../utils/words';
 import { playerInk } from '../../utils/ink';
 import { BODY, HEADING, MUTED } from '../DailyView';
 import { LocationPostcard } from '../LocationPostcard';
@@ -23,7 +25,7 @@ export function TvReveal({ snapshot }: { snapshot: RoomSnapshot }) {
   const isOpen = open.has(shown.lot.city.id);
 
   const rows = players
-    .map((player) => ({ player, score: player.cities.reduce((sum, { city }) => sum + (open.has(city.id) ? city.total : 0), 0), left: player.cities.filter(({ city }) => !open.has(city.id)).length }))
+    .map((player) => ({ player, score: portfolioScore(player.cities.flatMap(({ city }) => (open.has(city.id) ? [city] : [])), state.citiesPerPlayer), left: player.cities.filter(({ city }) => !open.has(city.id)).length }))
     .sort((a, b) => b.score - a.score);
   const best = Math.max(rows[0].score, 1);
 
@@ -38,7 +40,7 @@ export function TvReveal({ snapshot }: { snapshot: RoomSnapshot }) {
               country={shown.lot.city.country}
               region={shown.lot.city.region}
               isoCode={shown.lot.city.isoCode}
-              kind={state.mode === 'countries' ? 'country' : 'city'}
+              kind={WORDS[state.mode].kind}
               aspectClass="h-full"
               showCaption={false}
               overlayTitle
@@ -147,7 +149,7 @@ export function TvFreePicks({ snapshot }: { snapshot: RoomSnapshot }) {
           const isSpinning = sync?.rouletteIdx === i;
           return sync?.revealedIds.includes(city.id) ? (
             <motion.li key={city.id} initial={{ rotateY: 90, opacity: 0 }} animate={{ rotateY: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 280, damping: 22 }} className="min-h-0">
-              <LocationPostcard name={city.name} country={city.country} region={city.region} isoCode={city.isoCode} kind={state.mode === 'countries' ? 'country' : 'city'} aspectClass="h-full" showCaption={false} overlayTitle className="h-full" />
+              <LocationPostcard name={city.name} country={city.country} region={city.region} isoCode={city.isoCode} kind={WORDS[state.mode].kind} aspectClass="h-full" showCaption={false} overlayTitle className="h-full" />
             </motion.li>
           ) : (
             <li

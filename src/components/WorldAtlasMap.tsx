@@ -8,6 +8,7 @@ import worldData from 'world-atlas/countries-110m.json';
 import { formatPoints } from '../engine/auction';
 import { resolveFeatureIso2 } from '../data/isoNumeric';
 import { getCountryIsoCode } from '../data/countryCodes';
+import { mapCode } from '../data/footballers';
 import type { Player } from '../types/game';
 import { heartOf } from '../utils/heart';
 import { CompassRoseIcon } from './AtlasControls';
@@ -148,7 +149,7 @@ export function pinOf(code: string): [number, number] | null {
 }
 
 function resolveIsoPoint(isoCode?: string, countryName?: string): [number, number] | null {
-  const code = (isoCode || (countryName ? getCountryIsoCode(countryName) : '') || '').toUpperCase();
+  const code = mapCode((isoCode || (countryName ? getCountryIsoCode(countryName) : '') || '').toUpperCase());
   const pin = code ? pinOf(code) : null;
   return pin && PROJECTION(pin);
 }
@@ -328,7 +329,7 @@ export function WorldAtlasMap({
   };
 
   const activeIso = useMemo(() => {
-    if (highlightIsoCode) return highlightIsoCode.toUpperCase();
+    if (highlightIsoCode) return mapCode(highlightIsoCode.toUpperCase());
     if (highlightCountryName) return getCountryIsoCode(highlightCountryName).toUpperCase();
     return '';
   }, [highlightIsoCode, highlightCountryName]);
@@ -339,7 +340,7 @@ export function WorldAtlasMap({
     for (const player of players) {
       const grouped = new Map<string, { name: string; price: number; isFree: boolean; total?: number }[]>();
       for (const ac of player.cities) {
-        const code = (ac.city.isoCode || getCountryIsoCode(ac.city.country) || '').toUpperCase();
+        const code = mapCode((ac.city.isoCode || getCountryIsoCode(ac.city.country) || '').toUpperCase());
         if (!code) continue;
         const arr = grouped.get(code) || [];
         arr.push({

@@ -44,6 +44,40 @@ const GUIDES = {
     ],
     tip: `You start with $${DAILY_BUDGET.toLocaleString('en-US')} and leftover cash is worth nothing, so bid what a place is really worth to you.`,
   },
+  squad: {
+    title: 'Squadle',
+    goal: 'Buy the squad with the highest score: good footballers, in the right positions, who know each other.',
+    steps: [
+      { title: 'See the footballer', text: 'You know the name, the position, the clubs and the country. The rating out of 100 stays hidden until the end.' },
+      { title: 'Bid or pass', text: 'You have 10 seconds on your turn. Each bid must beat the last by at least $10, and the highest bidder signs the footballer.' },
+      { title: 'Build a line-up', text: 'Every squad needs a goalkeeper and a shape. The best formation is chosen for you, but whoever plays out of position keeps only a part of their rating.' },
+      { title: 'Look for links', text: 'Each footballer adds a point for every teammate from one of their clubs or their country, up to three. Gold lines on the pitch show the links.' },
+      { title: 'Fill the squad', text: 'Then the ratings are revealed and the highest score wins. After that the squads play a cup, just for the glory.' },
+    ],
+    tip: 'There is about one goalkeeper for each of you, so somebody who waits too long ends up with a striker in goal. Leftover cash is worth nothing.',
+  },
+  squadPotato: {
+    title: 'Hot Potato with footballers',
+    goal: 'Dodge the lowest ratings. The best squad still wins.',
+    steps: [
+      { title: 'See the footballer', text: 'All of them come from the lower-rated part of the game. The rating stays hidden until the end.' },
+      { title: 'Push or sign', text: 'You have 10 seconds. To push a footballer on to the next player, name at least $10 more than the last push.' },
+      { title: 'The first to stop signs', text: 'They get the footballer and pay nothing. Everyone else pays their own last push.' },
+      { title: 'Line them up', text: 'Positions and links count as always, so a modest goalkeeper can be just the one you need.' },
+    ],
+    tip: 'You must sign somebody in the end. Take the ones who fit your line-up, and save your cash for the ones who do not.',
+  },
+  squadDaily: {
+    title: 'Daily Squadle',
+    goal: `Collect ${DAILY_PICKS} footballers with a higher total rating than your three rivals.`,
+    steps: [
+      { title: 'See the footballer', text: 'The rating out of 100 stays hidden until the end, so judge it from what you know.' },
+      { title: 'Set your maximum', text: 'Name the most you would pay, or pass. Your rivals do the same in secret.' },
+      { title: 'The highest wins, for less', text: 'The winner pays $10 more than the next offer. Say $300 against $220 and you pay $230.' },
+      { title: `Collect ${DAILY_PICKS} of ${DAILY_LOTS}`, text: 'Then all ratings are revealed. Positions and links do not count here.' },
+    ],
+    tip: 'Everybody gets the same twelve each day. Your streak is kept in this browser.',
+  },
   mapple: {
     title: 'Mapple',
     goal: 'Know every country by its name, its place and its flag.',

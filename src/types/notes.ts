@@ -1,3 +1,5 @@
+import type { AuctionGameState } from './game';
+
 /** What is counted, and what it is called on the owner's page. Nothing says who played. */
 export const COUNTED = {
   visit: 'Visits',
@@ -5,6 +7,9 @@ export const COUNTED = {
   localPotato: 'Hot Potato, one device',
   online: 'Auctionle, online',
   onlinePotato: 'Hot Potato, online',
+  localSquad: 'Squadle, one device',
+  onlineSquad: 'Squadle, online',
+  squadDaily: 'Daily Squadle',
   daily: 'Daily Auctionle',
   quiz: 'Mapple quiz',
   quizDaily: 'Mapple Daily',
@@ -16,8 +21,12 @@ export const COUNTED = {
 } as const;
 export type Counted = keyof typeof COUNTED;
 export type PlayStep = 'start' | 'finish';
+/** What an auction counts as. Squadle has one line, whichever way round it is played. */
+export function auctionCounted(where: 'local' | 'online', { mode, hotPotato }: Pick<AuctionGameState, 'mode' | 'hotPotato'>): Counted {
+  return mode === 'footballers' ? `${where}Squad` : hotPotato ? `${where}Potato` : where;
+}
 /** The ones that have an end. */
-export const GAMES_COUNTED: Counted[] = ['local', 'localPotato', 'online', 'onlinePotato', 'daily', 'quiz', 'quizDaily', 'race', 'challenge'];
+export const GAMES_COUNTED: Counted[] = ['local', 'localPotato', 'online', 'onlinePotato', 'localSquad', 'onlineSquad', 'squadDaily', 'daily', 'quiz', 'quizDaily', 'race', 'challenge'];
 
 export interface DayCounts {
   dayKey: string;

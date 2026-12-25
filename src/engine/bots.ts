@@ -1,5 +1,6 @@
 import { MIN_BID, type AuctionGameState, type BotPersona, type City, type Player } from '../types/game';
 import { getEligiblePlayers, getMinRequiredBid } from './auction';
+import { asValuedBy } from './football';
 import { BOTS, botLimit, createSeededRng, PERSONAS } from './daily';
 
 /*
@@ -36,7 +37,7 @@ function moodFor(state: AuctionGameState, bot: Player, city: City): () => number
 function auctionCeiling(state: AuctionGameState, bot: Player, persona: BotPersona, city: City): number {
   const open = state.citiesPerPlayer - bot.cities.length;
   const bidders = Math.max(2, getEligiblePlayers(state.players, state.citiesPerPlayer).length);
-  const limit = botLimit(persona, city, bot.balance, open, moodFor(state, bot, city)) * (2 / bidders) ** PACE;
+  const limit = botLimit(persona, asValuedBy(bot, city, state.citiesPerPlayer), bot.balance, open, moodFor(state, bot, city)) * (2 / bidders) ** PACE;
   if (limit < (bot.balance / open) * JUNK) return 0;
   return Math.min(limit, bot.balance - MIN_BID * (open - 1)); // keeps $10 for each other slot
 }
@@ -44,7 +45,7 @@ function auctionCeiling(state: AuctionGameState, bot: Player, persona: BotPerson
 /** The most this bot will pay to push a place away: far more for a terrible one, spread over the places still to dodge. */
 function pushCeiling(state: AuctionGameState, bot: Player, persona: BotPersona, city: City): number {
   const rng = moodFor(state, bot, city);
-  const seen = city.total + (rng() + rng() - 1) * (BOTS[persona].blur * PUSH_BLUR);
+  const seen = asValuedBy(bot, city, state.citiesPerPlayer).total + (rng() + rng() - 1) * (BOTS[persona].blur * PUSH_BLUR);
   const cards = [city, ...state.deck, ...state.reserveDeck];
   const average = cards.reduce((sum, c) => sum + c.total, 0) / cards.length;
   const dread = Math.max(0, 1 + (average - seen) / WEAK_SPREAD);

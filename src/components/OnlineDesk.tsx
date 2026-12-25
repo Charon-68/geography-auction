@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toPoints } from '../engine/auction';
 import type { FieldNote } from '../engine/hidden';
-import { FACTORS, type Player } from '../types/game';
+import { FACTORS, FOOTBALL_FACTORS, type Player } from '../types/game';
 import { STAMPS, type StampEvent, type StampKind } from '../types/multiplayer';
 import { AtlasButton } from './AtlasControls';
 import { StampKeys } from './StampKeys';
@@ -89,7 +89,7 @@ export function BidLimit({ limit, minBid, balance, onSetLimit, sealed = false, h
 
 /** One private factor score for the lot on the table. */
 export function FieldNoteCard({ note }: { note: FieldNote }) {
-  const factor = FACTORS.find((f) => f.key === note.factor)!;
+  const factor = [...FACTORS, ...FOOTBALL_FACTORS].find((f) => f.key === note.factor)!;
   return (
     <p className="atlas-plate-soft flex flex-wrap items-baseline justify-between gap-x-4 rounded-lg px-4 py-2.5 text-sm text-[#434B3E] dark:text-[#B8B09E]">
       <span>

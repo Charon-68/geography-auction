@@ -4,6 +4,7 @@ import { matchTag } from '../engine/commissions';
 import { dailyStandings, type DailyState } from '../engine/daily';
 import { formatClock, isRight, quizTotal, scoreQuiz, type Quiz } from '../engine/mapple';
 import type { AuctionGameState, GameAnalytics } from '../types/game';
+import { WORDS } from './words';
 
 export function buildReceiptText(
   analytics: GameAnalytics,
@@ -13,7 +14,7 @@ export function buildReceiptText(
   const champion = analytics.standings[0];
   const bargain = analytics.bestBargain;
   return [
-    `Auctionle · ${mode === 'countries' ? 'Countries' : 'Cities'}${matchTag(rules)}`,
+    `${WORDS[mode].game} · ${WORDS[mode].Many}${matchTag(rules)}`,
     `Champion: ${champion.player.name}, ${formatPoints(champion.totalScore)} / ${formatPoints(champion.maxPossible)}`,
     ...(bargain ? [`Best bargain: ${bargain.city.name} for $${bargain.price} (worth $${bargain.fairValue})`] : []),
     url,
@@ -23,11 +24,11 @@ export function buildReceiptText(
 export const TIER_SQUARE = { high: '🟩', medium: '🟨', low: '🟥' } as const;
 
 /** No lot names: friends may not have played today's match yet. */
-export function buildDailyShareText(state: DailyState, dayKey: string, url: string): string {
+export function buildDailyShareText(state: DailyState, dayKey: string, url: string, game: 'Auctionle' | 'Squadle' = 'Auctionle'): string {
   const [me] = state.players;
   const mine = dailyStandings(state).find((s) => s.player.id === me.id)!;
   return [
-    `Daily Auctionle · ${dayKey}`,
+    `Daily ${game} · ${dayKey}`,
     `${me.cities.map((c) => TIER_SQUARE[c.city.tier]).join('')} ${formatPoints(mine.totalScore)} / ${formatPoints(mine.maxPossible)} · place ${mine.rank} of ${state.players.length}`,
     url,
   ].join('\n');

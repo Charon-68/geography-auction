@@ -101,7 +101,37 @@ export const EXACT_ARTICLES: Record<string, string> = {
   Toliara: 'Archdiocese of Toliara', // its cathedral
 };
 
-function buildCandidates(name: string, country: string, kind: 'city' | 'country'): string[] {
+/** Footballers who share their name with somebody or something else. */
+export const FOOTBALLER_ARTICLES: Record<string, string> = {
+  'Adama Traoré': 'Adama Traoré (footballer, born 1996)',
+  Alisson: 'Alisson Becker',
+  'Carlos Alberto': 'Carlos Alberto Torres',
+  'Danny Murphy': 'Danny Murphy (footballer, born 1977)',
+  Didi: 'Didi (footballer, born 1928)',
+  Ederson: 'Ederson (footballer, born 1993)',
+  Falcão: 'Paulo Roberto Falcão',
+  Fred: 'Fred (footballer, born 1993)',
+  Gavi: 'Gavi (footballer)',
+  Jorginho: 'Jorginho (footballer, born December 1991)',
+  'Kim Min-jae': 'Kim Min-jae (footballer)',
+  Kleberson: 'Kléberson',
+  'Luis Suárez': 'Luis Suárez (Uruguayan footballer)',
+  Marcelo: 'Marcelo (footballer, born 1988)',
+  'Nick Pope': 'Nick Pope (footballer)',
+  'Phil Jones': 'Phil Jones (footballer, born 1992)',
+  Raúl: 'Raúl (footballer)',
+  Rodri: 'Rodri (footballer, born 1996)',
+  'Ronaldo Nazário': 'Ronaldo (Brazilian footballer)',
+  'Tony Adams': 'Tony Adams (footballer)',
+  Xavi: 'Xavi (footballer, born 1980)',
+  Zico: 'Zico (footballer)',
+  'Éric Djemba-Djemba': 'Eric Djemba-Djemba',
+};
+
+export type PhotoKind = 'city' | 'country' | 'footballer';
+
+function buildCandidates(name: string, country: string, kind: PhotoKind): string[] {
+  if (kind === 'footballer') return [FOOTBALLER_ARTICLES[name] ?? name]; // without a photo the flag stays, never another picture
   if (kind === 'country') {
     const list = [name];
     if (name === 'Georgia') list.unshift('Georgia (country)');
@@ -129,7 +159,7 @@ function buildCandidates(name: string, country: string, kind: 'city' | 'country'
 export async function fetchLocationPhoto(
   name: string,
   country: string,
-  kind: 'city' | 'country' = 'city',
+  kind: PhotoKind = 'city',
   signal?: AbortSignal
 ): Promise<LocationPhotoData | null> {
   const key = `${kind}:${name}|${country}`;

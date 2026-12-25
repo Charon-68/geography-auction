@@ -7,6 +7,7 @@ import {
   pickWeakerCities,
   validateBidAmount,
 } from './auction';
+import { isSquadSize, neededFirst, pickForSquad } from './football';
 import { nextOpenerId, pushLot, takeLot } from './hotPotato';
 
 /*
@@ -135,7 +136,9 @@ export function nextLot(state: AuctionGameState, awayIds: string[] = []): Auctio
   if (fillsUp || eligible.every((p) => p.balance < MIN_BID)) {
     const taker = [...eligible].sort((a, b) => a.cities.length - b.cities.length)[0];
     const count = fillsUp ? citiesPerPlayer - taker.cities.length : 1;
-    const { awarded, deck, reserveDeck } = state.hotPotato
+    const { awarded, deck, reserveDeck } = state.mode === 'footballers' && isSquadSize(citiesPerPlayer)
+      ? pickForSquad(taker.cities.map((c) => c.city), citiesPerPlayer, count, state.deck, state.reserveDeck)
+      : state.hotPotato
       ? collectCitiesForAutoAward(count, null, state.deck, state.reserveDeck) // all of them are weak
       : pickWeakerCities(count, state.deck, state.reserveDeck);
     return {
@@ -157,7 +160,7 @@ export function nextLot(state: AuctionGameState, awayIds: string[] = []): Auctio
     };
   }
 
-  const { city, deck, reserveDeck } = drawNextCity(state.deck, state.reserveDeck);
+  const { city, deck, reserveDeck } = drawNextCity(state.deck, state.mode === 'footballers' ? neededFirst(state) : state.reserveDeck);
   if (!city) return { ...state, ...reveal, deck, reserveDeck };
   const openingPlayerId = nextOpenerId(state, players, wasUnsold);
   return {

@@ -2,7 +2,7 @@
 export const SITE = 'https://huhdle.onrender.com';
 
 /** The pages search engines should know. A new page that stands on its own needs an entry. */
-const PAGES = ['/', '/auction', '/daily', '/mapple', '/mapple/learn', '/crew'];
+const PAGES = ['/', '/auction', '/daily', '/football', '/mapple', '/mapple/learn', '/crew'];
 
 export const SITEMAP = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

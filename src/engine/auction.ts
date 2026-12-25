@@ -2,6 +2,8 @@ import { CITIES } from '../data/cities';
 import { COUNTRIES } from '../data/countries';
 import { applyCommission, commissionOf } from './commissions';
 import type { TasteRules } from './taste';
+import { FOOTBALLERS } from '../data/footballers';
+import { buildSquadDeck, nearestSquadSize, portfolioScore } from './football';
 import { buildWeakDeck } from './hotPotato';
 import {
   AuctionGameState,
@@ -9,6 +11,7 @@ import {
   City,
   CityValuation,
   CommissionId,
+  Era,
   FactorKey,
   FACTORS,
   GameAnalytics,
@@ -31,7 +34,7 @@ export function shuffle<T>(items: T[]): T[] {
 }
 
 export function getPoolForMode(mode: GameMode): City[] {
-  return mode === 'countries' ? COUNTRIES : CITIES;
+  return mode === 'footballers' ? FOOTBALLERS : mode === 'countries' ? COUNTRIES : CITIES;
 }
 
 /**
@@ -152,13 +155,18 @@ export function createNewGameState(
   citiesPerPlayer = CITIES_PER_PLAYER,
   commission: CommissionId = 'classic',
   hotPotato = false,
-  taste?: TasteRules
+  taste?: TasteRules,
+  /** Squadle only: whom to deal from. */
+  era: Era = 'all'
 ): AuctionGameState {
+  const isFootball = mode === 'footballers';
   const safeBudget = Math.max(MIN_BID, Math.round(startingBudget / 10) * 10);
-  const safePicks = Math.max(2, Math.min(12, Math.round(citiesPerPlayer)));
+  const safePicks = isFootball ? nearestSquadSize(citiesPerPlayer) : Math.max(2, Math.min(12, Math.round(citiesPerPlayer)));
   const players = createInitialPlayers(playerNames, safeBudget);
   const buildDeck = hotPotato ? buildWeakDeck : buildBalancedGameDeck;
-  const { deck, reserveDeck } = buildDeck(players.length, mode, safePicks, commission, taste);
+  const { deck, reserveDeck } = isFootball
+    ? buildSquadDeck(players.length, nearestSquadSize(safePicks), commission, era, hotPotato)
+    : buildDeck(players.length, mode, safePicks, commission, taste);
   const firstCity = deck[0] ?? null;
   const remainingDeck = deck.slice(1);
   const openingPlayerId = getOpeningPlayerId(players, null, safePicks);
@@ -167,6 +175,7 @@ export function createNewGameState(
     mode,
     commission,
     ...(commission === 'crew' && taste && { taste: taste.factors }),
+    ...(isFootball && { era }),
     hotPotato,
     phase: 'REVEALING',
     players,
@@ -217,8 +226,8 @@ export function formatPoints(score: number): string {
 }
 
 /** One line on what helped and hurt a revealed score. */
-export function scoreInsight({ scores, favour }: City, commission: CommissionId = 'classic', taste?: FactorKey[]): string {
-  const { factors } = commissionOf(commission, taste);
+export function scoreInsight({ scores, favour, kind }: City, commission: CommissionId = 'classic', taste?: FactorKey[]): string {
+  const { factors } = commissionOf(commission, taste, kind === 'footballer' ? 'footballers' : 'cities');
   const best = factors.reduce((a, b) => (scores[b.index] > scores[a.index] ? b : a));
   const worst = factors.reduce((a, b) => (scores[b.index] < scores[a.index] ? b : a));
   return `Carried by ${best.shortLabel} ${toPoints(scores[best.index])}, held back by ${worst.shortLabel} ${toPoints(scores[worst.index])}.${favour ? ` Your crew's taps: ${favour > 0 ? '+' : '−'}${toPoints(Math.abs(favour))}.` : ''}`;
@@ -316,7 +325,7 @@ export function computeGameAnalytics(
 ): GameAnalytics {
   const maxPossible = citiesPerPlayer * 500;
   const rawStandings: PlayerStanding[] = players.map((player) => {
-    const totalScore = player.cities.reduce((sum, ac) => sum + ac.city.total, 0);
+    const totalScore = portfolioScore(player.cities.map((ac) => ac.city), citiesPerPlayer);
     const totalSpent = startingBudget - player.balance; // not the sum of prices: in Hot Potato only the others pay
     const factorSums = FACTORS.map((f) =>
       player.cities.reduce((sum, ac) => sum + ac.city.scores[f.index], 0)

@@ -22,7 +22,7 @@ interface TopBarProps {
   /** The start screen, which has nothing to start, leave or look up. */
   isHome: boolean;
   /** The page before this one, for pages that lead back without a question. */
-  backTo?: 'Huhdle' | 'Auctionle' | 'Mapple' | 'Crew';
+  backTo?: 'Huhdle' | 'Auctionle' | 'Squadle' | 'Mapple' | 'Crew';
   restartLabel?: string;
   onStartFromHeader?: () => void;
 }

@@ -14,7 +14,8 @@ import {
   validateBidAmount,
   revealOrder,
 } from './src/engine/auction';
-import { isCommissionId } from './src/engine/commissions';
+import { commissionFor, isCommissionId } from './src/engine/commissions';
+import { isEra, nearestSquadSize } from './src/engine/football';
 import type { TasteRules } from './src/engine/taste';
 import { GAMES } from './src/engine/crew';
 import { dailyMode, dailySeed, dailyStandings, isLimitList, isOpenDay, playDaily, resolveSealedLot } from './src/engine/daily';
@@ -29,6 +30,7 @@ import {
   STARTING_BUDGET,
   type AuctionGameState,
   type City,
+  asGameMode,
   type GameMode,
   type Player,
 } from './src/types/game';
@@ -49,6 +51,7 @@ import {
   type SyncedSoundEvent,
 } from './src/types/multiplayer';
 import { createFirebaseServerRuntime, LEADERBOARD_SIZE, ReplayDetectedError } from './server/firebaseAdmin';
+import { auctionCounted } from './src/types/notes';
 import { crewNight, mountCrew, Refusal, type CrewNight } from './server/crew';
 import { mountMapple } from './server/mapple';
 import { cleanName } from './server/names';
@@ -212,7 +215,7 @@ function validateReceiptStructure(raw: unknown): SignedMatchReceipt | null {
   if (typeof raw.receiptId !== 'string' || !/^rcpt_[a-f0-9]{24}$/.test(raw.receiptId)) return null;
   if (typeof raw.nonce !== 'string' || !/^[a-f0-9]{32}$/.test(raw.nonce)) return null;
   if (typeof raw.roomCode !== 'string' || !/^[A-Z0-9]{4}$/.test(raw.roomCode)) return null;
-  if (raw.mode !== 'cities' && raw.mode !== 'countries') return null;
+  if (typeof raw.mode !== 'string' || asGameMode(raw.mode) !== raw.mode) return null;
   if (!isCommissionId(raw.commission) && raw.commission !== 'crew') return null;
   if (typeof raw.championName !== 'string' || raw.championName.length < 1 || raw.championName.length > 40) return null;
   if (typeof raw.citiesPerPlayer !== 'number' || !Number.isInteger(raw.citiesPerPlayer) || raw.citiesPerPlayer < 2 || raw.citiesPerPlayer > 12) return null;
@@ -334,13 +337,13 @@ function sanitizeSettings(
   patch: Partial<RoomSettings> | undefined
 ): RoomSettings {
   if (!patch || typeof patch !== 'object') return current;
-  const mode: GameMode =
-    patch.mode === 'countries' ? 'countries' : patch.mode === 'cities' ? 'cities' : current.mode;
+  const mode: GameMode = patch.mode && asGameMode(patch.mode) === patch.mode ? patch.mode : current.mode;
+  const isFootball = mode === 'footballers';
   const rawPicks =
     typeof patch.citiesPerPlayer === 'number' && Number.isFinite(patch.citiesPerPlayer)
       ? Math.round(patch.citiesPerPlayer)
       : current.citiesPerPlayer;
-  const citiesPerPlayer = Math.max(2, Math.min(12, rawPicks));
+  const citiesPerPlayer = isFootball ? nearestSquadSize(rawPicks) : Math.max(2, Math.min(12, rawPicks));
   const rawBudget =
     typeof patch.startingBudget === 'number' && Number.isFinite(patch.startingBudget)
       ? Math.round(patch.startingBudget / 10) * 10
@@ -348,13 +351,14 @@ function sanitizeSettings(
   const minBudget = Math.max(50, citiesPerPlayer * MIN_BID);
   const startingBudget = Math.max(minBudget, Math.min(50_000, rawBudget));
   const { taste } = current; // never from a browser
-  const commission = isCommissionId(patch.commission) || (taste && patch.commission === 'crew') ? patch.commission! : current.commission;
+  const commission = commissionFor(mode, isCommissionId(patch.commission) || (taste && patch.commission === 'crew') ? patch.commission! : current.commission);
+  const era = isEra(patch.era) ? patch.era : (current.era ?? 'all');
   const hotPotato = typeof patch.hotPotato === 'boolean' ? patch.hotPotato : current.hotPotato;
   const sealedLots = !hotPotato && (typeof patch.sealedLots === 'boolean' ? patch.sealedLots : current.sealedLots);
   const fieldNotes =
     commission === 'classic' && (typeof patch.fieldNotes === 'boolean' ? patch.fieldNotes : current.fieldNotes);
   const quiz = isQuizPick(patch.quiz) ? { mode: patch.quiz.mode, region: patch.quiz.region } : current.quiz;
-  return { mode, commission, ...(taste && { taste }), startingBudget, citiesPerPlayer, hotPotato, sealedLots, fieldNotes, quiz };
+  return { mode, commission, ...(taste && { taste }), ...(isFootball && { era }), startingBudget, citiesPerPlayer, hotPotato, sealedLots, fieldNotes, quiz };
 }
 
 function generateRoomCode(): string {
@@ -440,7 +444,7 @@ function buildSanitizedGameState(room: RoomRecord): AuctionGameState | null {
             // During AUTO_AWARD keep city scores masked; also mask names until flipped by autoAwardSync!
             const base = maskCityForClient(c);
             const revealed = room.autoAwardSync?.revealedIds.includes(c.id) ?? false;
-            return revealed ? base : { ...base, name: 'Sealed', country: base.region, isoCode: undefined };
+            return revealed ? base : { ...base, name: 'Sealed', country: base.kind === 'footballer' ? '' : base.region, isoCode: undefined, ...(base.kind === 'footballer' && { region: '', position: undefined, alsoPlays: undefined, clubs: undefined }) };
           }),
         }
       : null,
@@ -1209,7 +1213,8 @@ function startNewMatchInRoom(room: RoomRecord, shuffleOrder: boolean): void {
     room.settings.citiesPerPlayer,
     room.settings.commission,
     room.settings.hotPotato,
-    room.settings.taste && { factors: room.settings.taste, favours: room.favours ?? {} }
+    room.settings.taste && { factors: room.settings.taste, favours: room.favours ?? {} },
+    room.settings.era
   );
 
   // Align game player IDs & colors strictly to authoritative room member IDs
@@ -1229,7 +1234,7 @@ function startNewMatchInRoom(room: RoomRecord, shuffleOrder: boolean): void {
     phase: 'REVEALING',
   };
   room.status = 'PLAYING';
-  firebaseRuntime.notes.count(gs.hotPotato ? 'onlinePotato' : 'online');
+  firebaseRuntime.notes.count(auctionCounted('online', gs));
   room.autoAwardSync = null;
   room.revealSync = null;
   room.currentMatchReceipt = null;
@@ -1759,8 +1764,8 @@ function executeRoomCommand(
       };
       // Mint the HMAC receipt exactly ONCE when transitioning to RESULTS so signatures are immutable.
       room.currentMatchReceipt = mintMatchReceiptOnce(room);
-      firebaseRuntime.notes.count(room.gameState.hotPotato ? 'onlinePotato' : 'online', 'finish');
-      recordNight(room, room.gameState.hotPotato ? 'Hot Potato' : 'Auctionle', room.currentMatchReceipt?.playerScores ?? {});
+      firebaseRuntime.notes.count(auctionCounted('online', room.gameState), 'finish');
+      recordNight(room, room.gameState.mode === 'footballers' ? 'Squadle' : room.gameState.hotPotato ? 'Hot Potato' : 'Auctionle', room.currentMatchReceipt?.playerScores ?? {});
       broadcastRoom(room, { type: 'victory' });
       return;
     }
