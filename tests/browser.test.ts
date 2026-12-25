@@ -761,6 +761,7 @@ test('a closed tab can take its online seat back', async () => {
   const room = new URL(page.url()).searchParams.get('room')!;
 
   await page.reload(); // a refresh restores the seat by itself
+  assert.equal(await page.getByRole('button', { name: 'Enter Huhdle' }).count(), 0, 'and at once: the clock may be running');
   await page.getByRole('button', { name: 'Leave Room' }).first().waitFor();
 
   const lost = page.getByText('Connection lost. Trying again…');

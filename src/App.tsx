@@ -158,7 +158,6 @@ export default function App() {
   /** Kept until the player has said whether to save it. The address forgets it at once. */
   const [sharedText, setSharedText] = useState(() => (crew ? readSharedText() : ''));
   const forgetSharedText = useCallback(() => setSharedText(''), []);
-  const [showSplash, setShowSplash] = useState(!sharedText);
   const forgetJoinCode = useCallback(() => setJoinCode(''), []);
   /** Takes the place of Mapple's list of games. */
   const [challenge, setChallenge] = useState(() => (initialUrlRoom ? null : readChallenge()));
@@ -213,6 +212,8 @@ export default function App() {
   }, [theme]);
 
   const mp = useMultiplayerRoom();
+  /** Not after a refresh in a room: the clock may be running. */
+  const [showSplash, setShowSplash] = useState(!sharedText && !mp.restoring);
   const inOnlineRoom = Boolean(mp.snapshot);
   const inOnlineLobby = Boolean(mp.snapshot && mp.snapshot.status === 'LOBBY');
   const inOnlineGame = Boolean(mp.snapshot && mp.snapshot.status === 'PLAYING' && mp.snapshot.gameState);
