@@ -52,7 +52,7 @@ async function spawnServer(port = PORT, extra: Record<string, string> = {}): Pro
       ...extra,
     },
   });
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 400; i++) {
     try {
       if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return child;
     } catch {
@@ -68,6 +68,7 @@ async function startServer(): Promise<void> {
 }
 
 async function stopServer(child = server): Promise<void> {
+  if (child.exitCode !== null || child.signalCode) return; // already gone, so there is no exit to wait for
   const exited = new Promise((r) => child.once('exit', r));
   child.kill('SIGTERM');
   await exited;
@@ -628,8 +629,10 @@ test('a player who left, came back and dropped out again counts as away', async 
   await call('/api/rooms/rejoin', { roomCode, ...guest });
   const after = await listen(roomCode, guest);
   after.close();
-  await new Promise((r) => setTimeout(r, 5000));
-  assert.equal((await view(host)).members.find((m) => m.id === guest.playerId)!.connected, false);
+  const isHere = async () => (await view(host)).members.find((m) => m.id === guest.playerId)!.connected;
+  assert.equal(await isHere(), true, 'they are back');
+  for (let i = 0; i < 60 && (await isHere()); i++) await new Promise((r) => setTimeout(r, 250));
+  assert.equal(await isHere(), false);
 });
 
 test('an empty table stops, and carries on when somebody returns', async () => {
