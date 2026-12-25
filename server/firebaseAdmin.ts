@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import { getApp, getApps, initializeApp, cert, applicationDefault, type ServiceAccount } from 'firebase-admin/app';
 import { getAuth, type Auth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore';
-import { isCommissionId } from '../src/engine/commissions';
-import type { CommissionId, GameMode } from '../src/types/game';
+import { isCommissionId, isRankedMatch } from '../src/engine/commissions';
+import { asGameMode, type CommissionId, type GameMode } from '../src/types/game';
 import { getUtcDayKey } from '../src/engine/daily';
 import type { Challenge } from '../src/engine/challenge';
 import { membersHere, type Crew, type CrewWeek } from '../src/engine/crew';
@@ -411,7 +411,7 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
     };
 
     // Commission scores run higher than Classic ones, so only Classic is ranked.
-    const leaderboardEntry: ServerLeaderboardEntry | null = input.commission !== 'classic' || input.hotPotato ? null : {
+    const leaderboardEntry: ServerLeaderboardEntry | null = !isRankedMatch(input) ? null : {
       id: input.entryId,
       displayName: input.displayName,
       mode: input.mode,
@@ -513,7 +513,7 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
       return {
         id: docSnap.id,
         displayName: sanitizeDisplayName(d.displayName),
-        mode: d.mode === 'countries' ? 'countries' : 'cities',
+        mode: asGameMode(d.mode),
         score: Number(d.score ?? 0),
         maxScore: Number(d.maxScore ?? 3000),
         normalizedPct: Number(d.normalizedPct ?? 0),
@@ -542,7 +542,7 @@ export class FirestoreAdminLedger implements DurableMatchLedger {
       const d = docSnap.data();
       return {
         id: docSnap.id,
-        mode: d.mode === 'countries' ? 'countries' : 'cities',
+        mode: asGameMode(d.mode),
         commission: isCommissionId(d.commission) ? d.commission : 'classic',
         ...(d.hotPotato === true && { hotPotato: true }),
         championName: String(d.championName ?? 'Champion').slice(0, 40),
@@ -771,7 +771,7 @@ export class MemoryMatchLedger implements DurableMatchLedger {
     };
 
     // Commission scores run higher than Classic ones, so only Classic is ranked.
-    const leaderboardEntry: ServerLeaderboardEntry | null = input.commission !== 'classic' || input.hotPotato ? null : {
+    const leaderboardEntry: ServerLeaderboardEntry | null = !isRankedMatch(input) ? null : {
       id: input.entryId,
       displayName: input.displayName,
       mode: input.mode,
