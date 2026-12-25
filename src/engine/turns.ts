@@ -4,6 +4,7 @@ import {
   drawNextCity,
   getEligiblePlayers,
   getNextEligiblePlayerId,
+  pickWeakerCities,
   validateBidAmount,
 } from './auction';
 import { nextOpenerId, pushLot, takeLot } from './hotPotato';
@@ -134,7 +135,9 @@ export function nextLot(state: AuctionGameState, awayIds: string[] = []): Auctio
   if (fillsUp || eligible.every((p) => p.balance < MIN_BID)) {
     const taker = [...eligible].sort((a, b) => a.cities.length - b.cities.length)[0];
     const count = fillsUp ? citiesPerPlayer - taker.cities.length : 1;
-    const { awarded, deck, reserveDeck } = collectCitiesForAutoAward(count, null, state.deck, state.reserveDeck);
+    const { awarded, deck, reserveDeck } = state.hotPotato
+      ? collectCitiesForAutoAward(count, null, state.deck, state.reserveDeck) // all of them are weak
+      : pickWeakerCities(count, state.deck, state.reserveDeck);
     return {
       ...state,
       phase: 'AUTO_AWARD',

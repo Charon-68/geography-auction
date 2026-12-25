@@ -294,6 +294,18 @@ export function collectCitiesForAutoAward(
   return { awarded, deck: nextDeck, reserveDeck: nextReserve };
 }
 
+/** Free places in an auction: any of the weaker half of what is left, or saving up for a few stars would win nearly every match. */
+export function pickWeakerCities(
+  count: number,
+  deck: City[],
+  reserveDeck: City[]
+): { awarded: City[]; deck: City[]; reserveDeck: City[] } {
+  const left = [...deck, ...reserveDeck].sort((a, b) => a.total - b.total);
+  const awarded = shuffle(left.slice(0, Math.max(count, Math.ceil(left.length / 2)))).slice(0, count);
+  const isLeft = (city: City) => !awarded.includes(city);
+  return { awarded, deck: deck.filter(isLeft), reserveDeck: reserveDeck.filter(isLeft) };
+}
+
 /** Score at which a lot is worth almost nothing. Fixed, so one weak lot cannot reprice all the others. */
 const FAIR_VALUE_FLOOR = 125;
 

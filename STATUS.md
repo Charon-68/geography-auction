@@ -42,6 +42,8 @@ Ten fixes, each with a test that failed before: the results page fits a phone; a
 
 Nine more: a room starts only with two players who are really there; whoever left a crew or was removed can still erase their results (`/api/crew/leave` with `eraseMine`; the page offers it only while leaving); our own dailies cannot be typed into a crew; guessing Crew codes is limited; names must be readable; after ten lots in a row that nobody wanted, everybody's missing places are free (a new rule); the bids of a sold lot scroll with the keyboard; a whole crew can post in the same second; the Mapple daily and Learn are kept per account on a shared browser.
 
+One change of the rules, chosen by the owner: free places in an auction come from the weaker half of what is left (`pickWeakerCities`), not from all of it. Saving up for a few stars and taking the rest for free won 80% of simulated four-player auctions and now wins 45%; never bidding won 20% and now wins none. Whoever is left over at the end wins less often for it: 34% before, 19% now, where 25% is even. Against the computer, passing on weak places and paying more for good ones still wins about 80%. Hot Potato and the Daily are as they were.
+
 ## Before production is fully live
 - [x] `VITE_FIREBASE_*` variables are in the live build, but with quotes around them, which broke Google sign-in until `envValue` removed them (found 2026-12-23)
 - [x] Google provider enabled and `huhdle.onrender.com` authorized (added by the owner on 2026-12-24)
