@@ -14,11 +14,13 @@ import { liveDailyStreak, loadDaily, storeDaily, type DailyPlayer, type DailySav
 import { footballStreak, loadFootballDaily, storeFootballDaily } from '../utils/footballDaily';
 import { countPlay } from '../utils/notes';
 import { buildDailyShareText, shareText, TIER_SQUARE } from '../utils/share';
+import { creditClub, useReward } from '../utils/clubStore';
 import { audio } from '../utils/sound';
 import { WORDS } from '../utils/words';
 import { AtlasButton } from './AtlasControls';
 import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
+import { RewardCard } from './football/club/parts';
 import { PerfectGame } from './PerfectGame';
 import { RevealCeremony } from './RevealCeremony';
 import { WorldAtlasMap } from './WorldAtlasMap';
@@ -499,6 +501,12 @@ function DailyResult({ state, review, save, isFootball, onSubmitted, onPlay, onE
   const [me] = state.players;
   const standings = dailyStandings(state);
   const mine = standings.find((s) => s.player.id === me.id)!;
+  const clubKey = isFootball && save ? `dailyAuction:${save.dayKey}` : '';
+  const reward = useReward(clubKey);
+  const signed = me.cities.map((c) => c.city.id);
+  useEffect(() => {
+    if (clubKey) creditClub({ type: 'dailyAuction', rank: mine.rank, signed }, clubKey);
+  }, [clubKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The bid button that had focus is gone, so move on to the result.
   useEffect(() => headingRef.current?.focus(), []);
@@ -533,6 +541,7 @@ function DailyResult({ state, review, save, isFootball, onSubmitted, onPlay, onE
         </div>
       </div>
 
+      {clubKey && <RewardCard reward={reward} signed={signed} className="mt-6" />}
       <WorldAtlasMap players={state.players} showScores className="mt-8 aspect-[960/440]" />
 
       <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-12">

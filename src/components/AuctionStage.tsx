@@ -18,6 +18,7 @@ import { fetchLocationPhoto } from '../utils/locationPhoto';
 import { playerInk } from '../utils/ink';
 import { audio } from '../utils/sound';
 import { WORDS } from '../utils/words';
+import { useClub } from '../utils/clubStore';
 import { Pitch } from './football/Pitch';
 import { SquadOutlook } from './football/SquadParts';
 
@@ -129,6 +130,7 @@ export function AuctionStage({
     (Boolean(myPlayerId) && state.autoAwardQueue?.playerId === myPlayerId);
   const words = WORDS[state.mode];
   const isFootball = state.mode === 'footballers';
+  const { turf } = useClub().look;
   const { hotPotato } = state;
   const primaryVariant = words.accent;
   const minRequired = getMinRequiredBid(state.currentBid);
@@ -605,7 +607,7 @@ export function AuctionStage({
   );
 
   const lotMap = isPaddle ? null : isFootball ? (
-    deskPlayer && <Pitch player={deskPlayer} size={state.citiesPerPlayer} className="aspect-[2/1]" />
+    deskPlayer && <Pitch turf={turf} player={deskPlayer} size={state.citiesPerPlayer} className="aspect-[2/1]" />
   ) : (
     <WorldAtlasMap
       compact

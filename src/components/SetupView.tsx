@@ -17,6 +17,7 @@ import {
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
 import { GamePicker } from './GamePicker';
+import { useClub } from '../utils/clubStore';
 import { Pitch } from './football/Pitch';
 import { SquadSizePicker } from './football/SquadParts';
 import { ShorterGame } from './ShorterGame';
@@ -154,6 +155,7 @@ export function SetupView({
     setBots((prev) => (prev.slice(0, count).every(Boolean) ? prev.map((b, i) => b && i > 0) : prev));
   };
 
+  const { turf } = useClub().look;
   const isDaily = playFormat === 'daily';
   const isFootball = mode === 'footballers';
   const { game, Many } = WORDS[mode];
@@ -235,7 +237,7 @@ export function SetupView({
             )}
 
             {isFootball ? (
-              <Pitch player={YOUR_SQUAD} size={isDaily || !isSquadSize(picksPerPlayer) ? 11 : picksPerPlayer} isLarge className="mt-6 aspect-[960/520] shadow-[4px_5px_0_rgba(31,41,34,0.12)] max-lg:hidden dark:shadow-[4px_5px_0_rgba(0,0,0,0.45)]" />
+              <Pitch turf={turf} player={YOUR_SQUAD} size={isDaily || !isSquadSize(picksPerPlayer) ? 11 : picksPerPlayer} isLarge className="mt-6 aspect-[960/520] shadow-[4px_5px_0_rgba(31,41,34,0.12)] max-lg:hidden dark:shadow-[4px_5px_0_rgba(0,0,0,0.45)]" />
             ) : <WorldAtlasMap
               highlightIsoCode={isCountries ? 'JP' : 'IT'}
               highlightCountryName={isCountries ? 'Japan' : 'Italy'}
