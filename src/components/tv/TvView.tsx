@@ -19,6 +19,7 @@ import { TvFreePicks, TvReveal } from './TvReveal';
 
 const GAMES: { name: string; piece: PieceName; tile: string; settings: Partial<RoomSettings> }[] = [
   { name: 'Auctionle', piece: 'gavel', tile: 'bg-[#EFCFC4] dark:bg-[#33292F]', settings: {} },
+  { name: 'Squadle', piece: 'football', tile: 'bg-[#C5DCE4] dark:bg-[#22303A]', settings: { mode: 'footballers', citiesPerPlayer: 5 } },
   { name: 'Mapple race', piece: 'globe', tile: 'bg-[#EBCB85] dark:bg-[#322D25]', settings: { quiz: { mode: 'pick', region: 'world' } } },
 ];
 
@@ -53,7 +54,7 @@ export function TvStart({ night, onOpen }: TvStartProps) {
     <div className="mx-auto max-w-2xl px-4 py-8 sm:px-6 lg:py-14">
       <h1 className={`${HEADING} text-4xl`}>TV mode</h1>
       <p className={`mt-2 text-base ${BODY}`}>Put this screen on a TV. Everyone scans the code and plays on their phone.</p>
-      <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4">
+      <div className="mt-6 grid grid-cols-2 gap-3 min-[480px]:grid-cols-3 sm:gap-4">
         {GAMES.map(({ name, piece, tile, settings }) => (
           <button key={name} type="button" disabled={isBusy} onClick={() => void openGame(settings)} className={`atlas-tile group flex flex-col items-center rounded-xl px-2 pt-3 pb-4 disabled:opacity-60 ${tile}`}>
             <PieceArt piece={piece} look={{ night, still }} className="h-28 w-28 transition-transform duration-200 group-hover:scale-105 sm:h-36 sm:w-36" />

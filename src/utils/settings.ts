@@ -1,6 +1,7 @@
-import { isCommissionId } from '../engine/commissions';
+import { commissionFor, isCommissionId } from '../engine/commissions';
+import { isEra, isSquadSize, type SquadSize } from '../engine/football';
 import { DEFAULT_SOUND, type SoundSettings } from './sound';
-import { CITIES_PER_PLAYER, STARTING_BUDGET, type CommissionId, type GameMode } from '../types/game';
+import { CITIES_PER_PLAYER, STARTING_BUDGET, type CommissionId, type Era, type GameMode } from '../types/game';
 
 /** What this browser chose last time, so nobody types the same names twice. */
 export interface Settings extends SoundSettings {
@@ -12,6 +13,11 @@ export interface Settings extends SoundSettings {
   hotPotato: boolean;
   budget: number;
   picks: number;
+  /** The same choices for Squadle, which is set up on a page of its own. */
+  brief: CommissionId;
+  footballPotato: boolean;
+  era: Era;
+  squadSize: SquadSize;
   /** The name used in online rooms, or empty before the first one. */
   onlineName: string;
   /** The table behind the start screen stands still. */
@@ -28,6 +34,10 @@ const DEFAULTS: Settings = {
   hotPotato: false,
   budget: STARTING_BUDGET,
   picks: CITIES_PER_PLAYER,
+  brief: 'classic',
+  footballPotato: false,
+  era: 'all',
+  squadSize: 5,
   ...DEFAULT_SOUND,
   onlineName: '',
   stillTable: false,
@@ -55,10 +65,14 @@ export function parseSettings(raw: string | null): Settings {
     names,
     bots: bots.every(Boolean) ? names.map(() => false) : bots,
     mode: s.mode === 'countries' ? 'countries' : 'cities',
-    commission: isCommissionId(s.commission) ? s.commission : DEFAULTS.commission,
+    commission: isCommissionId(s.commission) ? commissionFor('cities', s.commission) : DEFAULTS.commission,
     hotPotato: s.hotPotato === true,
     budget: whole(s.budget, 50, 50_000, DEFAULTS.budget),
     picks: whole(s.picks, 2, 12, DEFAULTS.picks),
+    brief: isCommissionId(s.brief) ? commissionFor('footballers', s.brief) : DEFAULTS.brief,
+    footballPotato: s.footballPotato === true,
+    era: isEra(s.era) ? s.era : DEFAULTS.era,
+    squadSize: isSquadSize(s.squadSize as number) ? (s.squadSize as SquadSize) : DEFAULTS.squadSize,
     soundEnabled: s.soundEnabled !== false,
     voiceEnabled: s.voiceEnabled !== false,
     // `music` held the first default, 0.5, whether or not the player chose it. Any other number was a choice.

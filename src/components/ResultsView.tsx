@@ -23,7 +23,7 @@ import { ChevronDown, ChevronUp, Cloud, RotateCcw, Settings2, Share2, ShieldChec
 import type { AuctionGameState, CityValuation } from '../types/game';
 import type { SignedMatchReceipt } from '../types/multiplayer';
 import type { CloudSyncStatus } from '../services/cloudSync';
-import { FACTORS } from '../types/game';
+import { factorsOf } from '../types/game';
 import { computeGameAnalytics, formatPoints, toPoints } from '../engine/auction';
 import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
@@ -31,8 +31,11 @@ import { WorldAtlasMap } from './WorldAtlasMap';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { audio } from '../utils/sound';
 import { buildReceiptText, shareText } from '../utils/share';
-import { commissionOf, matchTag } from '../engine/commissions';
+import { commissionOf, isRankedMatch, matchTag } from '../engine/commissions';
 import { CommissionNote } from './Commission';
+import { CupView } from './football/CupView';
+import { TeamSheets } from './football/TeamSheets';
+import { WORDS } from '../utils/words';
 import { clearMatchHistory, loadMatchHistory, type SavedMatchRecord } from '../utils/history';
 
 interface ResultsViewProps {
@@ -77,13 +80,15 @@ export function ResultsView({
   onOpenCloud,
 }: ResultsViewProps) {
   const isDark = useIsDark();
+  const words = WORDS[state.mode];
   const isCountries = state.mode === 'countries';
-  const primaryVariant = isCountries ? 'ocean' : 'forest';
+  const isFootball = state.mode === 'footballers';
+  const primaryVariant = words.accent;
   const accentTextClass = isCountries
     ? 'text-[#1E4D6B] dark:text-[#7AB8DC]'
     : 'text-[#A03D2A] dark:text-[#E5836B]';
-  const unitSingular = isCountries ? 'Country' : 'City';
-  const unitPlural = isCountries ? 'Countries' : 'Cities';
+  const unitSingular = words.One;
+  const FACTORS = factorsOf(state.mode);
 
   const chartTheme = useMemo(
     () => ({
@@ -131,8 +136,8 @@ export function ResultsView({
 
   // No place has a price in Hot Potato, so its own two awards replace prices and bargains.
   const { hotPotato } = state;
-  const isRanked = state.commission === 'classic' && !hotPotato;
-  const counting = useMemo(() => commissionOf(state.commission, state.taste).factors, [state.commission, state.taste]);
+  const isRanked = isRankedMatch(state);
+  const counting = useMemo(() => commissionOf(state.commission, state.taste, state.mode).factors, [state.commission, state.taste, state.mode]);
   const [weakest] = [...analytics.allValuations].sort((a, b) => a.city.total - b.city.total);
   const [mostPushed] = [...analytics.allValuations].sort((a, b) => b.bidCount - a.bidCount);
 
@@ -237,7 +242,7 @@ export function ResultsView({
           <div className={`flex items-center gap-2 text-xs font-bold ${accentTextClass}`}>
             <Trophy className="h-4 w-4" />
             <span>
-              {isTie ? 'Photo finish · Tie-break winner' : `${unitSingular} Atlas Champion`}
+              {isTie ? 'Photo finish · Tie-break winner' : isFootball ? 'Squadle Champion' : `${unitSingular} Atlas Champion`}
             </span>
           </div>
           <h1
@@ -334,7 +339,7 @@ export function ResultsView({
       </div>
 
       {/* Completed Territory Ownership World Atlas */}
-      <section className="mt-8">
+      {isFootball ? <TeamSheets standings={analytics.standings} size={state.citiesPerPlayer} /> : <section className="mt-8">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">
             The final map
@@ -359,7 +364,7 @@ export function ResultsView({
           highlightLabel={analytics.mvpCity ? `MVP: ${analytics.mvpCity.city.name}` : undefined}
           className="aspect-[960/440] shadow-[4px_5px_0_rgba(31,41,34,0.12)] dark:shadow-[4px_5px_0_rgba(0,0,0,0.48)]"
         />
-      </section>
+      </section>}
 
       {/* Standings Ledger Table */}
       <div className="mt-8 atlas-plate rounded-xl overflow-x-auto" tabIndex={0} role="region" aria-label="Final standings">
@@ -431,6 +436,8 @@ export function ResultsView({
         </table>
       </div>
 
+      {isFootball && <CupView players={state.players} size={state.citiesPerPlayer} />}
+
       {/* Awards Row (Asymmetric Feature: MVP with Real Postcard Photo + 3 Award Plates) */}
       <section className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-12">
         {analytics.mvpCity && (
@@ -441,7 +448,7 @@ export function ResultsView({
                 country={analytics.mvpCity.city.country}
                 region={analytics.mvpCity.city.region}
                 isoCode={analytics.mvpCity.city.isoCode}
-                kind={isCountries ? 'country' : 'city'}
+                kind={words.kind}
                 aspectClass="aspect-[16/9]"
                 showCaption={false}
                 overlayTitle
@@ -538,7 +545,7 @@ export function ResultsView({
       <section className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="atlas-plate rounded-xl p-6 lg:col-span-5">
           <div className="mb-4">
-            <h2 className="font-display-soft text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">Portfolio Scores</h2>
+            <h2 className="font-display-soft text-xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">{isFootball ? 'Squad Scores' : 'Portfolio Scores'}</h2>
           </div>
           <div className="h-[290px] w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -754,7 +761,7 @@ export function ResultsView({
             onChange={setActiveTab}
             accent={isCountries ? 'ocean' : 'forest'}
             options={[
-              { value: 'cities', label: `${unitSingular}-Wise` },
+              { value: 'cities', label: isFootball ? 'Footballers' : `${unitSingular}-Wise` },
               { value: 'factors', label: 'Factor Matrix' },
               { value: 'unsold', label: 'Passed', count: `${state.unsoldHistory.length}` },
             ]}
@@ -975,7 +982,7 @@ export function ResultsView({
           <div className="mt-4 atlas-plate rounded-xl p-6">
             {state.unsoldHistory.length === 0 ? (
               <p className="text-sm text-[#434B3E] dark:text-[#B8B09E]">
-                Every lot found a buyer — zero {unitPlural.toLowerCase()} went unsold.
+                Every lot found a buyer — zero {words.many} went unsold.
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1043,7 +1050,7 @@ export function ResultsView({
                     {rec.championName}
                   </div>
                   <div className="text-[#66614F] dark:text-[#8A96A3] truncate">
-                    {rec.playedAt} · {rec.mode === 'countries' ? 'Countries' : 'Cities'}{matchTag(rec)} · {rec.playerCount}p
+                    {rec.playedAt} · {WORDS[rec.mode]?.Many ?? 'Cities'}{matchTag(rec)} · {rec.playerCount}p
                   </div>
                 </div>
                 <div className="text-right font-mono-tabular shrink-0">

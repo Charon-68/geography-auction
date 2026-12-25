@@ -41,6 +41,7 @@ interface HomeViewProps {
   /** Null without a crew. */
   crewToday: CrewToday | null;
   onOpenAuction: () => void;
+  onOpenFootball: () => void;
   onOpenMapple: () => void;
   onOpenCrew: () => void;
   /** Opens one of our own daily games. */
@@ -49,7 +50,7 @@ interface HomeViewProps {
 }
 
 /** The start screen: every game there is, one tap away, and nothing to read. */
-export function HomeView({ resume, crewToday, onOpenAuction, onOpenMapple, onOpenCrew, onPlayOwn, night }: HomeViewProps) {
+export function HomeView({ resume, crewToday, onOpenAuction, onOpenFootball, onOpenMapple, onOpenCrew, onPlayOwn, night }: HomeViewProps) {
   const panel = useRef<HTMLElement>(null);
   const reducedMotion = useReducedMotion() ?? false;
   const [paused, setPaused] = useState(() => loadSettings().stillTable);
@@ -64,8 +65,9 @@ export function HomeView({ resume, crewToday, onOpenAuction, onOpenMapple, onOpe
             Daily games
           </h1>
           <div className="mt-3 grid gap-4 sm:mt-4 lg:grid-cols-[9rem_1fr] lg:gap-5">
-            <div className="grid grid-cols-3 gap-2 sm:gap-3 lg:grid-cols-1">
+            <div className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-4 sm:gap-3 lg:grid-cols-1">
               <Option piece="gavel" name="Auctionle" tile="bg-[#EFCFC4] dark:bg-[#33292F]" look={look} onOpen={onOpenAuction} />
+              <Option piece="football" name="Squadle" tile="bg-[#C5DCE4] dark:bg-[#22303A]" look={look} onOpen={onOpenFootball} />
               <Option piece="globe" name="Mapple" tile="bg-[#EBCB85] dark:bg-[#322D25]" look={look} onOpen={onOpenMapple} />
               <Option piece="podium" name="Crew" tile="bg-[#C9D8BB] dark:bg-[#22302B]" look={look} onOpen={onOpenCrew}>
                 {crewToday && (

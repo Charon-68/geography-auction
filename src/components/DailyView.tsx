@@ -4,16 +4,18 @@ import { ArrowRight, Minus, Plus, Share2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { cashPerSlot, formatPoints } from '../engine/auction';
 import {
-  DAILY_BUDGET, DAILY_LOTS, DAILY_PICKS, DAILY_RIVALS, dailyMode, dailySeed, dailyStandings, maxLimit, playDaily, playersAfterLot,
+  DAILY_BUDGET, DAILY_LOTS, DAILY_PICKS, DAILY_RIVALS, dailyMode, dailySeed, dailyStandings, footballDailySeed, maxLimit, playDaily, playersAfterLot,
   type DailyLot, type DailyState,
 } from '../engine/daily';
 import { loadDailyLeaderboard, submitDailyResult } from '../services/cloudSync';
 import { PLAYER_COLORS, type City, type GameMode, type Player } from '../types/game';
 import type { DailyEntry } from '../types/multiplayer';
 import { liveDailyStreak, loadDaily, storeDaily, type DailyPlayer, type DailySave } from '../utils/dailySave';
+import { footballStreak, loadFootballDaily, storeFootballDaily } from '../utils/footballDaily';
 import { countPlay } from '../utils/notes';
 import { buildDailyShareText, shareText, TIER_SQUARE } from '../utils/share';
 import { audio } from '../utils/sound';
+import { WORDS } from '../utils/words';
 import { AtlasButton } from './AtlasControls';
 import { CountryFlag } from './CountryFlag';
 import { LocationPostcard } from './LocationPostcard';
@@ -21,8 +23,10 @@ import { PerfectGame } from './PerfectGame';
 import { RevealCeremony } from './RevealCeremony';
 import { WorldAtlasMap } from './WorldAtlasMap';
 
-/** Today's shared match, or practice with a random deck of one kind. */
-export type DailyPlay = 'daily' | GameMode;
+/** Today's shared match, of places or of footballers, or practice with a random deck of one kind. */
+export type DailyPlay = 'daily' | 'football' | GameMode;
+/** Footballers, in the Daily or in practice. */
+export const isFootballPlay = (play: DailyPlay): boolean => play === 'football' || play === 'footballers';
 
 export const HEADING = 'font-display-soft font-bold text-[#1F2922] dark:text-[#EAE3D2]';
 export const MUTED = 'text-[#66614F] dark:text-[#8A96A3]';
@@ -41,7 +45,8 @@ export function hoursUntilNextDaily(): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-function PracticeButtons({ onPlay }: { onPlay: (play: DailyPlay) => void }) {
+function PracticeButtons({ isFootball = false, onPlay }: { isFootball?: boolean; onPlay: (play: DailyPlay) => void }) {
+  if (isFootball) return <AtlasButton variant="paper" onClick={() => onPlay('footballers')}>Practice</AtlasButton>;
   return (
     <div className="flex flex-wrap gap-2.5">
       <AtlasButton variant="paper" onClick={() => onPlay('cities')}>Practice cities</AtlasButton>
@@ -56,13 +61,14 @@ export function useDailyPlayer(): DailyPlayer {
   return user?.uid ?? (authReady && firebaseAvailable ? null : undefined);
 }
 
-/** The Daily tab on the auction page. */
-export function DailyPanel({ onPlay }: { onPlay: (play: DailyPlay) => void }) {
+/** The Daily tab on the auction page, or on Squadle's. */
+export function DailyPanel({ isFootball = false, onPlay }: { isFootball?: boolean; onPlay: (play: DailyPlay) => void }) {
   const { user } = useAuth();
-  const { dayKey, limits } = loadDaily(useDailyPlayer());
-  const mode = dailyMode(dayKey);
-  const finished = playDaily(dailySeed(dayKey), mode, limits).current === null;
-  const streak = user ? liveDailyStreak(user.uid) : 0;
+  const player = useDailyPlayer();
+  const { dayKey, limits } = isFootball ? loadFootballDaily() : loadDaily(player);
+  const mode = isFootball ? 'footballers' : dailyMode(dayKey);
+  const finished = playDaily(isFootball ? footballDailySeed(dayKey) : dailySeed(dayKey), mode, limits).current === null;
+  const streak = isFootball ? footballStreak() : user ? liveDailyStreak(user.uid) : 0;
 
   return (
     <div className="flex h-full flex-col justify-between">
@@ -70,13 +76,13 @@ export function DailyPanel({ onPlay }: { onPlay: (play: DailyPlay) => void }) {
         <div className="flex items-baseline justify-between gap-4 pb-4 atlas-rule-b">
           <h2 className={`${HEADING} text-2xl`}>{formatDay(dayKey)}</h2>
           <span className={`text-xs font-medium ${MUTED}`}>
-            {mode === 'countries' ? 'Countries' : 'Cities'}
+            {WORDS[mode].Many}
             {streak > 0 && ` · ${streak}-day streak`}
           </span>
         </div>
         <p className={`mt-5 text-base leading-relaxed ${BODY}`}>
-          Everyone gets the same places today. Outbid three rivals and collect {DAILY_PICKS} with $
-          {DAILY_BUDGET.toLocaleString('en-US')}.
+          Everyone gets the same {isFootball ? 'footballers' : 'places'} today. Outbid three rivals and collect {DAILY_PICKS} with $
+          {DAILY_BUDGET.toLocaleString('en-US')}.{isFootball && ' Only the ratings count here, so positions do not matter.'}
         </p>
         <h3 className="mt-6 text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">Your rivals</h3>
         <ul className="mt-2 grid grid-cols-3 gap-2.5">
@@ -91,8 +97,8 @@ export function DailyPanel({ onPlay }: { onPlay: (play: DailyPlay) => void }) {
           ))}
         </ul>
         <div className="mt-6">
-          <PracticeButtons onPlay={onPlay} />
-          <p className={`mt-2 text-xs ${MUTED}`}>Practice uses random places and saves nothing.</p>
+          <PracticeButtons isFootball={isFootball} onPlay={onPlay} />
+          <p className={`mt-2 text-xs ${MUTED}`}>Practice uses random {isFootball ? 'footballers' : 'places'} and saves nothing.</p>
         </div>
       </div>
       <div className="mt-8 pt-5 atlas-rule-t">
@@ -100,7 +106,7 @@ export function DailyPanel({ onPlay }: { onPlay: (play: DailyPlay) => void }) {
           variant={mode === 'countries' ? 'ocean' : 'forest'}
           size="lg"
           className="w-full text-base"
-          onClick={() => onPlay('daily')}
+          onClick={() => onPlay(isFootball ? 'football' : 'daily')}
           aria-keyshortcuts="Enter"
         >
           <span>{finished ? 'See your result' : limits.length > 0 ? 'Continue Daily' : 'Play Daily'}</span>
@@ -125,10 +131,11 @@ interface DailyViewProps {
 export function DailyView({ play, onPlay, onExit, onOpenCloud }: DailyViewProps) {
   const player = useDailyPlayer();
   const isDaily = play === 'daily';
-  const [save, setSave] = useState<DailySave>(() => (isDaily ? loadDaily(player) : { dayKey: '', limits: [] }));
+  const isFootballDaily = play === 'football';
+  const [save, setSave] = useState<DailySave>(() => (isDaily ? loadDaily(player) : isFootballDaily ? loadFootballDaily() : { dayKey: '', limits: [] }));
   const [practiceSeed] = useState(() => `practice:${Math.random()}`);
-  const mode = isDaily ? dailyMode(save.dayKey) : play;
-  const seed = isDaily ? dailySeed(save.dayKey) : practiceSeed;
+  const mode = isDaily ? dailyMode(save.dayKey) : isFootballDaily ? 'footballers' : play;
+  const seed = isDaily ? dailySeed(save.dayKey) : isFootballDaily ? footballDailySeed(save.dayKey) : practiceSeed;
   const state = useMemo(() => playDaily(seed, mode, save.limits), [seed, mode, save.limits]);
   const [draft, setDraft] = useState(() => suggestedLimit(state.players[0]));
   /** Index of the sale on show. The replay may already be past it. */
@@ -152,6 +159,7 @@ export function DailyView({ play, onPlay, onExit, onOpenCloud }: DailyViewProps)
   const update = (next: DailySave) => {
     setSave(next);
     if (isDaily) storeDaily(next);
+    if (isFootballDaily) storeFootballDaily(next, !playDaily(seed, mode, next.limits).current);
   };
 
   const bid = (limit: number) => {
@@ -160,8 +168,9 @@ export function DailyView({ play, onPlay, onExit, onOpenCloud }: DailyViewProps)
     const sold = after.lots[state.lots.length];
     audio.playSold(after.players.find((p) => p.id === sold.winnerId)?.name, sold.price, sold.city.name);
     setSaleIndex(state.lots.length);
-    if (isDaily && limits.length === 1) countPlay('daily');
-    if (isDaily && !after.current) countPlay('daily', 'finish');
+    const counted = isDaily ? 'daily' : isFootballDaily ? 'squadDaily' : null;
+    if (counted && limits.length === 1) countPlay(counted);
+    if (counted && !after.current) countPlay(counted, 'finish');
     update({ ...save, limits });
   };
 
@@ -215,7 +224,8 @@ export function DailyView({ play, onPlay, onExit, onOpenCloud }: DailyViewProps)
         <DailyResult
           state={state}
           review={<PerfectGame seed={seed} mode={mode} limits={save.limits} score={state.players[0].cities.reduce((sum, c) => sum + c.city.total, 0)} />}
-          save={isDaily ? save : null}
+          save={isDaily || isFootballDaily ? save : null}
+          isFootball={isFootballPlay(play)}
           onSubmitted={(entry) => update({ ...save, entry })}
           onPlay={onPlay}
           onExit={onExit}
@@ -258,7 +268,7 @@ function LotDesk({ players, lotNumber, city, sale, isOver, mode, draft, onDraft,
   ];
   const winner = sale && players.find((p) => p.id === sale.winnerId);
   const losingBids = sale ? sale.bids.filter((b) => b.playerId !== sale.winnerId).sort((a, b) => b.limit - a.limit) : [];
-  const accent = mode === 'countries' ? 'ocean' : 'forest';
+  const { accent } = WORDS[mode];
   const stepClass =
     'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-[#BFA988] dark:border-[#324152] bg-[#FCF8EE] dark:bg-[#1C2733] text-[#1F2922] dark:text-[#EAE3D2] disabled:opacity-35';
 
@@ -267,7 +277,7 @@ function LotDesk({ players, lotNumber, city, sale, isOver, mode, draft, onDraft,
       <div className="mb-4 flex items-center justify-between gap-4">
         <div>
           <h1 className={`${HEADING} text-2xl`}>
-            Place {lotNumber} of {DAILY_LOTS}
+            {mode === 'footballers' ? 'Footballer' : 'Place'} {lotNumber} of {DAILY_LOTS}
           </h1>
           <p className={`text-sm ${BODY}`}>
             {openSlots === 0 ? `You have all ${DAILY_PICKS}.` : `You need ${openSlots} more.`}
@@ -282,7 +292,7 @@ function LotDesk({ players, lotNumber, city, sale, isOver, mode, draft, onDraft,
             country={city.country}
             region={city.region}
             isoCode={city.isoCode}
-            kind={mode === 'countries' ? 'country' : 'city'}
+            kind={WORDS[mode].kind}
             aspectClass="aspect-[16/9]"
             showCaption={false}
             overlayTitle
@@ -387,7 +397,7 @@ function LotDesk({ players, lotNumber, city, sale, isOver, mode, draft, onDraft,
               <AtlasButton type="submit" silent size="lg" variant={accent} aria-keyshortcuts="Enter B" className="flex-1">
                 {sale ? (
                   <>
-                    <span>{isOver ? 'Reveal the scores' : 'Next place'}</span>
+                    <span>{isOver ? 'Reveal the scores' : mode === 'footballers' ? 'Next footballer' : 'Next place'}</span>
                     <ArrowRight className="h-4 w-4" />
                   </>
                 ) : (
@@ -475,13 +485,15 @@ interface DailyResultProps {
   review: ReactNode;
   /** Null for practice. */
   save: DailySave | null;
+  /** Then there is no leaderboard, and practice means footballers again. */
+  isFootball: boolean;
   onSubmitted: (entry: DailyEntry) => void;
   onPlay: (play: DailyPlay) => void;
   onExit: () => void;
   onOpenCloud: () => void;
 }
 
-function DailyResult({ state, review, save, onSubmitted, onPlay, onExit, onOpenCloud }: DailyResultProps) {
+function DailyResult({ state, review, save, isFootball, onSubmitted, onPlay, onExit, onOpenCloud }: DailyResultProps) {
   const [shareLabel, setShareLabel] = useState('Share result');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [me] = state.players;
@@ -492,7 +504,7 @@ function DailyResult({ state, review, save, onSubmitted, onPlay, onExit, onOpenC
   useEffect(() => headingRef.current?.focus(), []);
 
   const handleShare = async () => {
-    const outcome = await shareText(buildDailyShareText(state, save!.dayKey, window.location.origin));
+    const outcome = await shareText(buildDailyShareText(state, save!.dayKey, `${window.location.origin}${isFootball ? '/football' : ''}`, isFootball ? 'Squadle' : 'Auctionle'));
     if (outcome === 'shared') return;
     setShareLabel(outcome === 'copied' ? 'Copied' : 'Could not share');
     window.setTimeout(() => setShareLabel('Share result'), 1800);
@@ -502,7 +514,7 @@ function DailyResult({ state, review, save, onSubmitted, onPlay, onExit, onOpenC
     <>
       <div className="flex flex-wrap items-end justify-between gap-5">
         <div>
-          <p className={`text-sm font-medium ${MUTED}`}>{save ? `Daily · ${formatDay(save.dayKey)}` : 'Practice'}</p>
+          <p className={`text-sm font-medium ${MUTED}`}>{save ? `Daily${isFootball ? ' Squadle' : ''} · ${formatDay(save.dayKey)}` : 'Practice'}{save && isFootball && footballStreak() > 1 && ` · ${footballStreak()}-day streak`}</p>
           <h1 ref={headingRef} tabIndex={-1} className={`${HEADING} mt-1 text-4xl focus:outline-none sm:text-5xl`}>
             You came {ordinal(mine.rank)}.
           </h1>
@@ -554,13 +566,13 @@ function DailyResult({ state, review, save, onSubmitted, onPlay, onExit, onOpenC
         </section>
         <div className="space-y-6 lg:col-span-5">
           {review}
-          {save && <DailyBoard save={save} onSubmitted={onSubmitted} onOpenCloud={onOpenCloud} />}
+          {save && !isFootball && <DailyBoard save={save} onSubmitted={onSubmitted} onOpenCloud={onOpenCloud} />}
         </div>
       </div>
 
       <div className="mt-8">
-        {save && <p className={`mb-3 text-sm ${BODY}`}>New places in {hoursUntilNextDaily()}. Until then, practice as often as you like.</p>}
-        <PracticeButtons onPlay={onPlay} />
+        {save && <p className={`mb-3 text-sm ${BODY}`}>New {isFootball ? 'footballers' : 'places'} in {hoursUntilNextDaily()}. Until then, practice as often as you like.</p>}
+        <PracticeButtons isFootball={isFootball} onPlay={onPlay} />
       </div>
     </>
   );

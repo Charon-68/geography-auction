@@ -375,6 +375,17 @@
 }
 
 /* Vintage photo print treatment (natural colors preserved, subtle warm print film) */
+/* A footballer in front of the flag: on the right, fading into it, with the face near the top. */
+.atlas-portrait {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 62%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 14%;
+  mask-image: linear-gradient(to right, transparent, #000 34%);
+}
+
 .atlas-photo-print {
   filter: saturate(0.95) contrast(1.03) sepia(0.08);
 }

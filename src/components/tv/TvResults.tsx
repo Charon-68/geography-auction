@@ -29,7 +29,7 @@ export function TvResults({ state, night }: { state: AuctionGameState; night: bo
           ))}
         </ol>
         <dl className={`mt-5 grid gap-x-8 gap-y-2 text-lg sm:grid-cols-2 ${BODY}`}>
-          {best && <Fact label="Best place" name={best.city.name} detail={`${best.ownerName}, ${formatPoints(best.city.total)} points`} />}
+          {best && <Fact label={state.mode === 'footballers' ? 'Best footballer' : 'Best place'} name={best.city.name} detail={`${best.ownerName}, ${formatPoints(best.city.total)} points`} />}
           {bargain && bargain.valueGap > 0 && <Fact label="Biggest steal" name={bargain.city.name} detail={`${bargain.ownerName}, for $${bargain.price}`} />}
         </dl>
       </div>

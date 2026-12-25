@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { AuctionGameState, City } from '../types/game';
 import { audio } from '../utils/sound';
+import { WORDS } from '../utils/words';
 import { LocationPostcard } from './LocationPostcard';
 
 /** The place on the table, or the one that was just settled. */
@@ -14,7 +15,7 @@ export function lotOnShow(state: AuctionGameState): City | null {
 /** The lot as a postcard, and the stamp that settles it. */
 export function LotCard({ state, lot, aspectClass }: { state: AuctionGameState; lot: City | null; aspectClass: string }) {
   const { hotPotato } = state;
-  const isCountries = state.mode === 'countries';
+  const words = WORDS[state.mode];
   const [soldShake, setSoldShake] = useState(false);
 
   // Heartbeat hold + micro-shake when the SOLD stamp lands
@@ -50,7 +51,7 @@ export function LotCard({ state, lot, aspectClass }: { state: AuctionGameState; 
             country={lot.country}
             region={lot.region}
             isoCode={lot.isoCode}
-            kind={isCountries ? 'country' : 'city'}
+            kind={words.kind}
             aspectClass={aspectClass}
             showCaption={false}
             overlayTitle

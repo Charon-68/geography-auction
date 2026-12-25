@@ -8,6 +8,9 @@ import { LocationPostcard } from './LocationPostcard';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { AtlasButton } from './AtlasControls';
 import { playerInk } from '../utils/ink';
+import { isSquadSize, portfolioScore } from '../engine/football';
+import { WORDS } from '../utils/words';
+import { Pitch } from './football/Pitch';
 import { audio } from '../utils/sound';
 
 import type { RevealSyncState } from '../types/multiplayer';
@@ -91,9 +94,9 @@ export function RevealCeremony({
   onSyncSetPace,
   onSyncAll,
 }: RevealCeremonyProps) {
-  const isCountries = mode === 'countries';
-  const primaryVariant = isCountries ? 'ocean' : 'forest';
-  const accentTextClass = isCountries
+  const words = WORDS[mode];
+  const primaryVariant = words.accent;
+  const accentTextClass = words.accent === 'ocean'
     ? 'text-[#1E4D6B] dark:text-[#7AB8DC]'
     : 'text-[#A03D2A] dark:text-[#E5836B]';
 
@@ -234,10 +237,7 @@ export function RevealCeremony({
   // Compute live ranks WITHOUT shuffling player card positions!
   const fixedPlayerData = useMemo(() => {
     const rows = players.map((player) => {
-      const revealedScore = player.cities.reduce(
-        (sum, ac) => sum + (revealedSet.has(ac.city.id) ? ac.city.total : 0),
-        0
-      );
+      const revealedScore = portfolioScore(player.cities.flatMap((ac) => (revealedSet.has(ac.city.id) ? [ac.city] : [])), citiesPerPlayer);
       const revealedCount = player.cities.filter((ac) => revealedSet.has(ac.city.id)).length;
       return { player, revealedScore, revealedCount };
     });
@@ -257,7 +257,7 @@ export function RevealCeremony({
       ...row,
       rank: rankById.get(row.player.id) ?? 1,
     }));
-  }, [players, revealedSet]);
+  }, [players, revealedSet, citiesPerPlayer]);
 
   // Detect live rank changes and flash brief ▲ / ▼ callouts beside anchored seat numbers
   useEffect(() => {
@@ -844,7 +844,7 @@ export function RevealCeremony({
                   country={displayItem.country}
                   region={displayItem.region}
                   isoCode={displayItem.isoCode}
-                  kind={isCountries ? 'country' : 'city'}
+                  kind={words.kind}
                   aspectClass="aspect-[16/9]"
                   showCaption={false}
                   overlayTitle
@@ -938,7 +938,9 @@ export function RevealCeremony({
           </motion.div>
 
           <div className="lg:col-span-6 atlas-plate rounded-2xl p-4 sm:p-5 flex flex-col">
-            <WorldAtlasMap
+            {mode === 'footballers' && isSquadSize(citiesPerPlayer) ? (
+              <Pitch player={players.find((p) => p.id === displayItem.playerId)!} size={citiesPerPlayer} revealed={revealedSet} className="aspect-[1.6/1] flex-1" />
+            ) : <WorldAtlasMap
               highlightIsoCode={displayItem.isoCode}
               highlightCountryName={displayItem.country}
               highlightLabel={displayItem.cityName}
@@ -946,7 +948,7 @@ export function RevealCeremony({
               routePoints={activeRoutePoints}
               routeColor={displayItem.playerColor}
               className="aspect-[960/500] flex-1"
-            />
+            />}
           </div>
         </div>
       )}

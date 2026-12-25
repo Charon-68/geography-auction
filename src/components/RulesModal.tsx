@@ -5,6 +5,7 @@ import { CITY_STATS } from '../data/cities';
 import { COUNTRY_STATS } from '../data/countries';
 import { AtlasButton } from './AtlasControls';
 import { GuideSteps, titleOfGuide, type GuideId } from './HowToPlay';
+import { SquadleRules } from './football/SquadleRules';
 import { Modal } from './Modal';
 
 interface RulesModalProps {
@@ -32,7 +33,7 @@ export function RulesModal({ guide, open, onClose }: RulesModalProps) {
       <GuideSteps guide={guide} />
 
       <h2 className="mt-8 font-display-soft text-2xl font-bold text-[#1F2922] dark:text-[#EAE3D2]">All the rules</h2>
-      <div className="mt-4 space-y-6 text-sm text-[#434B3E] dark:text-[#B8B09E] leading-relaxed">
+      {guide === 'squad' || guide === 'squadPotato' || guide === 'squadDaily' ? <SquadleRules /> : <div className="mt-4 space-y-6 text-sm text-[#434B3E] dark:text-[#B8B09E] leading-relaxed">
         <section>
           <h3 className="font-display text-base font-bold text-[#1F2922] dark:text-[#EAE3D2] mb-2.5">
             How Auctionle Plays
@@ -139,11 +140,11 @@ export function RulesModal({ guide, open, onClose }: RulesModalProps) {
             Your first result of the day counts, and playing on consecutive days builds a streak.
           </p>
         </section>
-      </div>
+      </div>}
 
       <div className="mt-7 flex justify-end pt-4 atlas-rule-t">
         <AtlasButton variant="forest" onClick={onClose}>
-          Back to Atlas
+          {guide.startsWith('squad') ? 'Back to the game' : 'Back to Atlas'}
         </AtlasButton>
       </div>
     </Modal>

@@ -21,7 +21,9 @@ import { openRoomForTv } from '../hooks/useRoomScreen';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
 import { GamePicker } from './GamePicker';
+import { SquadSizePicker } from './football/SquadParts';
 import { ShorterGame } from './ShorterGame';
+import { WORDS } from '../utils/words';
 import { QuizPicker } from './mapple/QuizPicker';
 import { audio } from '../utils/sound';
 import { copyText } from '../utils/share';
@@ -240,7 +242,8 @@ export function OnlineLobbyView({
   const [copiedLink, setCopiedLink] = useState(false);
   const { settings, members, roomCode } = snapshot;
   const isCountries = settings.mode === 'countries';
-  const unitLabel = isCountries ? 'countries' : 'cities';
+  const isFootball = settings.mode === 'footballers';
+  const { many: unitLabel, Many: unitsEach } = WORDS[settings.mode];
   const totalLots = members.length * settings.citiesPerPlayer;
   const race = settings.quiz && raceQuiz(settings.quiz, '');
   const isAlone = members.filter((m) => m.connected).length < 2;
@@ -450,8 +453,8 @@ export function OnlineLobbyView({
               </div>
             ) : (
             <div className="mt-6 space-y-6">
-              <GamePicker hotPotato={settings.hotPotato} mode={settings.mode} onChange={isHost ? onUpdateSettings : undefined} />
-              <CommissionPicker value={settings.commission} taste={settings.taste} onChange={isHost ? (commission) => onUpdateSettings({ commission }) : undefined} />
+              <GamePicker isRoom hotPotato={settings.hotPotato} mode={settings.mode} era={settings.era} onChange={isHost ? onUpdateSettings : undefined} />
+              <CommissionPicker mode={settings.mode} value={settings.commission} taste={settings.taste} onChange={isHost ? (commission) => onUpdateSettings({ commission }) : undefined} />
 
               <fieldset>
                 <legend className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-2">Hidden information</legend>
@@ -459,7 +462,7 @@ export function OnlineLobbyView({
                   {HIDDEN_OPTIONS.map(({ key, label, hint }) => {
                     const locked =
                       key === 'fieldNotes'
-                        ? settings.commission !== 'classic' && 'Classic commission only.'
+                        ? settings.commission !== 'classic' && `Classic ${isFootball ? 'brief' : 'commission'} only.`
                         : settings.hotPotato && 'Not in Hot Potato.';
                     return (
                       <label
@@ -519,9 +522,11 @@ export function OnlineLobbyView({
 
               <div>
                 <div className="text-xs font-semibold text-[#1F2922] dark:text-[#EAE3D2] mb-2">
-                  {isCountries ? 'Countries each' : 'Cities each'}
+                  {isFootball ? 'Squad size' : `${unitsEach} each`}
                 </div>
-                {isHost ? (
+                {isHost && isFootball ? (
+                  <SquadSizePicker value={settings.citiesPerPlayer} onChange={(citiesPerPlayer) => onUpdateSettings({ citiesPerPlayer })} />
+                ) : isHost ? (
                   <div className="flex items-center justify-between rounded-xl border-[1.5px] border-[#BFA988] dark:border-[#324152] bg-[#FCF8EE] dark:bg-[#1C2733] p-1.5">
                     <button
                       type="button"
@@ -560,7 +565,7 @@ export function OnlineLobbyView({
                     {settings.citiesPerPlayer}
                   </div>
                 )}
-                {isHost && <ShorterGame players={members.length} picks={settings.citiesPerPlayer} onChange={(citiesPerPlayer) => onUpdateSettings({ citiesPerPlayer })} />}
+                {isHost && <ShorterGame isFootball={isFootball} players={members.length} picks={settings.citiesPerPlayer} onChange={(citiesPerPlayer) => onUpdateSettings({ citiesPerPlayer })} />}
               </div>
             </div>
             )}

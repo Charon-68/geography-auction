@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { CountryFlag } from './CountryFlag';
-import { fetchLocationPhoto, formatCoords, type LocationPhotoData } from '../utils/locationPhoto';
+import { fetchLocationPhoto, formatCoords, type LocationPhotoData, type PhotoKind } from '../utils/locationPhoto';
 
 interface LocationPostcardProps {
   name: string;
   country: string;
   region?: string;
   isoCode?: string;
-  kind?: 'city' | 'country';
+  kind?: PhotoKind;
   aspectClass?: string;
   showCaption?: boolean;
   /** Overlay primary title & region directly onto the dimmed flag/photo plate to avoid redundant labels below. */
@@ -64,6 +64,8 @@ export function LocationPostcard({
 
   const coordsText = formatCoords(photo?.lat, photo?.lon);
   const hasUsablePhoto = isLoaded && photo !== null;
+  /** People are photographed upright: they stand in front of their flag, with the name beside them instead of across the face. */
+  const isPortrait = kind === 'footballer';
   const subLabel = kind === 'country' ? region || '' : [country, region].filter(Boolean).join(' · ');
 
   return (
@@ -89,9 +91,9 @@ export function LocationPostcard({
               referrerPolicy="no-referrer"
               onLoad={() => setIsLoaded(true)}
               onError={() => setPhoto(null)}
-              className="h-full w-full object-cover atlas-photo-print"
+              className={isPortrait ? 'atlas-portrait atlas-photo-print' : 'h-full w-full object-cover atlas-photo-print'}
             />
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0 atlas-photo-grain" />
+            {!isPortrait && <div aria-hidden="true" className="pointer-events-none absolute inset-0 atlas-photo-grain" />}
           </div>
         )}
 
@@ -108,7 +110,7 @@ export function LocationPostcard({
         />
 
         {/* Small corner flag postage stamp ONLY when real photo is showing (avoids duplicating full-bleed flag) */}
-        {hasUsablePhoto && (
+        {hasUsablePhoto && !isPortrait && (
           <div
             className="absolute right-2.5 top-2.5 rounded-[2px] border border-[#FAF4E6] bg-[#FAF4E6] p-[2px] shadow-[1px_2px_0_rgba(31,41,34,0.35)]"
             title={country}

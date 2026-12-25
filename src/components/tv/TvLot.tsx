@@ -11,6 +11,7 @@ import { BODY, HEADING, MUTED } from '../DailyView';
 import { LotCard, lotOnShow } from '../LotCard';
 import { useLatestStamp } from '../OnlineDesk';
 import { PlayerArt } from '../Tabletop';
+import { Pitch } from '../football/Pitch';
 import { WorldAtlasMap } from '../WorldAtlasMap';
 import { useTicking, useTimeLeft } from './clock';
 
@@ -61,7 +62,11 @@ export function TvLot({ snapshot, night }: { snapshot: RoomSnapshot; night: bool
         </div>
         <div className="flex min-h-0 flex-col gap-4">
           <div className="flex min-h-40 flex-1 items-center overflow-hidden rounded-xl">
-            <WorldAtlasMap compact showOrnament={false} highlightIsoCode={lot?.isoCode} highlightCountryName={lot?.country} players={players} className="h-full w-full" />
+            {state.mode === 'footballers' ? (
+              <Pitch player={player ?? leader ?? players[0]} size={citiesPerPlayer} isLarge className="tv-pitch h-full w-full" />
+            ) : (
+              <WorldAtlasMap compact showOrnament={false} highlightIsoCode={lot?.isoCode} highlightCountryName={lot?.country} players={players} className="h-full w-full" />
+            )}
           </div>
           <CommissionNote id={state.commission} taste={state.taste} className="text-lg!" />
           <section

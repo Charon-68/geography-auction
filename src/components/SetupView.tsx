@@ -2,23 +2,29 @@ import { useState, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, Bot, Minus, Plus, Shuffle, User } from 'lucide-react';
 import { shuffle } from '../engine/auction';
-import { COMMISSIONS } from '../engine/commissions';
+import { commissionOf } from '../engine/commissions';
+import { isSquadSize } from '../engine/football';
 import { dailyMode, getUtcDayKey } from '../engine/daily';
 import {
   CommissionId,
-  FACTORS,
+  Era,
+  factorsOf,
   GameMode,
+  Player,
   PLAYER_COLORS,
   PlayFormat,
 } from '../types/game';
 import { AtlasButton, AtlasSegmented } from './AtlasControls';
 import { CommissionPicker } from './Commission';
 import { GamePicker } from './GamePicker';
+import { Pitch } from './football/Pitch';
+import { SquadSizePicker } from './football/SquadParts';
 import { ShorterGame } from './ShorterGame';
 import { DailyPanel, type DailyPlay } from './DailyView';
 import { OnlineEntryCard } from './OnlineLobby';
 import { WorldAtlasMap } from './WorldAtlasMap';
 import { audio } from '../utils/sound';
+import { WORDS } from '../utils/words';
 import type { RoomSettings } from '../types/multiplayer';
 
 const DEFAULT_NAMES = ['Aarav', 'Maya', 'Julian', 'Sora', 'Elena', 'Marcus', 'Nadia', 'Leo'];
@@ -58,12 +64,15 @@ function Stepper({ what, isLeast, isMost, onLess, onMore, children }: StepperPro
 }
 
 interface SetupViewProps {
+  /** With `footballers` this is Squadle's page. */
   mode: GameMode;
   onModeChange: (mode: GameMode) => void;
   commission: CommissionId;
   onCommissionChange: (id: CommissionId) => void;
   hotPotato: boolean;
   onHotPotatoChange: (hotPotato: boolean) => void;
+  era: Era;
+  onEraChange: (era: Era) => void;
   /** Whatever the player was in the middle of. */
   resume: ReactNode;
   initialBots: boolean[];
@@ -90,6 +99,9 @@ interface SetupViewProps {
   onPlayDaily: (play: DailyPlay) => void;
 }
 
+/** An empty pitch, to show the shape of a squad. */
+const YOUR_SQUAD: Player = { id: '', name: 'You', color: PLAYER_COLORS[0], balance: 0, cities: [] };
+
 /** The auction's own page: who plays, for how much, and where. */
 export function SetupView({
   mode,
@@ -98,6 +110,8 @@ export function SetupView({
   onCommissionChange,
   hotPotato,
   onHotPotatoChange,
+  era,
+  onEraChange,
   resume,
   initialBots,
   onlineName,
@@ -141,7 +155,9 @@ export function SetupView({
   };
 
   const isDaily = playFormat === 'daily';
-  const isCountries = (isDaily ? dailyMode(getUtcDayKey()) : mode) === 'countries';
+  const isFootball = mode === 'footballers';
+  const { game, Many } = WORDS[mode];
+  const isCountries = !isFootball && (isDaily ? dailyMode(getUtcDayKey()) : mode) === 'countries';
   const parsedBudget = Number(budgetInput);
   const effectiveBudget = Number.isFinite(parsedBudget) && parsedBudget >= 50
     ? Math.max(50, Math.min(MAX_BUDGET, Math.round(parsedBudget / 10) * 10))
@@ -189,7 +205,7 @@ export function SetupView({
               className="font-display-soft leading-[1.03] font-bold tracking-tight text-[#1F2922] dark:text-[#EAE3D2]"
               style={{ fontSize: 'clamp(2.5rem, 4.9vw, 4.15rem)' }}
             >
-              {isDaily ? 'Daily Auctionle.' : hotPotato ? 'Hot Potato.' : 'Auctionle.'}
+              {isDaily ? `Daily ${game}.` : hotPotato ? 'Hot Potato.' : `${game}.`}
             </h1>
             <AtlasSegmented<PlayFormat>
               value={playFormat}
@@ -211,17 +227,20 @@ export function SetupView({
                 <GamePicker
                   hotPotato={hotPotato}
                   mode={mode}
-                  onChange={(change) => ('mode' in change ? onModeChange(change.mode) : onHotPotatoChange(change.hotPotato))}
+                  era={era}
+                  onChange={(change) => ('mode' in change ? onModeChange(change.mode) : 'era' in change ? onEraChange(change.era) : onHotPotatoChange(change.hotPotato))}
                 />
-                <CommissionPicker value={commission} onChange={onCommissionChange} />
+                <CommissionPicker mode={mode} value={commission} onChange={onCommissionChange} />
               </div>
             )}
 
-            <WorldAtlasMap
+            {isFootball ? (
+              <Pitch player={YOUR_SQUAD} size={isDaily || !isSquadSize(picksPerPlayer) ? 11 : picksPerPlayer} isLarge className="mt-6 aspect-[960/520] shadow-[4px_5px_0_rgba(31,41,34,0.12)] max-lg:hidden dark:shadow-[4px_5px_0_rgba(0,0,0,0.45)]" />
+            ) : <WorldAtlasMap
               highlightIsoCode={isCountries ? 'JP' : 'IT'}
               highlightCountryName={isCountries ? 'Japan' : 'Italy'}
               className="mt-6 aspect-[960/460] shadow-[4px_5px_0_rgba(31,41,34,0.12)] max-lg:hidden dark:shadow-[4px_5px_0_rgba(0,0,0,0.45)]"
-            />
+            />}
           </motion.div>
 
           <motion.div
@@ -232,10 +251,10 @@ export function SetupView({
           >
             <div className="atlas-plate rounded-xl p-4 sm:p-8">
               {isDaily ? (
-                <DailyPanel onPlay={onPlayDaily} />
+                <DailyPanel isFootball={isFootball} onPlay={onPlayDaily} />
               ) : playFormat === 'online' ? (
                 <OnlineEntryCard
-                  settings={{ mode, commission, hotPotato, startingBudget: effectiveBudget, citiesPerPlayer: picksPerPlayer }}
+                  settings={{ mode, commission, hotPotato, ...(isFootball && { era }), startingBudget: effectiveBudget, citiesPerPlayer: picksPerPlayer }}
                   defaultName={onlineName || names[0] || ''}
                   initialRoomCode={initialRoomCode}
                   busy={onlineBusy}
@@ -356,10 +375,10 @@ export function SetupView({
                     </div>
                     <div>
                       <span className={`flex justify-between gap-2 whitespace-nowrap ${FIELD_LABEL}`}>
-                        {isCountries ? 'Countries each' : 'Cities each'}
+                        {isFootball ? 'Squad size' : `${Many} each`}
                         <span className="min-w-0 truncate font-medium text-[#66614F] max-[349px]:hidden dark:text-[#8A96A3]">{totalLots} in all</span>
                       </span>
-                      <Stepper
+                      {isFootball ? <SquadSizePicker value={picksPerPlayer} onChange={setPicksPerPlayer} /> : <Stepper
                         what="picks per player"
                         isLeast={picksPerPlayer <= MIN_PICKS}
                         isMost={picksPerPlayer >= MAX_PICKS}
@@ -367,10 +386,10 @@ export function SetupView({
                         onMore={() => setPicksPerPlayer((p) => Math.min(MAX_PICKS, p + 1))}
                       >
                         <span className="font-mono-tabular text-base font-bold text-[#1F2922] dark:text-[#EAE3D2]">{picksPerPlayer}</span>
-                      </Stepper>
+                      </Stepper>}
                     </div>
                   </div>
-                  <ShorterGame players={playerCount} picks={picksPerPlayer} onChange={setPicksPerPlayer} />
+                  <ShorterGame isFootball={isFootball} players={playerCount} picks={picksPerPlayer} onChange={setPicksPerPlayer} />
 
                   <AtlasButton type="submit" aria-keyshortcuts="Enter" variant={isCountries ? 'ocean' : 'forest'} size="lg" className="mt-4 w-full text-base sm:mt-5">
                     <span>{hotPotato ? 'Start Game' : 'Start Auction'}</span>
@@ -391,15 +410,21 @@ export function SetupView({
         </div>
 
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-x-8 gap-y-4">
-          {FACTORS.map((f) => (
+          {factorsOf(mode).map((f) => (
             <div
               key={f.key}
-              className={`pb-3.5 atlas-rule-b flex items-baseline gap-2.5 ${COMMISSIONS[shownCommission].factors.includes(f) ? '' : 'opacity-60'}`}
+              className={`pb-3.5 atlas-rule-b flex items-baseline gap-2.5 ${commissionOf(shownCommission, undefined, mode).factors.includes(f) ? '' : 'opacity-60'}`}
             >
               <span className="text-sm font-semibold text-[#1F2922] dark:text-[#EAE3D2]">{f.label}</span>
             </div>
           ))}
         </div>
+        {isFootball && !isDaily && (
+          <p className="mt-5 max-w-[46rem] text-sm leading-relaxed text-[#434B3E] dark:text-[#B8B09E]">
+            They make the rating of a footballer. Your squad then lines up in its best formation: whoever has to play out of position is worth less, and everybody
+            adds a point for each teammate from one of their clubs or their country, up to three.
+          </p>
+        )}
       </section>
     </div>
   );

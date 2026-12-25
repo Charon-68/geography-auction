@@ -1,5 +1,6 @@
 import { RotateCw } from 'lucide-react';
 import type { AuctionGameState } from '../types/game';
+import { WORDS } from '../utils/words';
 import { AtlasButton } from './AtlasControls';
 
 interface ResumeCardProps {
@@ -36,7 +37,7 @@ export function ResumeCard({ title, detail, action, onResume, onDiscard }: Resum
 
 export function describeMatch({ players, phase, soldCount, totalTargetLots, mode, hotPotato }: AuctionGameState): string {
   const names = players.map((p) => p.name).join(', ');
-  const kind = `${mode === 'countries' ? 'Countries' : 'Cities'}${hotPotato ? ', Hot Potato' : ''}`;
+  const kind = `${WORDS[mode].Many}${hotPotato ? ', Hot Potato' : ''}`;
   const progress = phase === 'REVEAL_CEREMONY' ? 'at the reveal' : `${soldCount} of ${totalTargetLots} lots sold`;
   return `${names} · ${kind} · ${progress}`;
 }

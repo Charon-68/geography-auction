@@ -12,6 +12,7 @@ import type { Note } from './useCrew';
 const NIGHT_GAMES: { name: string; piece: PieceName; tile: string; settings: Partial<RoomSettings> }[] = [
   { name: 'Auctionle', piece: 'gavel', tile: 'bg-[#EFCFC4] dark:bg-[#33292F]', settings: { hotPotato: false } },
   { name: 'Hot Potato', piece: 'potato', tile: 'bg-[#EBCB85] dark:bg-[#322D25]', settings: { hotPotato: true } },
+  { name: 'Squadle', piece: 'football', tile: 'bg-[#C5DCE4] dark:bg-[#22303A]', settings: { mode: 'footballers', citiesPerPlayer: 5, hotPotato: false } },
   { name: 'Mapple race', piece: 'globe', tile: 'bg-[#C9D8BB] dark:bg-[#22302B]', settings: { quiz: { mode: 'find', region: 'world' } } },
 ];
 
@@ -33,7 +34,7 @@ export function GameNight({ crew, me, look, isOpening, error, onStart }: GameNig
         <h2 className={`${HEADING} text-xl`}>Game night</h2>
         {nights.length === 0 && <span className={`text-sm ${MUTED}`}>double points, once a week</span>}
       </div>
-      <div className="mt-3 grid grid-cols-3 gap-2.5 pb-1">
+      <div className="mt-3 grid grid-cols-2 gap-2.5 pb-1 min-[420px]:grid-cols-4">
         {NIGHT_GAMES.map(({ name, piece, tile, settings }) => (
           <button key={name} type="button" disabled={isOpening} onClick={() => onStart(settings)} aria-label={`Open a room for ${name}`} className={`atlas-tile group flex flex-col items-center rounded-xl px-1 pt-1 pb-2 disabled:opacity-60 ${tile}`}>
             <PieceArt piece={piece} look={look} className="h-[4.25rem] w-[4.25rem] transition-transform duration-200 group-hover:scale-105" />

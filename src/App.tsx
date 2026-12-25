@@ -3,7 +3,7 @@ import { TopBar } from './components/TopBar';
 import { HomeView } from './components/HomeView';
 import { describeMatch, ResumeCard } from './components/ResumeCard';
 import { SetupView } from './components/SetupView';
-import { DailyView, type DailyPlay } from './components/DailyView';
+import { DailyView, isFootballPlay, type DailyPlay } from './components/DailyView';
 import type { MapplePhase } from './components/mapple/MappleView';
 import type { GameId } from './engine/crew';
 import type { QuizRegion } from './engine/mapple';
@@ -19,9 +19,10 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { SoundModal } from './components/SoundModal';
 import { LogoSplash } from './components/Logo';
 import { AtlasButton } from './components/AtlasControls';
-import type { AuctionGameState, CommissionId, GameMode, PlayFormat } from './types/game';
+import type { AuctionGameState, CommissionId, Era, GameMode, PlayFormat } from './types/game';
 import { computeGameAnalytics, createNewGameState, shuffle } from './engine/auction';
 import { botMove, seatBots } from './engine/bots';
+import { nearestSquadSize } from './engine/football';
 import { grantFreePicks, nextLot, passTurn, placeBid, undoTurn, withUndo } from './engine/turns';
 import { isTextField, openDialog, runShortcut } from './utils/shortcuts';
 import { audio, type SoundSettings } from './utils/sound';
@@ -42,6 +43,8 @@ import {
   type CloudSyncStatus,
 } from './services/cloudSync';
 import type { RoomSettings } from './types/multiplayer';
+import { auctionCounted } from './types/notes';
+import { WORDS } from './utils/words';
 
 // The charts are a quarter of the bundle, and only the results need them.
 const loadResults = () => import('./components/ResultsView');
@@ -74,10 +77,17 @@ function readRoomCodeFromUrl(): string {
 }
 
 /** The screens that can be opened from their address. */
-const DAILY_PAGES: Record<string, DailyPlay> = { '/daily': 'daily', '/practice/cities': 'cities', '/practice/countries': 'countries' };
+const DAILY_PAGES: Record<string, DailyPlay> = {
+  '/daily': 'daily',
+  '/practice/cities': 'cities',
+  '/practice/countries': 'countries',
+  '/football/daily': 'football',
+  '/practice/footballers': 'footballers',
+};
 const LEARN_PAGE = '/mapple/learn';
 const CREW_PAGE = '/crew';
 const AUCTION_PAGE = '/auction';
+const FOOTBALL_PAGE = '/football';
 const readJoinCode = () => (new URLSearchParams(window.location.search).get('join') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 /** What another app shared with Huhdle (`share_target` in the manifest). */
 const readSharedText = () => {
@@ -148,7 +158,9 @@ export default function App() {
     return play && !initialUrlRoom ? { play, round: 1 } : null;
   });
   /** The auction's setup page. It stays open underneath a match, a room or the Daily that was started there. */
-  const [auction, setAuction] = useState(() => window.location.pathname === AUCTION_PAGE || initialUrlRoom !== '');
+  const [auction, setAuction] = useState(() => [AUCTION_PAGE, FOOTBALL_PAGE].includes(window.location.pathname) || initialUrlRoom !== '');
+  /** That page is Squadle's: the same auction, but of footballers. */
+  const [football, setFootball] = useState(() => window.location.pathname === FOOTBALL_PAGE && !initialUrlRoom);
   /** Stays open underneath when Mapple, the Daily or a room is opened from it, so that they lead back to it. */
   const [crew, setCrew] = useState(() => window.location.pathname === CREW_PAGE && !initialUrlRoom);
   /** The address of a page nothing on the start screen leads to. */
@@ -173,6 +185,12 @@ export default function App() {
   const [commission, setCommission] = useState<CommissionId>(settings.commission);
   const [hotPotato, setHotPotato] = useState(settings.hotPotato);
   const [mode, setMode] = useState<GameMode>(settings.mode);
+  const [brief, setBrief] = useState<CommissionId>(settings.brief);
+  const [footballPotato, setFootballPotato] = useState(settings.footballPotato);
+  const [era, setEra] = useState<Era>(settings.era);
+  const [squadSize, setSquadSize] = useState(settings.squadSize);
+  /** What the setup page puts up for sale. */
+  const setupMode: GameMode = football ? 'footballers' : mode;
   const [savedNames, setSavedNames] = useState<string[]>(settings.names);
   const [savedBots, setSavedBots] = useState<boolean[]>(settings.bots);
   const [savedBudget, setSavedBudget] = useState<number>(settings.budget);
@@ -309,11 +327,18 @@ export default function App() {
     ) => {
       setSavedNames(names);
       setSavedBots(bots);
-      setMode(selectedMode);
       setSavedBudget(startingBudget);
-      setSavedPicks(picksPerPlayer);
       setUnfinished(null);
-      storeSettings({ names, bots, mode: selectedMode, commission, hotPotato, budget: startingBudget, picks: picksPerPlayer });
+      const isFootball = selectedMode === 'footballers';
+      if (isFootball) {
+        const size = nearestSquadSize(picksPerPlayer);
+        setSquadSize(size);
+        storeSettings({ names, bots, budget: startingBudget, brief, footballPotato, era, squadSize: size });
+      } else {
+        setMode(selectedMode);
+        setSavedPicks(picksPerPlayer);
+        storeSettings({ names, bots, mode: selectedMode, commission, hotPotato, budget: startingBudget, picks: picksPerPlayer });
+      }
       const next = createNewGameState(
         names,
         selectedMode,
@@ -321,14 +346,16 @@ export default function App() {
         sound.voiceEnabled,
         startingBudget,
         picksPerPlayer,
-        commission,
-        hotPotato
+        isFootball ? brief : commission,
+        isFootball ? footballPotato : hotPotato,
+        undefined,
+        era
       );
       setState({ ...next, players: seatBots(next.players, bots), botSeed: crypto.randomUUID() });
-      countPlay(hotPotato ? 'localPotato' : 'local');
+      countPlay(auctionCounted('local', next));
       audio.playReveal();
     },
-    [sound.soundEnabled, sound.voiceEnabled, savedBudget, savedPicks, savedBots, commission, hotPotato]
+    [sound.soundEnabled, sound.voiceEnabled, savedBudget, savedPicks, savedBots, commission, hotPotato, brief, footballPotato, era]
   );
 
   // Every move is kept, so a refresh, a crash or a closed tab costs nothing.
@@ -341,9 +368,16 @@ export default function App() {
     if (!unfinished) return;
     setUnfinished(null);
     setAuction(true);
-    setMode(unfinished.mode);
-    setCommission(unfinished.commission);
-    setHotPotato(unfinished.hotPotato);
+    setFootball(unfinished.mode === 'footballers');
+    if (unfinished.mode === 'footballers') {
+      setBrief(unfinished.commission);
+      setFootballPotato(unfinished.hotPotato);
+      setEra(unfinished.era ?? 'all');
+    } else {
+      setMode(unfinished.mode);
+      setCommission(unfinished.commission);
+      setHotPotato(unfinished.hotPotato);
+    }
     // A settled lot moves on when the auctioneer stops talking, and after a refresh nobody is talking.
     setState(isSettled(unfinished) ? advance(unfinished) : unfinished);
     window.scrollTo({ top: 0 });
@@ -359,7 +393,7 @@ export default function App() {
     if (form) {
       form.requestSubmit();
     } else {
-      handleStartGame(savedNames, mode, savedBudget, savedPicks);
+      handleStartGame(savedNames, setupMode, savedBudget, football ? squadSize : savedPicks);
     }
   };
 
@@ -434,7 +468,7 @@ export default function App() {
     const matchKey = `local-${state.mode}-${state.lotNumber}-${state.players.map((p) => p.name).join(',')}`;
     if (localRecordedKeyRef.current === matchKey) return;
     localRecordedKeyRef.current = matchKey;
-    countPlay(state.hotPotato ? 'localPotato' : 'local', 'finish');
+    countPlay(auctionCounted('local', state), 'finish');
 
     const analytics = computeGameAnalytics(
       state.players,
@@ -459,7 +493,9 @@ export default function App() {
     });
 
     const mine = ownStanding(state.players, analytics.standings);
-    if (user) {
+    if (state.mode === 'footballers') {
+      setLastSyncStatus(null); // stays in this browser: the database rules only know places
+    } else if (user) {
       void saveLocalMatchToCloud(user, {
         matchId: `loc_${Date.now()}_${user.uid.slice(0, 8)}`,
         mode: state.mode,
@@ -580,8 +616,9 @@ export default function App() {
     setCrew(true);
   };
 
-  const openAuction = () => {
+  const openAuction = (isFootball = false) => {
     mp.clearError();
+    setFootball(isFootball);
     setAuction(true);
   };
 
@@ -592,12 +629,12 @@ export default function App() {
   };
 
   const trail = ['/'];
-  if (auction) trail.push(linkRoom ? `/?room=${linkRoom}` : AUCTION_PAGE);
+  if (auction) trail.push(linkRoom ? `/?room=${linkRoom}` : football ? FOOTBALL_PAGE : AUCTION_PAGE);
   if (crew) trail.push(joinCode ? `${CREW_PAGE}?join=${joinCode}` : CREW_PAGE);
   if (sidePage?.startsWith(`${TV_PAGE}/`)) trail.push(TV_PAGE);
   if (sidePage) trail.push(sidePage);
   if (mapple !== null) trail.push(challenge ? `/c/${challenge}` : '/mapple');
-  else if (daily) trail.push(daily.play === 'daily' ? '/daily' : `/practice/${daily.play}`);
+  else if (daily) trail.push(daily.play === 'daily' ? '/daily' : daily.play === 'football' ? '/football/daily' : `/practice/${daily.play}`);
   if (mp.snapshot) trail.push(`/?room=${mp.snapshot.roomCode}`);
   else if (showMapple && mapple !== 'home' && !challenge) trail.push(mapple === 'learn' ? LEARN_PAGE : '/mapple/play');
   else if (!showMapple && !showDaily && !showCrew && !showSide && !isSetup) trail.push(state.phase === 'RESULTS' ? '/results' : '/play');
@@ -615,7 +652,7 @@ export default function App() {
       else if (path.startsWith(TV_PAGE) && (isSetup || showSide)) setSidePage(readSidePage(path));
       else if (!isStart && !showCrew) return false;
       else if (path === CREW_PAGE && isStart) openCrew();
-      else if (path === AUCTION_PAGE && isStart) openAuction();
+      else if ((path === AUCTION_PAGE || path === FOOTBALL_PAGE) && isStart) openAuction(path === FOOTBALL_PAGE);
       else if (path === '/mapple') openMapple();
       else if (DAILY_PAGES[path]) handlePlayDaily(DAILY_PAGES[path]);
       else return false;
@@ -689,8 +726,12 @@ export default function App() {
 
   const displayState = inOnlineGame && mp.snapshot?.gameState ? mp.snapshot.gameState : state;
   /** The game whose steps open the rules. */
-  const isHotPotato = isSetup ? hotPotato : mp.snapshot?.settings.hotPotato ?? displayState.hotPotato;
-  const auctionGuide = showDaily || (isSetup && playFormat === 'daily') ? 'daily' : isHotPotato ? 'hotPotato' : 'auction';
+  const isHotPotato = isSetup ? (football ? footballPotato : hotPotato) : mp.snapshot?.settings.hotPotato ?? displayState.hotPotato;
+  const isFootball = showDaily ? isFootballPlay(daily.play) : isSetup ? football : (mp.snapshot?.settings.mode ?? displayState.mode) === 'footballers';
+  const isDailyGuide = showDaily || (isSetup && playFormat === 'daily');
+  const auctionGuide = isFootball
+    ? isDailyGuide ? 'squadDaily' : isHotPotato ? 'squadPotato' : 'squad'
+    : isDailyGuide ? 'daily' : isHotPotato ? 'hotPotato' : 'auction';
 
   const inQuiz = mp.snapshot?.race || (showMapple && mapple !== 'home' && mapple !== 'learn');
   const scene: MusicScene = inQuiz
@@ -708,7 +749,7 @@ export default function App() {
   const activeMode = inOnlineLobby && mp.snapshot
     ? mp.snapshot.settings.mode
     : displayState.phase === 'SETUP'
-      ? mode
+      ? setupMode
       : displayState.mode;
 
   const confirmText = inOnlineRoom
@@ -724,9 +765,7 @@ export default function App() {
         ? { title: 'Leave the results?', body: 'You will return to the auction page.', stay: 'Stay', leave: 'Leave' }
         : {
             title: 'Leave current auction?',
-            body: `Your current bids and claimed ${
-              displayState.mode === 'countries' ? 'countries' : 'cities'
-            } will be cleared and you will return to the player ledger.`,
+            body: `Your current bids and claimed ${WORDS[displayState.mode].many} will be cleared and you will return to the player ledger.`,
             stay: 'Keep Playing',
             leave: 'Start Fresh',
           };
@@ -747,10 +786,13 @@ export default function App() {
         ? `Room ${mp.snapshot.roomCode} · Final Results`
         : `Room ${mp.snapshot.roomCode}`
     : displayState.phase === 'REVEAL_CEREMONY'
-      ? `${activeMode === 'countries' ? 'Countries' : 'Cities'} · Reveal Ceremony`
+      ? `${WORDS[activeMode].Many} · Reveal Ceremony`
       : displayState.phase === 'RESULTS'
-        ? `${activeMode === 'countries' ? 'Countries' : 'Cities'} · Final Results`
+        ? `${WORDS[activeMode].Many} · Final Results`
         : undefined;
+
+  /** The page underneath, for the button that leads back to it. */
+  const auctionName = football ? 'Squadle' : 'Auctionle';
 
   const resume = (
     <>
@@ -798,7 +840,7 @@ export default function App() {
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           onToggleSound={isPaddle ? showEverything : toggleSound}
           onOpenSound={() => setSoundOpen(true)}
-          backTo={showMapple && mapple !== 'home' && !challenge ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? 'Auctionle' : 'Huhdle') : showSide && auction ? 'Auctionle' : showCrew || showSide || (isSetup && !isStart) ? 'Huhdle' : undefined}
+          backTo={showMapple && mapple !== 'home' && !challenge ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? auctionName : 'Huhdle') : showSide && auction ? auctionName : showCrew || showSide || (isSetup && !isStart) ? 'Huhdle' : undefined}
           isHome={isStart}
           onOpenRules={isStart || showSide || (showMapple && mapple === 'learn') ? undefined : () => setRulesOpen(true)}
           onOpenCloud={() => setCloudOpen(true)}
@@ -809,7 +851,7 @@ export default function App() {
               : null
           }
           onRequestRestart={handleRequestRestart}
-          lotProgressText={showCrew || showSide || showMapple ? undefined : showDaily ? (daily.play === 'daily' ? 'Daily' : 'Practice') : lotProgressText}
+          lotProgressText={showCrew || showSide || showMapple ? undefined : showDaily ? (daily.play === 'daily' || daily.play === 'football' ? 'Daily' : 'Practice') : lotProgressText}
           hideHeaderStart={!inOnlineRoom && playFormat !== 'local'}
           restartLabel={inOnlineRoom ? 'Leave Room' : 'New Game'}
           onStartFromHeader={handleStartFromHeader}
@@ -928,7 +970,8 @@ export default function App() {
             <HomeView
               resume={resume}
               crewToday={crewToday(user?.uid)}
-              onOpenAuction={openAuction}
+              onOpenAuction={() => openAuction()}
+              onOpenFootball={() => openAuction(true)}
               onOpenMapple={() => openMapple()}
               onOpenCrew={openCrew}
               onPlayOwn={playOwn}
@@ -938,18 +981,21 @@ export default function App() {
             <>
               {displayState.phase === 'SETUP' && (
                 <SetupView
-                  mode={mode}
+                  key={football ? 'football' : 'places'}
+                  mode={setupMode}
                   onModeChange={setMode}
-                  commission={commission}
-                  onCommissionChange={setCommission}
-                  hotPotato={hotPotato}
-                  onHotPotatoChange={setHotPotato}
+                  commission={football ? brief : commission}
+                  onCommissionChange={football ? setBrief : setCommission}
+                  hotPotato={football ? footballPotato : hotPotato}
+                  onHotPotatoChange={football ? setFootballPotato : setHotPotato}
+                  era={era}
+                  onEraChange={setEra}
                   resume={resume}
                   initialBots={savedBots}
                   onlineName={settings.onlineName}
                   initialNames={savedNames}
                   initialBudget={savedBudget}
-                  initialPicksPerPlayer={savedPicks}
+                  initialPicksPerPlayer={football ? squadSize : savedPicks}
                   playFormat={playFormat}
                   onPlayFormatChange={setPlayFormat}
                   initialRoomCode={initialUrlRoom}
