@@ -130,7 +130,7 @@ test('search engines find every page under one address', async () => {
   const sitemap = await fetch(`${BASE}/sitemap.xml`);
   assert.match(sitemap.headers.get('content-type')!, /xml/);
   const listed = [...(await sitemap.text()).matchAll(/<loc>(.+?)<\/loc>/g)].map((m) => m[1]);
-  assert.deepEqual(listed, ['/', '/auction', '/daily', '/mapple', '/mapple/learn', '/crew'].map((p) => `https://huhdle.onrender.com${p}`));
+  assert.deepEqual(listed, ['/', '/auction', '/daily', '/football', '/mapple', '/mapple/learn', '/crew'].map((p) => `https://huhdle.onrender.com${p}`));
 
   const canonical = async (path: string) => /<link rel="canonical" href="([^"]+)"/.exec(await text(path))?.[1];
   for (const url of listed) assert.equal(await canonical(new URL(url).pathname), url);
