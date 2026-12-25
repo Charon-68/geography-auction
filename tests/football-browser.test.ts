@@ -77,6 +77,8 @@ test('from the start screen to a squad: the pitch fills, a refresh keeps the mat
   await visit(page);
   await page.getByRole('button', { name: 'Squadle', exact: true }).click();
   await page.waitForURL('**/football');
+  await page.getByRole('button', { name: /^Auction Friends/ }).click();
+  await page.waitForURL('**/football/auction');
   await page.getByRole('radio', { name: 'Legends' }).click();
   await page.getByRole('radio', { name: '7 a side' }).click();
   await page.getByRole('group', { name: /squad, 2-3-1/ }).waitFor();
@@ -100,8 +102,10 @@ test('from the start screen to a squad: the pitch fills, a refresh keeps the mat
   await page.getByRole('heading', { name: 'Squads' }).waitFor();
   await page.goBack();
   await page.getByRole('button', { name: 'Start Fresh' }).click();
-  await page.waitForURL('**/football');
+  await page.waitForURL('**/football/auction');
   assert.equal(await page.getByRole('radio', { name: 'Legends' }).getAttribute('aria-checked'), 'true', 'the choices are remembered');
+  await page.goBack();
+  await page.waitForURL('**/football');
   await page.goBack();
   await page.getByRole('button', { name: 'Auctionle', exact: true }).click();
   await page.waitForURL('**/auction');
