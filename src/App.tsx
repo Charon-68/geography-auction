@@ -14,6 +14,7 @@ import { AuctionStage } from './components/AuctionStage';
 import { RevealCeremony } from './components/RevealCeremony';
 import { GuideModal } from './components/HowToPlay';
 import type { ListedId } from './engine/tierList';
+import { setCalm } from './utils/update';
 import { HANGOUT_PAGE, readHangoutCode } from './utils/hangoutSave';
 import { RulesModal } from './components/RulesModal';
 import { CloudModal } from './components/CloudModal';
@@ -585,6 +586,7 @@ export default function App() {
 
   const isSetup = !inOnlineRoom && !showMapple && !showDaily && !showCrew && !showSide && !showClub && state.phase === 'SETUP';
   const isStart = isSetup && !auction;
+  useEffect(() => setCalm(isStart), [isStart]);
   /** Mapple, alone or in a room. */
   const isQuiz = showMapple || Boolean(mp.snapshot?.settings.quiz);
   /** Leaving now would lose something: a room, a running quiz, an auction or its results. The Daily saves itself. */
