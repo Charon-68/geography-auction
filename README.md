@@ -91,6 +91,7 @@ Then build <b>your club</b>: draft a new eleven each season, climb six divisions
 </tr>
 </table>
 
+**On a call right now?** Open a <b>Hangout</b>: see who has played what today, race each other through the same game, and let the wheel decide the next one.<br />
 **Got a group chat?** Start a <b>Crew</b>: three daily games, Wordle and MapTap among them, and one table that remembers who won.<br />
 **Nobody around?** Give the other seats to the computer. It guesses scores as badly as people do, and never peeks.<br />
 **No signal?** After one visit, everything but online rooms and leaderboards works offline.<br />

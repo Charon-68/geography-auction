@@ -3,7 +3,7 @@ import { GAME_IDS, gameInfo, isOwnGame, type CrewView, type GameId } from '../..
 import type { PieceName } from '../../tabletop/pieces';
 import type { Look } from '../../tabletop/scene';
 import type { RoomSettings } from '../../types/multiplayer';
-import { Logo } from '../DailyGames';
+import { Logo } from '../GameLogo';
 import { BODY, formatDay, HEADING, MUTED } from '../DailyView';
 import { PieceArt } from '../Tabletop';
 import { nameOf, nightLine, NoteLine, STRONG, Token } from './CrewParts';

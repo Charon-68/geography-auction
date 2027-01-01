@@ -255,6 +255,24 @@
   animation: atlas-fade-in 200ms ease-out 400ms both;
 }
 
+/* A reaction in a hangout rises and fades. */
+.hangout-fly {
+  animation: hangout-fly 3.4s ease-out both;
+}
+
+@keyframes hangout-fly {
+  0% { opacity: 0; transform: translateY(0) scale(0.4); }
+  12% { opacity: 1; transform: translateY(-9vh) scale(1.25); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-62vh) scale(1) rotate(9deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hangout-fly {
+    animation: atlas-fade-in 200ms both;
+  }
+}
+
 @keyframes atlas-fade-in {
   from {
     opacity: 0;

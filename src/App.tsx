@@ -13,6 +13,8 @@ import { loadFlags } from './components/CountryFlag';
 import { AuctionStage } from './components/AuctionStage';
 import { RevealCeremony } from './components/RevealCeremony';
 import { GuideModal } from './components/HowToPlay';
+import type { ListedId } from './engine/tierList';
+import { HANGOUT_PAGE, readHangoutCode } from './utils/hangoutSave';
 import { RulesModal } from './components/RulesModal';
 import { CloudModal } from './components/CloudModal';
 import { Modal } from './components/Modal';
@@ -60,6 +62,9 @@ const RaceView = lazy(() => loadMapple().then((m) => ({ default: m.RaceView })))
 const ChallengeView = lazy(() => loadMapple().then((m) => ({ default: m.ChallengeView })));
 const LearnView = lazy(() => loadMapple().then((m) => ({ default: m.LearnView })));
 
+const loadHangout = () => import('./components/hangout/HangoutView');
+const HangoutView = lazy(() => loadHangout().then((m) => ({ default: m.HangoutView })));
+const TiersView = lazy(() => import('./components/tiers/TiersView').then((m) => ({ default: m.TiersView })));
 const loadCrew = () => import('./components/crew/CrewView');
 const CrewView = lazy(() => loadCrew().then((m) => ({ default: m.CrewView })));
 
@@ -110,10 +115,12 @@ const readSharedText = () => {
 };
 const NOTES_PAGE = '/notes';
 const TV_PAGE = '/tv';
-/** Pages beside the start screen: the owner's notes, and TV mode, with a room in addresses like /tv/K7PQ. */
+const TIERS_PAGE = '/tiers';
+/** Pages beside the start screen: the owner's notes, the tier list, a hangout (/h/K7PQ2X), and TV mode, with a room in addresses like /tv/K7PQ. */
 const readSidePage = (path = window.location.pathname): string | null => {
   const room = /^\/tv\/([a-z0-9]{4})$/i.exec(path)?.[1].toUpperCase();
-  return room ? `${TV_PAGE}/${room}` : path === NOTES_PAGE || path === TV_PAGE ? path : null;
+  const hangout = readHangoutCode(path);
+  return room ? `${TV_PAGE}/${room}` : hangout ? `/h/${hangout}` : [NOTES_PAGE, TV_PAGE, TIERS_PAGE, HANGOUT_PAGE].includes(path) ? path : null;
 };
 /** The code of a friend's challenge, in links like /c/K7PQ2XM. */
 const readChallenge = () => /^\/c\/([A-Z0-9]{7})$/i.exec(window.location.pathname)?.[1].toUpperCase() ?? null;
@@ -160,6 +167,7 @@ export default function App() {
       void loadResults().catch(() => {}); // tried again when the results open
       void loadMapple().catch(() => {});
       void loadCrew().catch(() => {});
+      void loadHangout().catch(() => {});
       void loadClub().catch(() => {});
     };
     if (document.readyState === 'complete') load();
@@ -561,10 +569,14 @@ export default function App() {
   const showClub = !inOnlineRoom && clubPage !== null && !auction && !showMapple && !showDaily && !showSide;
   /** Fills the whole screen, without the menu bar. */
   const tvRoom = showSide && sidePage.startsWith(`${TV_PAGE}/`) ? sidePage.slice(4) : null;
+  const hangoutCode = showSide ? readHangoutCode(sidePage) : null;
   const showOnTv = (code: string) => {
     setMapple(null);
     setSidePage(`${TV_PAGE}/${code}`);
   };
+
+  /** The pages beside the start screen that have a guide. */
+  const sideGuide = !showSide ? null : sidePage === TIERS_PAGE ? 'tiers' : hangoutCode || sidePage === HANGOUT_PAGE ? 'hangout' : null;
 
   const leaveRoom = () => {
     mp.leaveRoom();
@@ -599,7 +611,7 @@ export default function App() {
       setCrew(false);
       setJoinCode('');
       setSharedText('');
-    } else if (showSide) setSidePage(tvRoom ? TV_PAGE : null);
+    } else if (showSide) setSidePage(tvRoom ? TV_PAGE : hangoutCode ? HANGOUT_PAGE : null);
     else if (showClub) setClubPage(clubPage === 'home' ? null : 'home');
     else if (isSetup) {
       setAuction(false);
@@ -659,8 +671,9 @@ export default function App() {
   };
 
   /** Our own dailies open here. The other games are links. */
-  const playOwn = (game: GameId) => {
+  const playOwn = (game: ListedId) => {
     if (game === 'mapple') openMapple(true);
+    else if (game === 'squadle') handlePlayDaily('football');
     else handlePlayDaily('daily');
   };
 
@@ -670,6 +683,7 @@ export default function App() {
   if (auction) trail.push(linkRoom ? `/?room=${linkRoom}` : football ? FOOTBALL_AUCTION : AUCTION_PAGE);
   if (crew) trail.push(joinCode ? `${CREW_PAGE}?join=${joinCode}` : CREW_PAGE);
   if (sidePage?.startsWith(`${TV_PAGE}/`)) trail.push(TV_PAGE);
+  if (sidePage && readHangoutCode(sidePage)) trail.push(HANGOUT_PAGE);
   if (sidePage) trail.push(sidePage);
   if (mapple !== null) trail.push(challenge ? `/c/${challenge}` : '/mapple');
   else if (daily) trail.push(daily.play === 'daily' ? '/daily' : daily.play === 'football' ? '/football/daily' : `/practice/${daily.play}`);
@@ -689,7 +703,7 @@ export default function App() {
       else if (DAILY_PAGES[path] && (isSetup || showClub)) handlePlayDaily(DAILY_PAGES[path]);
       else if (path === FOOTBALL_AUCTION && (isStart || showClub)) openAuction(true);
       else if (readClubPage(path) && (isStart || showClub)) openClub(readClubPage(path)!);
-      else if (path.startsWith(TV_PAGE) && (isSetup || showSide)) setSidePage(readSidePage(path));
+      else if (path !== NOTES_PAGE && readSidePage(path) && (isSetup || showSide)) setSidePage(readSidePage(path));
       else if (!isStart && !showCrew) return false;
       else if (path === CREW_PAGE && isStart) openCrew();
       else if (path === AUCTION_PAGE && isStart) openAuction();
@@ -880,9 +894,9 @@ export default function App() {
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           onToggleSound={isPaddle ? showEverything : toggleSound}
           onOpenSound={() => setSoundOpen(true)}
-          backTo={showMapple && mapple !== 'home' && !challenge ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? auctionName : clubPage ? 'Squadle' : 'Huhdle') : showSide && auction ? auctionName : (showClub && clubPage !== 'home') || (isSetup && football) ? 'Squadle' : showClub || showCrew || showSide || (isSetup && !isStart) ? 'Huhdle' : undefined}
+          backTo={showMapple && mapple !== 'home' && !challenge ? 'Mapple' : showMapple || showDaily ? (crew ? 'Crew' : auction ? auctionName : clubPage ? 'Squadle' : 'Huhdle') : showSide && auction ? auctionName : hangoutCode ? 'Hangout' : (showClub && clubPage !== 'home') || (isSetup && football) ? 'Squadle' : showClub || showCrew || showSide || (isSetup && !isStart) ? 'Huhdle' : undefined}
           isHome={isStart}
-          onOpenRules={isStart || showSide || (showMapple && mapple === 'learn') ? undefined : () => setRulesOpen(true)}
+          onOpenRules={isStart || (showSide && !sideGuide) || (showMapple && mapple === 'learn') ? undefined : () => setRulesOpen(true)}
           onOpenCloud={() => setCloudOpen(true)}
           onOpenShortcuts={() => setShortcutsOpen(true)}
           accountInitial={
@@ -1002,6 +1016,10 @@ export default function App() {
                 <TvRoom key={tvRoom} code={tvRoom} night={theme === 'dark'} soundOn={sound.soundEnabled} onToggleSound={toggleSound} onLeave={leavePage} />
               ) : sidePage === TV_PAGE ? (
                 <TvStart night={theme === 'dark'} onOpen={showOnTv} />
+              ) : sidePage === TIERS_PAGE ? (
+                <TiersView />
+              ) : sideGuide === 'hangout' ? (
+                <HangoutView code={hangoutCode} onGo={(code) => setSidePage(code ? `/h/${code}` : HANGOUT_PAGE)} isDark={theme === 'dark'} />
               ) : (
                 <NotesView onOpenCloud={() => setCloudOpen(true)} />
               )}
@@ -1027,6 +1045,8 @@ export default function App() {
               onOpenFootball={() => openClub()}
               onOpenMapple={() => openMapple()}
               onOpenCrew={openCrew}
+              onOpenHangout={() => setSidePage(HANGOUT_PAGE)}
+              onOpenTiers={() => setSidePage(TIERS_PAGE)}
               onPlayOwn={playOwn}
               night={theme === 'dark'}
             />
@@ -1149,8 +1169,8 @@ export default function App() {
         </main>
       </div>
 
-      {isQuiz || showCrew ? (
-        <GuideModal guide={showCrew ? 'crew' : 'mapple'} open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      {isQuiz || showCrew || sideGuide ? (
+        <GuideModal guide={sideGuide ?? (showCrew ? 'crew' : 'mapple')} open={rulesOpen} onClose={() => setRulesOpen(false)} />
       ) : (
         <RulesModal guide={auctionGuide} open={rulesOpen} onClose={() => setRulesOpen(false)} />
       )}

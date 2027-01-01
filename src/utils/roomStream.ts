@@ -7,12 +7,12 @@ const SILENCE_MS = 35_000;
  * Listens to a room until the line ends. Answers with the status the server gave: anything but 200 means that it knows
  * no such room or seat. Throws when the line breaks or `line` is cut.
  */
-export async function listenToRoom(
+export async function listenToRoom<Message = ServerMessage>(
   path: string,
   headers: Record<string, string>,
   line: AbortController,
   onOpen: () => void,
-  onMessage: (message: ServerMessage) => void
+  onMessage: (message: Message) => void
 ): Promise<number> {
   // A device that changes network gets no error, only silence.
   const cut = () => line.abort();
@@ -38,7 +38,7 @@ export async function listenToRoom(
       for (const text of blocks.flatMap((block) => block.split('\n'))) {
         if (!text.startsWith('data:')) continue;
         try {
-          onMessage(JSON.parse(text.slice(5)) as ServerMessage);
+          onMessage(JSON.parse(text.slice(5)) as Message);
         } catch {
           // ignore malformed chunk
         }
