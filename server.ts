@@ -55,6 +55,7 @@ import { createFirebaseServerRuntime, LEADERBOARD_SIZE, ReplayDetectedError } fr
 import { auctionCounted } from './src/types/notes';
 import { crewNight, mountCrew, Refusal, type CrewNight } from './server/crew';
 import { mountFootball } from './server/football';
+import { mountHangouts } from './server/hangout';
 import { mountMapple } from './server/mapple';
 import { cleanName } from './server/names';
 import { mountNotes } from './server/notes';
@@ -1855,6 +1856,7 @@ async function startServer(): Promise<void> {
   app.use('/api/football', rateLimitMiddleware(30));
   app.use('/api/crew', rateLimitMiddleware(20));
   app.use('/api/notes', rateLimitMiddleware(10));
+  app.use('/api/hangouts', rateLimitMiddleware(30)); // friends on one network share an address
 
   const whoIs = async (req: express.Request) => {
     const idToken = getBearerToken(req);
@@ -1863,6 +1865,7 @@ async function startServer(): Promise<void> {
   const crew = mountCrew(app, { ledger: firebaseRuntime.ledger, whoIs, submittedName, isTooMany });
 
   mountNotes(app, { store: firebaseRuntime.notes, whoIs });
+  const hangouts = mountHangouts(app, { store: firebaseRuntime.hangouts, isTooMany, onCount: (step) => firebaseRuntime.notes.count('hangout', step) });
 
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -2449,6 +2452,12 @@ async function startServer(): Promise<void> {
       res.setHeader('Cache-Control', 'no-cache');
       res.type('html').send(withPreview(withAddress(index, req.path), { ...card, url: SITE + req.path }));
     });
+    app.get('/h/:code', rateLimitMiddleware(10), async (req, res, next) => {
+      const card = await hangouts.describe(req).catch(() => null);
+      if (!card) return next();
+      res.setHeader('Cache-Control', 'no-cache');
+      res.type('html').send(withPreview(withAddress(index, '/hangout'), { ...card, url: SITE + req.path }));
+    });
     app.get('/sitemap.xml', (_req, res) => {
       res.type('xml').send(SITEMAP);
     });
@@ -2481,6 +2490,7 @@ async function startServer(): Promise<void> {
       const idleMs = now - room.lastActivityAt;
       if ((!anyConnected && idleMs > EMPTY_ROOM_TTL_MS) || idleMs > MAX_ROOM_IDLE_MS) closeRoom(room);
     }
+    hangouts.sweep();
   }, 5 * 60_000);
 
   let shuttingDown = false;
@@ -2489,7 +2499,7 @@ async function startServer(): Promise<void> {
     shuttingDown = true;
     clearInterval(cleanupInterval);
     setTimeout(() => process.exit(0), 10_000).unref(); // the host allows 30 seconds
-    await Promise.all([firebaseRuntime.notes.flush().catch(() => {}), ...[...rooms.keys()].map(handOver)]);
+    await Promise.all([firebaseRuntime.notes.flush().catch(() => {}), hangouts.stop(), ...[...rooms.keys()].map(handOver)]);
     server.close(() => {
       process.exit(0);
     });
@@ -2501,6 +2511,7 @@ async function startServer(): Promise<void> {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Huhdle server running on http://0.0.0.0:${PORT}`);
     void firebaseRuntime.rooms.sweep().catch(() => {}); // next time, then
+    void firebaseRuntime.hangouts.sweep().catch(() => {});
   });
 }
 

@@ -110,3 +110,11 @@ test('crews and their results are closed to clients, members included', async ()
   }
   await denied(getDocs(query(collection(db, 'crews'), where('memberUids', 'array-contains', uid))));
 });
+
+test('hangouts are closed to clients: they hold the keys of the seats', async () => {
+  const { db } = await newUser('hangout');
+  const room = doc(db, 'hangouts', 'ABCDEF');
+  await denied(getDoc(room));
+  await denied(getDocs(collection(db, 'hangouts')));
+  await denied(setDoc(room, { state: '{}', lastAt: 1 }));
+});

@@ -58,6 +58,15 @@ const GROUPS: { title: string; keys: [keys: string, action: string][] }[] = [
     ],
   },
   {
+    title: 'Hangout and tier list',
+    keys: [
+      ['P', 'Paste my result'],
+      ['W', 'Spin for a game'],
+      ['Z', 'Tier list: undo'],
+      ['← → ↑ ↓', 'Tier list: move the chosen game'],
+    ],
+  },
+  {
     title: 'Mapple',
     keys: [
       ['A – Z', 'Just type the country'],

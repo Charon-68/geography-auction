@@ -2,11 +2,13 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { CrashScreen } from './components/CrashScreen.tsx';
 import { AuthProvider } from './contexts/AuthContext.tsx';
+import { adoptSeat } from './utils/hangoutSave.ts';
 import { watchInstall } from './utils/install.ts';
 import { countPlay, reportCrash } from './utils/notes.ts';
 import './index.css';
 
 watchInstall();
+adoptSeat(); // before the address is tidied
 countPlay('visit');
 window.addEventListener('error', (event) => reportCrash(event.error ?? event.message));
 window.addEventListener('unhandledrejection', (event) => reportCrash(event.reason));

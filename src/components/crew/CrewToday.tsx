@@ -5,7 +5,7 @@ import { gameInfo, isOwnGame, typedResult, type CrewView, type DayView, type Gam
 import { getUtcDayKey } from '../../engine/daily';
 import { STAMPS, type StampKind } from '../../types/multiplayer';
 import { AtlasButton, FIELD } from '../AtlasControls';
-import { Logo } from '../DailyGames';
+import { Logo } from '../GameLogo';
 import { BODY, HEADING, MUTED } from '../DailyView';
 import { StampKeys } from '../StampKeys';
 import { colorOf, friendsOf, nameOf, STRONG, Token } from './CrewParts';

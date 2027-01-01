@@ -97,3 +97,13 @@ export async function sharePicture(file: File): Promise<'shared' | 'saved'> {
   window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
   return 'saved';
 }
+
+/** Puts a picture on the clipboard, ready to paste into a chat. Where that is not possible it is shared or saved. */
+export async function copyPicture(file: File): Promise<'copied' | 'shared' | 'saved'> {
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ [file.type]: file })]);
+    return 'copied';
+  } catch {
+    return sharePicture(file);
+  }
+}

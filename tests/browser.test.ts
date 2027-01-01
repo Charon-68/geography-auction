@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
-import { GAME_IDS, GAMES, isOwnGame } from '../src/engine/crew';
+import { GAME_IDS } from '../src/engine/crew';
+import { DEFAULT_TIERS, LISTED_IDS, listedGame, TIERS } from '../src/engine/tierList';
 import { QUIZ_REGIONS, quizForBoard, REGION_LABELS } from '../src/engine/mapple';
 import { problems, violations } from './a11y';
 
@@ -271,15 +272,19 @@ test('every daily game opens from the start screen in one tap', async () => {
   const list = page.getByRole('region', { name: 'Daily games' });
   assert.deepEqual(
     (await list.getByRole('link').evaluateAll((links) => links.map((a) => a.getAttribute('href')))).sort(),
-    GAME_IDS.filter((id) => !isOwnGame(id)).map((id) => GAMES[id].url as string).sort()
+    LISTED_IDS.filter((id) => !listedGame(id).isOwn).map((id) => listedGame(id).url).sort()
   );
-  // Every tile shows the game's logo (Mapple and FactMap have a drawn pin), and the names fit under it.
+  for (const tier of TIERS) {
+    assert.deepEqual(await list.locator(`[data-tier=${tier}] li`).evaluateAll((all) => all.map((li) => li.textContent?.replace(/,.*/, ''))), DEFAULT_TIERS[tier].map((id) => listedGame(id).name), `tier ${tier}`);
+  }
+  // Every tile shows the game's logo, or a drawn sign for the ones we have no logo of, and the names fit under it.
   const logos = await list.locator('img').evaluateAll((all) => Promise.all((all as HTMLImageElement[]).map(async (img) => {
     img.loading = 'eager';
     await img.decode();
     return img.naturalWidth;
   })));
   assert.equal(logos.filter(Boolean).length, GAME_IDS.length - 2);
+  assert.equal(await list.locator('li svg').count(), LISTED_IDS.length - GAME_IDS.length + 2);
   assert.deepEqual(await list.locator('li').evaluateAll((all) => all.filter((li) => [...li.querySelectorAll('*')].some((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 1)).map((li) => li.textContent)), []);
   await list.getByRole('button', { name: 'Mapple Daily' }).click();
   await page.getByRole('tab', { name: 'Daily', selected: true }).waitFor();

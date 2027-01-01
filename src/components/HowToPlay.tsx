@@ -117,6 +117,30 @@ const GUIDES = {
     ],
     tip: 'Tap a result to stamp it. Tap a friend to see their streak, their averages and who beats whom.',
   },
+  hangout: {
+    title: 'Hangout',
+    goal: 'A room for your voice call. Everybody sees what has been played today, and the whole call plays the same thing at once.',
+    steps: [
+      { title: 'Bring your friends', text: 'Press Invite and drop the link in the chat of your call. The room stays, so the same link works tomorrow.' },
+      { title: 'Play and mark', text: 'Tap a game to open it in a new tab. When you come back, press Played. Everybody sees it at once, and you can take it back.' },
+      { title: 'Add your result', text: 'Copy the result in the game and press Paste, or type it next to the game. The best result wears the crown.' },
+      { title: 'Race', text: 'Press the stopwatch next to a game, or pick one at the top. Everybody gets the same countdown. Guess who will be done first, then press I\u2019m done.' },
+      { title: 'Spin', text: 'Nobody can decide? The wheel picks the game, or the friend who has to. It stops in the same place for everybody.' },
+      { title: 'Fill the bingo card', text: 'Nine games a day. A square is full once two of you have played it.' },
+      { title: 'Points', text: 'One for every game you play, one for every friend whose result you beat, half for a tie, and one for a right guess in a race.' },
+    ],
+    tip: 'Tap the hand next to a game to say that you want to play it. Wanted games are suggested first.',
+  },
+  tiers: {
+    title: 'Tier list',
+    goal: 'Put the daily games in your own order. The start screen follows it, and so do your hangouts.',
+    steps: [
+      { title: 'Drag', text: 'Take a game to another place or another tier. On a phone, hold it for a moment first.' },
+      { title: 'Or tap', text: 'Tap a game, then choose its tier or move it a place at a time. With a keyboard, press Enter on a game and use the arrow keys.' },
+      { title: 'Show it', text: 'Copy as picture puts your list on the clipboard. Paste it into your chat and let them argue.' },
+    ],
+    tip: 'Start over brings the first order back, and Undo brings yours back.',
+  },
 } satisfies Record<string, Guide>;
 
 export type GuideId = keyof typeof GUIDES;
