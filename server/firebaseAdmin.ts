@@ -13,6 +13,7 @@ import { mergeLearn, type LearnRecord } from '../src/engine/learn';
 import { sortValue, type QuizScore } from '../src/engine/mapple';
 import { envValue } from '../src/lib/envValue';
 import type { DailyEntry, ServerLeaderboardEntry, ServerVerifiedMatch } from '../src/types/multiplayer';
+import { HangoutStore } from './hangoutStore';
 import { NoteStore } from './notes';
 import { RoomStore } from './roomStore';
 
@@ -917,6 +918,7 @@ export interface FirebaseServerRuntime {
   ledger: DurableMatchLedger;
   rooms: RoomStore;
   notes: NoteStore;
+  hangouts: HangoutStore;
   verifyFirebaseIdToken: (
     token: string,
     requireEmailVerified?: boolean
@@ -966,6 +968,7 @@ export function createFirebaseServerRuntime(): FirebaseServerRuntime {
     ledger,
     rooms: new RoomStore(ctx.db),
     notes: new NoteStore(ctx.db),
+    hangouts: new HangoutStore(ctx.db),
     verifyFirebaseIdToken,
   };
 }

@@ -22,6 +22,8 @@ export const COUNTED = {
   learn: 'Learn round',
   crew: 'Crew results',
   tv: 'TV',
+  hangout: 'Hangouts opened',
+  tiers: 'Tier list changed',
 } as const;
 export type Counted = keyof typeof COUNTED;
 export type PlayStep = 'start' | 'finish';
