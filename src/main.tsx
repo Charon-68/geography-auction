@@ -5,6 +5,7 @@ import { AuthProvider } from './contexts/AuthContext.tsx';
 import { adoptSeat } from './utils/hangoutSave.ts';
 import { watchInstall } from './utils/install.ts';
 import { countPlay, reportCrash } from './utils/notes.ts';
+import { watchUpdates } from './utils/update.ts';
 import './index.css';
 
 watchInstall();
@@ -29,7 +30,7 @@ window.addEventListener('vite:preloadError', (event) => {
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js').catch(() => {}); // the game works without it
+    void watchUpdates().catch(() => {}); // the game works without it
   });
 }
 

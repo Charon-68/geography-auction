@@ -34,7 +34,7 @@ Updated 2027-01-01.
 - Real flags everywhere, in their legal proportions, from public-domain drawings (`src/assets/flags`).
 - Computer players in Pass & Play, for both games. With average knowledge a person wins about 25% of four-seat auctions and 21% of Hot Potato; with good knowledge about 35%; with none about 16% (simulated, not playtested).
 - An unfinished Pass & Play match, a closed tab's online seat, player names and settings are remembered in the browser.
-- Offline play and installing after one visit. Checked in Chrome only.
+- Offline play and installing after one visit. Checked in Chrome only. Since 2027-01-01 a new version replaces a kept older one by itself on the start screen; before, browsers could stay on the old site for as long as the server was slow to wake.
 - Browser tests: a whole match against the computer, keyboard, offline, rejoining, and WCAG AA checks of the main screens in both themes at phone width.
 - Keyboard play everywhere: Esc closes or goes back, Enter presses the main button, `?` lists every key and can switch the letter keys off. The Mapple map works with the arrow keys. The browser's Back button asks before it leaves a game or the site.
 - Every screen has its own address (`/mapple`, `/mapple/learn`, `/daily`, `/practice/cities`, `/play`, `/results`), so Back, Forward, reload and links behave as on any site.
